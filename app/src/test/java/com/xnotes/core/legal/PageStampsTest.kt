@@ -30,6 +30,13 @@ class PageStampsTest {
         }
     }
 
+    @Test fun splitAcceptsDisjointRangesInRequestedOrder() {
+        assertEquals(listOf(4..5, 0..1, 3..3), parseSplitRanges("5-6, 1-2, 4", 6))
+        assertNull(parseSplitRanges("1-3, 3-5", 6))
+        assertNull(parseSplitRanges("1-3", 6))
+        assertNull(parseSplitRanges("1-3, 7", 6))
+    }
+
     @Test fun alignsAllSixAnchorsOnPageWithMargins() {
         val page = Rect(-20.0, -30.0, 200.0, 300.0)
         val stamp = Rect(-5.0, -6.0, 40.0, 30.0)

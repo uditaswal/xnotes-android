@@ -8878,13 +8878,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
     ) {
-        val pages = indices.distinct().sorted().mapNotNull { pageAt(it) }
+        val doc = state.document
+        val pages = indices.distinct().sorted().mapNotNull { doc.pages.getOrNull(it) }
         if (pages.isEmpty()) return
-        val sub = Document(dpi = state.document.dpi, pdfFile = state.document.pdfFile)
-        sub.pages.addAll(pages) // share the page objects; export only reads them
-        sub.style = state.document.style // carry the note's "all pages" style into the subset export
-        sub.templates = state.document.templates
-        sub.templatePackages = state.document.templatePackages
+        val sub = Document(
+            pages = pages.toMutableList(), dpi = doc.dpi, pdfFile = doc.pdfFile,
+            style = doc.style, margins = doc.margins, templates = doc.templates,
+            templatePackages = doc.templatePackages,
+        )
         // A private source per export, see [exportPdf]. The shared PDF file is read-only and owned
         // by the open document, so closing src won't delete it.
         val src = sub.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
@@ -8895,8 +8896,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 { page, r -> paintExportRuling(sub, page, r) },
                 onProgress, isCancelled,
                 // The subset shares the open note's page objects, so its flow lines map through.
-                flow = flowExportHooks(state.document),
-                title = title,
+                flow = flowExportHooks(doc),
+                title = doc.title,
                 headingBookmarks = settings.prefs.pdfHeadingBookmarks,
             )
         } finally {

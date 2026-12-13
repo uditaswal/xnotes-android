@@ -563,6 +563,8 @@ private fun PageThumb(
     val current = index == editor.pageIndex
     val selected = editor.isPageSelected(index)
     var menuOpen by remember { mutableStateOf(false) }
+    var splitting by remember { mutableStateOf(false) }
+    if (splitting) PdfPagesSplitDialog(editor) { splitting = false }
     var exhibit by remember { mutableStateOf(false) }
     if (exhibit) PdfPagesExhibitDialog(editor, page) { exhibit = false }
     var stamping by remember { mutableStateOf(false) }
@@ -633,6 +635,7 @@ private fun PageThumb(
                         onInsertSheet = { insertingBefore = it },
                         onStamp = { stamping = true },
                         onExhibit = { exhibit = true },
+                        onSplit = { splitting = true },
                     )
                 }
             }
@@ -703,6 +706,7 @@ private fun PageContextMenu(
     onInsertSheet: (before: Boolean) -> Unit,
     onStamp: () -> Unit,
     onExhibit: () -> Unit,
+    onSplit: () -> Unit,
 ) {
     val palette = LocalPalette.current
     var sub by remember { mutableStateOf(MENU_MAIN) }
@@ -734,6 +738,10 @@ private fun PageContextMenu(
                     PdfPagesInsertRows(isCover) { before -> onDismiss(); onInsertSheet(before) }
                     MenuItem(stringResource(R.string.pdf_pages_stamp), XnotesIcons.textBox) { onDismiss(); onStamp() }
                     MenuItem(stringResource(R.string.pdf_pages_exhibit), XnotesIcons.sticker) { onDismiss(); onExhibit() }
+                    MenuItem(stringResource(R.string.pdf_pages_split), XnotesIcons.split, enabled = editor.pageCount > 1) {
+                        onDismiss()
+                        onSplit()
+                    }
                 } else {
                     MenuItem(stringResource(R.string.add_page), XnotesIcons.plus, onClick = { editor.insertPageAfter(index); onDismiss() })
                 }

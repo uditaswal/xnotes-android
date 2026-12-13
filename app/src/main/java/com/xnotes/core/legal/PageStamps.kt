@@ -50,3 +50,11 @@ data class BatesNumbering(val prefix: String, val start: Long, val digits: Int) 
         return prefix + (start + offset).toString().padStart(digits, '0')
     }
 }
+
+/** Multiple distinct ranges to export, with gaps allowed and output order preserved. */
+fun parseSplitRanges(input: String, pageCount: Int): List<IntRange>? {
+    val ranges = input.trim().split(',', '\n').map { parsePageRange(it, pageCount) ?: return null }
+    if (ranges.size < 2) return null
+    if (ranges.sortedBy { it.first }.zipWithNext().any { (a, b) -> a.last >= b.first }) return null
+    return ranges
+}
