@@ -3,4 +3,8 @@
     <string name="sync_changed_elsewhere">This note changed in your synced folder</string>
     <string name="sync_reload">Reload</string>
     <string name="sync_conflict_badge">Conflict copy</string>
+    <string name="sync_guide_button">Sync your notes</string>
+    <string name="sync_guide_title">Sync your notes</string>
+    <string name="sync_guide_body">xnotes never signs in to an online account. Instead it works on an ordinary folder, and any sync app can mirror that folder.\n\n1. Pick your notes folder in xnotes.\n2. Install a sync app that mirrors a folder to your cloud or computer: Syncthing, Autosync for Google Drive, FolderSync or similar.\n3. Point it at the same folder, on every device.\n4. On a computer, open the folder in Obsidian or any editor; typed notes are plain .md files.\n\nIf two devices change the same note, the sync app keeps both copies and xnotes marks the extra one with a Conflict badge. Locked notes sync as encrypted files, so the sync service never sees their contents.</string>
+    <string name="sync_guide_close">Got it</string>
 </resources>
