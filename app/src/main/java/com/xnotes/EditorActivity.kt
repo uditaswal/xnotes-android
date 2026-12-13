@@ -1870,6 +1870,7 @@ private fun EditorPane(
                                 onShareImage = actions.onShareImage,
                             )
                             com.xnotes.ui.CropOverlay(editor)
+                            com.xnotes.ui.PdfEditScreen(editor)
                             com.xnotes.ui.ScreenshotMenu(editor, onShare = actions.onShareImage)
                             com.xnotes.ui.TextStyleBar(editor)
                             com.xnotes.ui.LongPressMenu(editor, onInsertImageAt = { c -> actions.onInsertImage(editor, c) })

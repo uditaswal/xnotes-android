@@ -28,7 +28,9 @@ android {
         versionCode = 74
         versionName = "0.9.13"
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            // -Pxnotes.abi=arm64-v8a builds one ABI, which a 4 GB machine needs.
+            abiFilters += (project.findProperty("xnotes.abi") as String?)?.split(",")
+                ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
         externalNativeBuild {
             cmake {
@@ -93,6 +95,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets {
+        // libxnotes_pdfkit.so, built from rust/ by the buildRustPdfKit task below.
+        getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("rustJniLibs"))
+    }
+
     buildFeatures {
         compose = true
     }
@@ -108,6 +115,29 @@ kotlin {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
+
+// The PDF editing engine (rust/xnotes-pdfkit) is built with cargo-ndk for the ABIs in play. When
+// cargo or cargo-ndk is missing the task is skipped and the app builds without PDF text editing
+// (PdfKit.available is false), so a plain Android build keeps working.
+val rustAbis = (project.findProperty("xnotes.abi") as String?)?.split(",")
+    ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val buildRustPdfKit by tasks.registering(Exec::class) {
+    val rustDir = rootProject.file("rust")
+    val out = layout.buildDirectory.dir("rustJniLibs")
+    workingDir = rustDir
+    inputs.dir(rustDir.resolve("xnotes-pdfkit/src"))
+    inputs.files(rustDir.resolve("Cargo.toml"), rustDir.resolve("xnotes-pdfkit/Cargo.toml"))
+    outputs.dir(out)
+    val abiArgs = rustAbis.flatMap { listOf("-t", it) }
+    commandLine(listOf("cargo", "ndk") + abiArgs + listOf("-o", out.get().asFile.absolutePath, "build", "--release", "-j", "2"))
+    isIgnoreExitValue = false
+    onlyIf {
+        val found = runCatching { ProcessBuilder("cargo", "ndk", "--version").start().waitFor() == 0 }.getOrDefault(false)
+        if (!found) logger.warn("cargo-ndk not found: building without PDF text editing")
+        found
+    }
+}
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(buildRustPdfKit) }
 
 // F-Droid runs verified builds: its from-source APK must byte-match the released one. AGP's
 // auto-merged baseline profile (assets/dexopt/baseline.prof, built from the Compose/AndroidX

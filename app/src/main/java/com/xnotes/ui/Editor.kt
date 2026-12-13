@@ -2288,6 +2288,28 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }
 
+    /** The note page whose PDF text or redactions are being edited ([com.xnotes.ui.PdfEditScreen]), else null. */
+    var pdfEditPage by mutableStateOf<Int?>(null)
+
+    /** The note's PDF file and the PDF page that note page [notePage] shows, null for a page of no PDF. */
+    fun pdfEditTarget(notePage: Int): Pair<java.io.File, Int>? {
+        val doc = state.document
+        return doc.pdfFile?.let { file -> doc.pages.getOrNull(notePage)?.pdfPage?.let { file to it } }
+    }
+
+    /** Replaces the note's PDF with the edited [bytes]. IO, so call off the main thread; [pdfReplaced] follows on it. */
+    fun writeEditedPdf(bytes: ByteArray): Boolean {
+        val file = state.document.pdfFile ?: return false
+        val staged = java.io.File(file.parentFile, file.name + ".edit")
+        return runCatching { staged.writeBytes(bytes) }.isSuccess && (staged.renameTo(file) || run { staged.delete(); false })
+    }
+
+    /** The note's PDF file was replaced: read it again, redraw the pages and mark the note changed. Main thread. */
+    fun pdfReplaced() {
+        rebuildPdfSource()
+        state.document.dirty = true
+    }
+
     private fun rebuildPdfSource() {
         pdfText.clear()
         // Opening never waits, and queued first it runs before the old document's close.
