@@ -263,6 +263,10 @@ internal fun ThumbBadges(b: ExplorerBody, e: BrowseEntry, inset: Dp = 8.dp) {
         }
         val pages = b.pages(e)
         if (b.view.showPages && pages > 1) TileBadge(XnotesIcons.pages, "$pages", Modifier.align(Alignment.BottomEnd))
+        // A copy a sync app left when two devices changed the same note.
+        if (!e.isDir && com.xnotes.core.sync.ConflictNames.isConflict(e.name)) {
+            TileBadge(XnotesIcons.info, stringResource(R.string.sync_conflict_badge), Modifier.align(Alignment.TopStart))
+        }
         ExportRing(e, Modifier.align(Alignment.TopEnd))
     }
 }
