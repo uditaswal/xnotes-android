@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="md_snap_to_ruling">Snap to ruling</string>
+    <string name="md_add_row">Add row</string>
+    <string name="md_add_column">Add column</string>
+    <string name="md_column_alignment">Cycle column alignment</string>
+    <string name="md_divider">Divider</string>
+    <string name="md_insert_image">Insert image</string>
+    <string name="md_resize_image">Resize image</string>
+    <string name="md_image_caption">Image caption and alt text</string>
+    <string name="md_note_not_found">Note “%1$s” was not found in this folder.</string>
+</resources>

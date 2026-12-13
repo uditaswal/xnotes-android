@@ -320,7 +320,7 @@ object InputRules {
             },
             pos,
         )
-        HRule -> applyRule(flow, pos)
+        HRule -> insertDivider(flow, pos, stripMarker = true)
         is Strip -> applyStrip(flow, pos, rule)
     }
 
@@ -440,11 +440,21 @@ object InputRules {
     }
 
     /** The line becomes a rule and Enter goes on to the line after it, as it would have anyway. */
-    private fun applyRule(flow: TextFlow, pos: FlowPos): Result {
+    fun insertDivider(flow: TextFlow, pos: FlowPos, stripMarker: Boolean = false): Result {
+        val paragraph = flow.paragraphs.getOrNull(pos.para)
+        if (paragraph?.table != null) return Result(null, pos)
         val ed = FlowEditor(flow)
         val start = FlowPos(pos.para, 0)
         val cmds = mutableListOf<Command>()
-        ed.deleteRange(FlowRange(start, FlowPos(pos.para, flow.paragraphs[pos.para].length))).first?.let { cmds += it }
+        if (stripMarker) {
+            ed.deleteRange(FlowRange(start, FlowPos(pos.para, flow.paragraphs[pos.para].length))).first?.let { cmds += it }
+        } else if (paragraph == null || paragraph.length > 0) {
+            val rule = Paragraph(rule = true)
+            val next = flow.paragraphs.getOrNull(pos.para)
+            val added = if (next == null) listOf(rule, Paragraph()) else listOf(rule)
+            cmds += ed.insertParagraphs(pos.para, added)
+            return Result(ed.combined(cmds), FlowPos(pos.para + 1, 0), CharStyle.DEFAULT)
+        }
         ed.setParaStyle(FlowRange.caret(start)) {
             it.rule = true
             it.list = ListKind.NONE

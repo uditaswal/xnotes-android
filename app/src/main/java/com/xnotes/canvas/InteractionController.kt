@@ -1,5 +1,7 @@
 package com.xnotes.canvas
 
+import com.xnotes.platform.flowRuling
+
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -3176,6 +3178,7 @@ class InteractionController(
         editingText = item
         editingIsNew = isNew
         editingPageIndex = pi
+        item.ruling = page.flowRuling(state.document)
         editingWas = item.paintBounds()
         editingAdd = null
         if (isNew) {
@@ -3977,6 +3980,9 @@ class InteractionController(
         if (transfers.isEmpty()) return null
         val cmd = TransferItems(transfers)
         cmd.redo()
+        for (sel in rehomed) {
+            (sel.item as? TextItem)?.ruling = state.document.pages.getOrNull(sel.pageIndex)?.flowRuling(state.document)
+        }
         // The items stay lifted, so no cache is out of date: the old page never held them, and the
         // new one bakes them in when the selection clears (dirtyRegions now names the new page).
         selection.clear()
@@ -4318,6 +4324,8 @@ class InteractionController(
         val existing = state.document.pages.flatMap { it.items }
         com.xnotes.core.model.Groups.refresh(clones, existing)
         com.xnotes.core.audio.RecordingIds.adopt(clones, existing, moves = moves)
+        val ruling = page.flowRuling(state.document)
+        clones.filterIsInstance<TextItem>().forEach { it.ruling = ruling }
         page.items.addAll(clones)
         history.push(AddItems(page, clones))
         state.document.dirty = true

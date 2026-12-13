@@ -94,11 +94,12 @@ import com.xnotes.core.text.FlowLayout
 import com.xnotes.core.text.FlowMargins
 import com.xnotes.core.text.FlowPainter
 import com.xnotes.platform.TemplateLibrary
+import com.xnotes.platform.flowBox
+import com.xnotes.platform.syncTextRuling
 import com.xnotes.core.text.FlowPos
 import com.xnotes.core.text.FlowRange
 import com.xnotes.core.text.InputRules
 import com.xnotes.core.text.ListKind
-import com.xnotes.core.text.PageBox
 import com.xnotes.core.text.ParaAlign
 import com.xnotes.core.text.Paragraph
 import com.xnotes.core.text.SlashCommands
@@ -1198,6 +1199,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 onRender()
             }
         }
+        ctrl.onLink = ::activateFlowLink
+        ctrl.onPastedTable = { range, text ->
+            range == ctrl.selection.normalized() && tryPasteTable(text)
+        }
         ctrl.onSlashEnter = { commitSlashMenu() }
         ctrl.onEmojiEnter = { commitEmojiMenu() }
         ctrl.styleAt = { pos -> mathStyleAt(pos) }
@@ -1632,11 +1637,24 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return Rect(tl.x, tl.y, br.x - tl.x, br.y - tl.y)
     }
 
-    /** Paste the clipboard's text verbatim at the flow caret. */
+    /** Paste clipboard text, recognising structured tables in the note body. */
     fun pastePlainAtCaret() {
         if (!flowText.active) return
+        if (canEmbedFlowImage() && com.xnotes.platform.SystemClipboard.hasImage(appContext)) {
+            importFlowImage(FlowImageRequest(liveFlow, flowText.selection, flowStamp())) {
+                com.xnotes.platform.SystemClipboard.openImage(appContext)
+            }
+            return
+        }
         val text = clipboardText() ?: return
-        flowText.replaceExternal(flowText.selection, text)
+        if (!tryPasteTable(text)) flowText.replaceExternal(flowText.selection, text)
+    }
+
+    private fun tryPasteTable(text: String): Boolean {
+        if (flowText.box != null || flowCaretParagraph()?.let { it.table != null || it.codeLang != null } == true) return false
+        val paras = com.xnotes.core.text.TablePaste.parse(text, newTableDefaults.style) ?: return false
+        pasteFlowParagraphs(paras)
+        return true
     }
 
     /** Parse the clipboard's text as markdown and paste it at the caret's font size. */
@@ -1646,6 +1664,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val text = clipboardText() ?: return
         val caretSize = flowCaretStyle().sizePt
         val paras = com.xnotes.core.text.MarkdownParser.parse(text, newTableDefaults.style, toolbarInk())
+        pasteFlowParagraphs(paras, caretSize)
+    }
+
+    private fun pasteFlowParagraphs(paras: List<Paragraph>, caretSize: Double? = flowCaretStyle().sizePt) {
         if (caretSize != null) {
             for (p in paras) {
                 if (p.headingLevel > 0) continue // its level sizes it
@@ -1845,7 +1867,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         history.onPush = { command -> AudioRecording.stamp(this, command.added()) }
         controller.onLinkTap = onLinkTap@{ pageIndex, pageLocal ->
             flowLinkAt(pageIndex, pageLocal)?.let {
-                openUrl(it)
+                activateFlowLink(it)
                 return@onLinkTap true
             }
             val src = pdfSource ?: return@onLinkTap false
@@ -2601,10 +2623,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val doc = state.document
         val oldFlow = publishedFlow
         val oldPages = publishedPageList
+        if (oldPages != doc.pages) doc.pages.forEach { it.syncTextRuling(doc) }
         val (addedW, addedH) = doc.blankPageSize(doc.pages.lastOrNull())
         val frame = flowLayout.layout(
-            doc.flow, doc.pages.map { PageBox(it.sourceWidth, it.sourceHeight) }, doc.dpi,
-            firstPage = flowStart(doc), addedPage = PageBox(addedW, addedH),
+            doc.flow, doc.pages.map { it.flowBox(doc) }, doc.dpi,
+            firstPage = flowStart(doc), addedPage = Page(addedW, addedH).flowBox(doc),
         )
         // What this frame actually shows, not what the caller meant it to: an edit
         // republishes before it moves the caret, so a frame can be laid out against
@@ -2615,7 +2638,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         doc.pages.forEachIndexed { i, p -> index[p] = i }
         publishedFlow = PublishedFlow(frame, index)
         publishedFlowStamp = flowStamp()
-        if (editingTable != null || tableMenu != null) tableChromeTick++
+        if (editingTable != null || tableMenu != null || flowText.active) tableChromeTick++
         publishedPageList = doc.pages.toList()
         scheduleHighlight()
         if (invalidate) {
@@ -2676,6 +2699,25 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return pf.frame.linkAt(idx, pageLocal, slop)
     }
 
+    private fun activateFlowLink(link: String) {
+        val note = com.xnotes.core.text.WikiLinks.target(link)
+        if (note == null) openUrl(link) else openWikiNote(note)
+    }
+
+    private fun openWikiNote(name: String) {
+        val from = state.document
+        autosaveScope.launch {
+            val note = folderWikiNotes().firstOrNull { it.name.equals(name, ignoreCase = true) }
+            if (from !== state.document) return@launch
+            if (note == null) {
+                message = appContext.getString(R.string.md_note_not_found, name)
+            } else {
+                val open = openInPane
+                if (open != null) open(note.destination)
+            }
+        }
+    }
+
     /** Open an external web/mail URL in the system handler. Restricted to safe schemes; never throws. */
     private fun openUrl(url: String) {
         val u = url.trim()
@@ -2688,6 +2730,39 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u))
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
             )
+        }
+    }
+
+    internal data class FlowImageRequest(val flow: com.xnotes.core.text.TextFlow, val range: FlowRange, val revision: Long)
+
+    internal var flowImageRequest by mutableStateOf<FlowImageRequest?>(null)
+        private set
+
+    internal fun requestFlowImage(range: FlowRange = flowText.selection): Boolean {
+        if (!canEmbedFlowImage() || flowImageRequest != null) return false
+        flowImageRequest = FlowImageRequest(liveFlow, range, flowStamp())
+        return true
+    }
+
+    internal fun completeFlowImage(uri: android.net.Uri?) {
+        val request = flowImageRequest ?: return
+        flowImageRequest = null
+        if (uri != null) importFlowImage(request) { appContext.contentResolver.openInputStream(uri) }
+    }
+
+    private fun importFlowImage(request: FlowImageRequest, open: () -> InputStream?) {
+        autosaveScope.launch {
+            val image = withContext(Dispatchers.IO) {
+                com.xnotes.platform.readFlowImage(imageDir, imageCodec, open)
+            }
+            if (image == null) {
+                message = appContext.getString(R.string.err_read_image)
+            } else if (canEmbedFlowImage() && liveFlow === request.flow && flowStamp() == request.revision) {
+                flowText.replaceExternal(request.range, com.xnotes.core.text.FlowImage.CHARACTER.toString(), CharStyle(image = image))
+                flowText.requestIme()
+            } else {
+                image.source.file.delete()
+            }
         }
     }
 
@@ -2892,7 +2967,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun flowExportHooks(doc: Document): com.xnotes.platform.PdfExporter.FlowExport {
         if (doc.flow.isEmpty) return com.xnotes.platform.PdfExporter.FlowExport.NONE
         val frame = themedFlowLayout(doc.flow)
-            .layout(doc.flow, doc.pages.map { PageBox(it.sourceWidth, it.sourceHeight) }, doc.dpi, firstPage = flowStart(doc))
+            .layout(doc.flow, doc.pages.map { it.flowBox(doc) }, doc.dpi, firstPage = flowStart(doc))
         val index = HashMap<Page, Int>(doc.pages.size * 2)
         doc.pages.forEachIndexed { i, p -> index[p] = i }
         return com.xnotes.platform.PdfExporter.FlowExport(doc.flow, frame) { index[it] }
@@ -3347,7 +3422,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun refreshView() {
-        if (editingTable != null || tableMenu != null) tableChromeTick++
+        if (editingTable != null || tableMenu != null || flowText.active) tableChromeTick++
         followNotePeek()
         if (!canvasTouched) settlePdfTextMenu()
         zoomPercent = (state.zoom * 100).roundToInt()
@@ -3609,6 +3684,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             prev.params != next.params ||
             prev.colors != next.colors
         if (rulingChanged) {
+            pages.forEach {
+                it.syncTextRuling(state.document)
+                state.invalidatePage(it)
+            }
+            republishFlow(invalidate = true)
             if (pages.size == 1) state.invalidateBackground(pages[0]) else state.invalidateAllBackgrounds()
         } else {
             state.invalidatePaper()
@@ -4566,12 +4646,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
         }
         if (page.pdfPage == null) MarkupPainter.paint(r, page.markups, doc.dpi / 72.0)
+        page.syncTextRuling(doc)
         // A closed note's flow is laid out locally (the published snapshot serves the open note only),
         // and only as far as this page, so a tile never sets the formulas further on.
         PageLayers.paint(itemsSnapshot(page), {
             if (!doc.flow.isEmpty) {
                 val frame = themedFlowLayout(doc.flow)
-                    .layout(doc.flow, doc.pages.map { PageBox(it.sourceWidth, it.sourceHeight) }, doc.dpi, throughPage = index, firstPage = flowStart(doc))
+                    .layout(doc.flow, doc.pages.map { it.flowBox(doc) }, doc.dpi, throughPage = index, firstPage = flowStart(doc))
                 FlowPainter.paintPage(r, frame, index, Rect(0.0, 0.0, page.width, page.height))
             }
         }) { it.paint(r) }
@@ -4817,6 +4898,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (item is ImageItem) runCatching { item.image.file.delete() }
             if (item is com.xnotes.core.model.AudioItem) runCatching { item.audio.file.delete() }
         }
+        for (para in doc.flow.paragraphs) for (run in para.runs) run.style.image?.source?.file?.delete()
         for (file in doc.templatePackages.values) runCatching { file.delete() }
     }
 
@@ -5317,7 +5399,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             com.xnotes.core.text.MarkdownParser.parse(markdown, newTableDefaults.style, toolbarInk()),
         )
         val layout = themedFlowLayout(doc.flow)
-        fun frame() = layout.layout(doc.flow, doc.pages.map { PageBox(it.sourceWidth, it.sourceHeight) }, doc.dpi, firstPage = flowStart(doc))
+        fun frame() = layout.layout(doc.flow, doc.pages.map { it.flowBox(doc) }, doc.dpi, firstPage = flowStart(doc))
         frame().pages.firstOrNull()?.contentRect?.w?.let { width ->
             for (b in CellIndex(doc.flow.paragraphs).tables) b.table.widths = layout.fitColumns(doc.flow, b.table, width)
         }
@@ -6561,6 +6643,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // What the bundle unpacks to goes in [temp] when the caller brings one: an export that outlives
         // this editor's activity must not sit in the dirs the next editor empties.
         val doc = java.io.FileInputStream(note).use { codec.read(it, temp ?: pdfDir, temp ?: imageDir) }
+        doc.pages.forEach { it.syncTextRuling(doc) }
         val src = doc.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
         try {
             val stem = DocumentKind.stripSuffix(pdfName)
@@ -8060,8 +8143,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     ) {
         controller.clearSelection()
         val pages = state.document.pages
+        if (regions != null) regions.map { it.first }.distinct().forEach { it.syncTextRuling(state.document) }
         if (reshaped.isNotEmpty()) {
             for (page in reshaped) {
+                page.syncTextRuling(state.document)
                 state.invalidatePage(page)
                 state.invalidateBackground(page)
             }
@@ -9064,7 +9149,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             ctrl -> return false // other Ctrl combos (save, zoom...) stay global
             e.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
                 e.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ->
-                flowText.applyReplace(flowText.selection, "\n")
+                flowText.applyReplace(flowText.selection, "\n", appendTableRow = !shift)
             e.keyCode == android.view.KeyEvent.KEYCODE_DEL -> flowDeleteKey(forward = false)
             e.keyCode == android.view.KeyEvent.KEYCODE_FORWARD_DEL -> flowDeleteKey(forward = true)
             e.keyCode == android.view.KeyEvent.KEYCODE_TAB ->
@@ -9159,6 +9244,27 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The paragraph under the caret / selection start, for the bar's paragraph toggles. */
     fun flowCaretParagraph(): Paragraph? =
         barFlow().paragraphs.getOrNull(barRange().start.para)
+
+    fun flowSnapsToRuling(): Boolean = barFlow().snapToRuling
+
+    fun flowToggleRuling() {
+        val flow = barFlow()
+        val before = flow.snapToRuling
+        flowText.flushBurst()
+        val cmd = object : Command {
+            override fun redo() = set(!before)
+            override fun undo() = set(before)
+
+            private fun set(value: Boolean) {
+                flow.snapToRuling = value
+                flow.touch()
+            }
+        }
+        val was = styledBox()?.paintBounds()
+        cmd.redo()
+        commitBarEdit(cmd, was)
+        flowSelTick++
+    }
 
     fun flowDefaultSizePt(): Double = barFlow().defaultSizePt
     /**
@@ -9477,6 +9583,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     fun runSlash(q: SlashCommands.Query, entry: SlashCommands.Entry): Boolean {
         if (!flowText.active || !SlashCommands.ready(q, entry)) return false
+        if (entry.kind == SlashCommands.Kind.IMAGE) return requestFlowImage(q.range)
+        if (entry.kind == SlashCommands.Kind.DIVIDER && flowCaretTable() != null) return false
         val arg = q.arg
         val size = if (entry.kind == SlashCommands.Kind.SIZE) arg.toDoubleOrNull() ?: return false else 0.0
         val color = if (entry.kind == SlashCommands.Kind.COLOR) SvgColors.parse(arg) ?: return false else null
@@ -9509,11 +9617,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             SlashCommands.Kind.CALLOUT -> flowStartQuote(com.xnotes.core.text.CalloutKind.entries[entry.level])
             SlashCommands.Kind.CODE -> flowSetCodeLanguage(slashCodeLanguage(arg))
             SlashCommands.Kind.TABLE -> slashInsertTable(arg)
+            SlashCommands.Kind.DIVIDER -> {
+                val caret = flowText.selection.end
+                val result = com.xnotes.core.text.InputRules.insertDivider(liveFlow, caret)
+                flowText.commitEdit(result.command, result.caret)
+            }
             SlashCommands.Kind.PAGE_BREAK -> flowInsertPageBreak()
             SlashCommands.Kind.SIZE -> flowSetChar { it.copy(sizePt = size.coerceIn(6.0, 96.0)) }
             SlashCommands.Kind.COLOR -> flowSetCharColor(color)
             SlashCommands.Kind.MATH -> flowInsertMath(arg)
-            SlashCommands.Kind.DATE, SlashCommands.Kind.TIME -> Unit
+            SlashCommands.Kind.IMAGE, SlashCommands.Kind.DATE, SlashCommands.Kind.TIME -> Unit
         }
         // A command that changed nothing (already a bullet, say) leaves the strip
         // unpushed, so push it alone rather than lose the undo for it.
@@ -9672,6 +9785,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The table the caret or selection start sits in, or null. */
     fun flowCaretTable(): FlowTable? = flowCaretParagraph()?.table
 
+    fun activeCaretTable(): FlowTable? = if (flowText.active) flowCaretTable() else null
+
+    fun tableColumnAlignment(table: FlowTable, col: Int): ParaAlign {
+        val paras = state.document.flow.paragraphs
+        val block = CellIndex(paras).blockOf(table) ?: return ParaAlign.LEFT
+        return if (block.hasCell(0, col)) paras[block.cellFirstPara(0, col)].align else ParaAlign.LEFT
+    }
+
     /** Insert an empty table at the caret (never inside another table) as one undo step. */
     fun flowInsertTable(rows: Int, cols: Int, style: TableStyle) {
         if (flowText.box != null) return // a text box holds none of these
@@ -9785,6 +9906,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun tableDeleteCol(table: FlowTable, col: Int) = tableEdit { it.deleteCol(table, col) }
     fun tableMoveRow(table: FlowTable, from: Int, to: Int) = tableEdit { ed -> ed.moveRow(table, from, to)?.let { it to null } }
     fun tableMoveCol(table: FlowTable, from: Int, to: Int) = tableEdit { ed -> ed.moveCol(table, from, to)?.let { it to null } }
+
+    fun tableAlignColumn(table: FlowTable, col: Int, align: ParaAlign) =
+        tableEdit { ed -> ed.alignColumn(table, col, align)?.let { it to null } }
 
     fun tableDelete(table: FlowTable) {
         dismissTableMenus()
@@ -10419,6 +10543,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     fun flowBackspaceSpecial(): Boolean {
         if (!flowText.active) return false
+        if (slashQuery() != null) dismissSlashMenu()
         val sel = flowText.selection.normalized()
         if (!sel.collapsed || sel.start.offset != 0) return false
         val flow = liveFlow

@@ -66,7 +66,10 @@ import kotlin.math.roundToInt
 /** Table chrome over the canvas: the edit-mode handles and the restyle dialog. */
 @Composable
 fun TableChrome(editor: Editor) {
+    editor.flowSelTick
+    editor.tableChromeTick
     editor.editingTable?.let { TableEditOverlay(editor, it) }
+        ?: editor.activeCaretTable()?.let { TableAppendHandles(editor, it) }
     editor.tableStyling?.let { TableDialog(editor, it) { editor.closeTableStyle() } }
 }
 
@@ -333,6 +336,7 @@ private fun TableEditOverlay(editor: Editor, table: FlowTable) {
             for (c in 0 until cols) {
                 key("cg", fi, c) {
                     val center by rememberUpdatedState(Offset((p.x(f.colXs[c]) + p.x(f.colXs[c + 1])) / 2f, gripY))
+                    ColumnAlignment(editor, table, c, center.x, (p.vp.top + px(13.dp)).toFloat())
                     Grip(
                         center.x, center.y, vertical = false,
                         onDelete = { editor.tableDeleteCol(table, c) },
@@ -450,7 +454,7 @@ private fun rowBoundaries(p: Placed): Pair<List<Int>, List<Float>> {
 
 /** A box of [w] x [h] centred on viewport ([x], [y]), named by [tip] when the pen hovers it. */
 @Composable
-private fun Centered(
+internal fun Centered(
     x: Float,
     y: Float,
     w: Dp,
@@ -471,10 +475,11 @@ private fun Centered(
 }
 
 @Composable
-private fun PlusButton(x: Float, y: Float, onClick: () -> Unit) {
+internal fun PlusButton(x: Float, y: Float, labelRes: Int = R.string.insert, onClick: () -> Unit) {
+    val label = stringResource(labelRes)
     val palette = LocalPalette.current
-    Centered(x, y, 22.dp, 22.dp, Modifier.clip(CircleShape).background(palette.accent.toComposeColor()).clickable(onClick = onClick), tip = stringResource(R.string.insert)) {
-        Icon(Icons.Filled.Add, stringResource(R.string.insert), tint = palette.bg.toComposeColor(), modifier = Modifier.size(16.dp))
+    Centered(x, y, 22.dp, 22.dp, Modifier.clip(CircleShape).background(palette.accent.toComposeColor()).clickable(onClick = onClick), tip = label) {
+        Icon(Icons.Filled.Add, label, tint = palette.bg.toComposeColor(), modifier = Modifier.size(16.dp))
     }
 }
 
