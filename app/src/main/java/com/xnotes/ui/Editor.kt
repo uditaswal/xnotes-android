@@ -2661,7 +2661,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         doc.pages.forEachIndexed { i, p -> index[p] = i }
         publishedFlow = PublishedFlow(frame, index)
         publishedFlowStamp = flowStamp()
-        if (editingTable != null || tableMenu != null || flowText.active) tableChromeTick++
+        if (editingTable != null || tableMenu != null || flowText.active || tool == Tool.TEXT) tableChromeTick++
         publishedPageList = doc.pages.toList()
         scheduleHighlight()
         if (invalidate) {
@@ -2731,6 +2731,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val from = state.document
         autosaveScope.launch {
             val note = folderWikiNotes().firstOrNull { it.name.equals(name, ignoreCase = true) }
+                ?: browseRoot?.let { taskWikiNote(appContext.contentResolver, it, name) }
             if (from !== state.document) return@launch
             if (note == null) {
                 message = appContext.getString(R.string.md_note_not_found, name)
@@ -3453,7 +3454,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun refreshView() {
-        if (editingTable != null || tableMenu != null || flowText.active) tableChromeTick++
+        if (editingTable != null || tableMenu != null || flowText.active || tool == Tool.TEXT) tableChromeTick++
         followNotePeek()
         if (!canvasTouched) settlePdfTextMenu()
         zoomPercent = (state.zoom * 100).roundToInt()
@@ -6899,7 +6900,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         state.autosaveStatus = "in progress"
         noteWriteJob = autosaveScope.launch {
             val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                saveNoteGuarded(uri, snapshot, title, doc)
+                saveNoteGuarded(uri, snapshot, title, doc)?.also { saved ->
+                    if (saved.uri == uri) runCatching {
+                        com.xnotes.platform.TaskReminders(appContext).reconcile(uri, snapshot.flow)
+                    }
+                }
             }
             if (res != null) {
                 // The note may have been closed or switched while the bytes were going out. The write
@@ -10123,6 +10128,68 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** [table]'s page slices in the published layout (page index attached). */
     fun tableFrags(table: FlowTable): List<Pair<Int, com.xnotes.core.text.TableFrag>> =
         publishedFlow?.frame?.fragsOf(table).orEmpty()
+
+    internal val taskDocumentFlow get() = state.document.flow
+
+    internal var taskDateParagraph by mutableStateOf<Paragraph?>(null)
+    internal var openTaskInTabs: ((com.xnotes.core.tasks.TaskNote, com.xnotes.core.tasks.TaskEntry) -> Unit)? = null
+
+    internal fun openTask(note: com.xnotes.core.tasks.TaskNote, task: com.xnotes.core.tasks.TaskEntry) {
+        if (shownUri?.let { isSameDocument(it, note.uri) } == true) {
+            revealTask(note, task)
+        } else {
+            app.openTaskInTabs?.invoke(note, task)
+        }
+    }
+
+    internal fun revealTask(note: com.xnotes.core.tasks.TaskNote, task: com.xnotes.core.tasks.TaskEntry) {
+        val paragraph = taskParagraphFor(taskDocumentFlow, note, task) ?: run {
+            message = appContext.getString(R.string.task_line_missing)
+            return
+        }
+        sidebarVisible = false
+        val flow = taskDocumentFlow
+        val target = flow.paragraphs[paragraph]
+        fun jump() {
+            if (taskDocumentFlow !== flow) return
+            val index = flow.paragraphs.indexOfFirst { it === target }
+            if (index < 0) return
+            republishFlowIfStale()
+            val (page, rect) = publishedFlow?.frame?.caretRect(FlowPos(index, 0)) ?: return
+            if (state.pageRects.getOrNull(page) == null) return
+            state.goToPage(page)
+            state.scrollIntoView(state.fromPageSpaceRect(page, rect), 24 * state.devicePxPerDp)
+            afterView()
+        }
+        if (state.didInitialFit) jump() else view.post { jump() }
+    }
+
+    internal fun updateTaskReminder(
+        reminders: com.xnotes.platform.TaskReminders,
+        old: com.xnotes.platform.TaskReminder?,
+        target: com.xnotes.platform.TaskReminder?,
+    ) {
+        autosaveScope.launch {
+            noteWriteJob?.join()
+            val updated = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                if (target != null) reminders.saveIfCurrent(target) else old == null || reminders.remove(old)
+            }
+            if (!updated) message = appContext.getString(R.string.task_reminder_error)
+        }
+    }
+
+    internal fun visibleTaskLines(): Set<Int> {
+        val frame = publishedFlow?.frame ?: return emptySet()
+        val pages = state.visiblePageRange() ?: return emptySet()
+        return buildSet {
+            for (page in pages) frame.pages.getOrNull(page)?.lines?.forEach { add(it.paraIndex) }
+        }
+    }
+
+    internal fun taskLineAnchor(index: Int, offset: Int): Rect? {
+        val (page, rect) = publishedFlow?.frame?.caretRect(FlowPos(index, offset)) ?: return null
+        return pageRectToViewport(page, rect)
+    }
 
     /** A page-local rect on page [pageIndex] in viewport px, or null when that page is not laid out. */
     fun pageRectToViewport(pageIndex: Int, r: Rect): Rect? {

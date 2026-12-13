@@ -229,7 +229,7 @@ private fun slashLabel(entry: SlashCommands.Entry): String = when (entry.kind) {
     SlashCommands.Kind.BODY -> stringResource(R.string.body_text)
     SlashCommands.Kind.BULLET -> stringResource(R.string.bullet_list)
     SlashCommands.Kind.ORDERED -> stringResource(R.string.ordered_list)
-    SlashCommands.Kind.TODO -> stringResource(R.string.checkbox_item)
+    SlashCommands.Kind.TODO -> stringResource(R.string.task_singular)
     SlashCommands.Kind.QUOTE -> stringResource(R.string.quote)
     SlashCommands.Kind.CALLOUT -> calloutLabel(CalloutKind.entries[entry.level])
     SlashCommands.Kind.CODE -> stringResource(R.string.code_block)

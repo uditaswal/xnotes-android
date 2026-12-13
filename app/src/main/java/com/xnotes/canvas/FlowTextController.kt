@@ -387,14 +387,11 @@ class FlowTextController(
         }
         when (hit) {
             null -> Unit
-            is FlowHit.Checkbox -> {
-                flushBurst()
-                commitEdit(FlowEditor(surface.flow).toggleChecked(hit.paraIndex), null)
-            }
+            is FlowHit.Checkbox -> toggleTaskAt(hit.paraIndex)
             is FlowHit.Caret -> {
                 val at = surface.localAt(content)
                 val link = at?.let { (page, point) ->
-                    surface.frame?.linkAt(page, point, 0.0, playButtonOnly = active)
+                    surface.frame?.linkAt(page, point, 0.0, playButtonOnly = active, allowTaskWiki = true)
                 }
                 if (link != null) {
                     onLink(link)
@@ -677,6 +674,23 @@ class FlowTextController(
         state.relayout()
         onChanged(active)
         return out
+    }
+
+    private fun toggleTaskAt(index: Int) {
+        flushBurst()
+        val flow = surface.flow
+        val before = selection
+        val from = flow.paragraphs.getOrNull(before.start.para)
+        val to = flow.paragraphs.getOrNull(before.end.para)
+        val command = com.xnotes.core.tasks.TaskFlow.toggle(flow, index, java.time.LocalDate.now())
+            ?: FlowEditor(flow).toggleChecked(index)
+        fun remap(pos: FlowPos, para: Paragraph?): FlowPos {
+            val current = flow.paragraphs.indexOfFirst { it === para }
+            return if (current < 0 || para == null) pos else FlowPos(current, pos.offset.coerceAtMost(para.length))
+        }
+        val end = if (active) remap(before.end, to) else null
+        commitEdit(command, end.takeIf { before.collapsed })
+        if (end != null && !before.collapsed) setSelection(FlowRange(remap(before.start, from), end))
     }
 
     // --- geometry ---

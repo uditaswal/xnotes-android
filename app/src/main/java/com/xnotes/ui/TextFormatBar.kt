@@ -116,6 +116,11 @@ fun TextFormatBar(editor: Editor) {
             BarIcon(Icons.Outlined.CheckBox, stringResource(R.string.checkbox_item), active = para?.list == ListKind.CHECK, enabled = !inCell) {
                 editor.flowToggleList(ListKind.CHECK)
             }
+            if (!box && para != null && com.xnotes.core.tasks.TaskFlow.isTask(para)) {
+                BarIcon(XnotesIcons.clock, stringResource(R.string.task_due_date), enabled = !editor.readOnly) {
+                    editor.taskDateParagraph = para
+                }
+            }
             BarIcon(Icons.Filled.FormatAlignJustify, stringResource(R.string.md_snap_to_ruling), active = editor.flowSnapsToRuling()) {
                 editor.flowToggleRuling()
             }
