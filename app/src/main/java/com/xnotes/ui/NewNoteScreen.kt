@@ -280,7 +280,9 @@ internal fun NewNoteScreen(
         }
         val portrait = pageMm.first <= pageMm.second
         val sizeOk = !custom || (cw != null && ch != null)
-        val canCreate = !busy && sizeOk
+        var typed by remember { mutableStateOf(false) }
+        var markdownTemplate by remember { mutableStateOf(MarkdownNoteTemplate.BLANK) }
+        val canCreate = !busy && (typed || sizeOk)
 
         val look = TemplateLook.of(style, null, palette.paper)
         // A cover draws in its own colours, on the pages' paper unless it has its own.
@@ -304,7 +306,9 @@ internal fun NewNoteScreen(
                 return
             }
             if (!canCreate) return
-            onCreate(name.text, Editor.NewNoteSetup(pageMm.first, pageMm.second, style, coverStyle.takeIf { hasCover }))
+            onCreate(name.text, Editor.NewNoteSetup(
+                pageMm.first, pageMm.second, style, coverStyle.takeIf { hasCover }, markdownTemplate.takeIf { typed },
+            ))
         }
 
         fun setOrientation(o: Orientation) {
@@ -858,7 +862,7 @@ internal fun NewNoteScreen(
                             onClick = { create() },
                             shape = MaterialTheme.shapes.medium,
                             // While the note is written the button stays gold and spins; create() ignores another tap.
-                            enabled = if (coverOnly) hasCover else sizeOk,
+                            enabled = if (coverOnly) hasCover else typed || sizeOk,
                             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = palette.onAccent.toComposeColor()),
                         ) {
                             if (busy) {
@@ -870,7 +874,15 @@ internal fun NewNoteScreen(
                             Text(stringResource(if (coverOnly) R.string.done else R.string.create), fontWeight = FontWeight.Medium)
                         }
                     }
-                    if (wide) {
+                    if (!coverOnly) MarkdownNoteType(typed, enabled = !busy) {
+                        typed = it
+                        if (it) { customOpen = false; aiOpen = false }
+                    }
+                    if (typed) {
+                        Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                            MarkdownTemplates(markdownTemplate) { if (!busy) markdownTemplate = it }
+                        }
+                    } else if (wide) {
                         Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = GUTTER), horizontalArrangement = Arrangement.spacedBy(GUTTER)) {
                             Column(
                                 Modifier.width(NOTE_W).fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = 28.dp, bottom = 24.dp),

@@ -179,6 +179,7 @@ internal fun entryKind(e: BrowseEntry): EntryKind = when {
     else -> when (DocumentKind.ofName(e.name)) {
         DocumentKind.CANVAS -> EntryKind.CANVAS
         DocumentKind.PDF -> EntryKind.PDF
+        DocumentKind.MARKDOWN -> EntryKind.MARKDOWN
         else -> EntryKind.NOTE
     }
 }
@@ -188,6 +189,7 @@ internal fun kindIcon(k: EntryKind): ImageVector = when (k) {
     EntryKind.NOTE -> XnotesIcons.file
     EntryKind.PDF -> XnotesIcons.pdf
     EntryKind.CANVAS -> XnotesIcons.canvas
+    EntryKind.MARKDOWN -> XnotesIcons.markdownFile
 }
 
 @Composable
@@ -196,6 +198,7 @@ internal fun kindLabel(k: EntryKind): String = when (k) {
     EntryKind.NOTE -> stringResource(R.string.kind_note)
     EntryKind.PDF -> stringResource(R.string.kind_pdf_note)
     EntryKind.CANVAS -> stringResource(R.string.kind_canvas)
+    EntryKind.MARKDOWN -> stringResource(R.string.markdown_typed_note)
 }
 
 /** A document's first page: the top cropped to fill [shape]'s square, or the whole page fitted in. */
@@ -255,11 +258,15 @@ internal fun ThumbImage(img: ImageBitmap?, whole: Boolean, modifier: Modifier = 
 internal fun ThumbBadges(b: ExplorerBody, e: BrowseEntry, inset: Dp = 8.dp) {
     Box(Modifier.fillMaxSize().padding(inset)) {
         val kind = b.kind(e)
-        if (b.view.showKind && (kind == EntryKind.PDF || kind == EntryKind.CANVAS)) {
+        if (kind == EntryKind.MARKDOWN || b.view.showKind && (kind == EntryKind.PDF || kind == EntryKind.CANVAS)) {
             TileBadge(kindIcon(kind), if (kind == EntryKind.PDF) "PDF" else stringResource(R.string.kind_canvas), Modifier.align(Alignment.BottomStart))
         }
         val pages = b.pages(e)
         if (b.view.showPages && pages > 1) TileBadge(XnotesIcons.pages, "$pages", Modifier.align(Alignment.BottomEnd))
+        // A copy a sync app left when two devices changed the same note.
+        if (!e.isDir && com.xnotes.core.sync.ConflictNames.isConflict(e.name)) {
+            TileBadge(XnotesIcons.info, stringResource(R.string.sync_conflict_badge), Modifier.align(Alignment.TopStart))
+        }
         ExportRing(e, Modifier.align(Alignment.TopEnd))
     }
 }
@@ -324,6 +331,9 @@ internal fun EntryMenuFor(b: ExplorerBody, e: BrowseEntry, expanded: Boolean, on
         onShare = if (e.isDir) null else ({ m.share(e) }),
         onSaveCopy = { m.saveCopy(e) },
         onExportPdf = { m.exportPdf(e) },
+        onExportMarkdown = if (DocumentKind.ofName(e.name) == DocumentKind.NOTE && !e.isDir) {
+            { b.editor.exportAsMarkdown(e.documentUri) }
+        } else null,
         convertLabel = convertLabel(e),
         onConvert = { m.convert(e) },
         onColor = { c -> m.color(e, c) },

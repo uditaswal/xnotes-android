@@ -215,6 +215,7 @@ internal class ResourceWords(private val res: Resources) : ExplorerWords {
             EntryKind.NOTE -> R.string.kind_notes
             EntryKind.PDF -> R.string.kind_pdf_notes
             EntryKind.CANVAS -> R.string.kind_canvases
+            EntryKind.MARKDOWN -> R.string.markdown_typed_notes
         },
     )
     override fun hue(h: Hue): String = res.getString(

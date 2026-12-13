@@ -51,6 +51,8 @@ class OpenTabs internal constructor(private val app: Editor) {
         val kind: DocumentKind get() = DocumentKind.ofName(name) ?: DocumentKind.NOTE
     }
 
+    internal var markdownHeading: Pair<String, String>? = null
+
     var strip by mutableStateOf(TabStrip())
         private set
 

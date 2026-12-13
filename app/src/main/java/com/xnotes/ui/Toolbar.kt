@@ -122,9 +122,12 @@ fun Toolbar(
     ) {
         // The bar is driven by the user-customisable layout; separators sit between non-empty
         // sections, and each item dispatches to its renderer (see ToolbarItemView).
-        editor.toolbarLayout.visibleSections.forEachIndexed { si, section ->
+        val sections = editor.toolbarLayout.visibleSections.map { section ->
+            section.visibleEntries.filter { !editor.openIsMarkdown || it.item in markdownToolbarItems }
+        }.filter { it.isNotEmpty() }
+        sections.forEachIndexed { si, section ->
             if (si > 0) Separator()
-            section.visibleEntries.forEach { entry ->
+            section.forEach { entry ->
                 ToolbarItemView(
                     editor = editor,
                     item = entry.item,
@@ -142,7 +145,7 @@ fun Toolbar(
                 )
             }
         }
-        if (editor.toolbarLayout.visibleSections.isNotEmpty()) Separator()
+        if (sections.isNotEmpty()) Separator()
         NoteSettingsButton(editor, fullscreen, onToggleFullscreen, onImportTemplate)
     }
 }
@@ -186,7 +189,8 @@ private fun ToolbarItemView(
         ToolbarItem.RULER ->
             ToolbarIcon(XnotesIcons.ruler, stringResource(R.string.tool_ruler), active = editor.rulerVisible) { editor.toggleRuler() }
 
-        ToolbarItem.IMAGE -> NoteInsertMenu(editor, onInsertImage, onTakePhoto, onAddStickers, onInsertAudio, onRecordAudio)
+        ToolbarItem.IMAGE -> if (editor.openIsMarkdown) MarkdownInsertMenu(editor, onTakePhoto)
+            else NoteInsertMenu(editor, onInsertImage, onTakePhoto, onAddStickers, onInsertAudio, onRecordAudio)
 
         ToolbarItem.UNDO -> ToolbarIcon(XnotesIcons.undo, stringResource(R.string.undo), enabled = editor.canUndo, shortcut = Keys.UNDO) { editor.undo() }
         ToolbarItem.REDO -> ToolbarIcon(XnotesIcons.redo, stringResource(R.string.redo), enabled = editor.canRedo, shortcut = Keys.REDO) { editor.redo() }
