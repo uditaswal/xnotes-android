@@ -563,6 +563,10 @@ private fun PageThumb(
     val current = index == editor.pageIndex
     val selected = editor.isPageSelected(index)
     var menuOpen by remember { mutableStateOf(false) }
+    var insertingBefore by remember { mutableStateOf<Boolean?>(null) }
+    insertingBefore?.let { before ->
+        PdfPagesInsertDialog(editor, page, before) { insertingBefore = null }
+    }
     var sizing by remember { mutableStateOf(false) }
     var extracting by remember { mutableStateOf<Boolean?>(null) }
     extracting?.let { move -> ExtractDialog(editor, listOf(index), move) { extracting = null } }
@@ -622,6 +626,7 @@ private fun PageThumb(
                     PageContextMenu(
                         editor, index, page.cover, page.pdfPage != null, menuOpen, { menuOpen = false }, { sizing = true }, { extracting = it },
                         onSharePages, onSavePagesAsPdf, onSavePagesAsImages, onInsertPdf, onPickCover,
+                        onInsertSheet = { insertingBefore = it },
                     )
                 }
             }
@@ -689,6 +694,7 @@ private fun PageContextMenu(
     onSavePagesAsImages: (List<Int>) -> Unit,
     onInsertPdf: (Int) -> Unit,
     onPickCover: () -> Unit,
+    onInsertSheet: (before: Boolean) -> Unit,
 ) {
     val palette = LocalPalette.current
     var sub by remember { mutableStateOf(MENU_MAIN) }
@@ -716,7 +722,11 @@ private fun PageContextMenu(
                     MenuItem(stringResource(R.string.add_cover_ellipsis), XnotesIcons.palette, onClick = { onDismiss(); onPickCover() })
                     MenuDivider()
                 }
-                MenuItem(stringResource(R.string.add_page), XnotesIcons.plus, onClick = { editor.insertPageAfter(index); onDismiss() })
+                if (editor.hasPdf) {
+                    PdfPagesInsertRows(isCover) { before -> onDismiss(); onInsertSheet(before) }
+                } else {
+                    MenuItem(stringResource(R.string.add_page), XnotesIcons.plus, onClick = { editor.insertPageAfter(index); onDismiss() })
+                }
                 MenuItem(stringResource(R.string.insert_pdf), XnotesIcons.importDoc, onClick = { onInsertPdf(index); onDismiss() })
                 MenuItem(stringResource(R.string.duplicate), XnotesIcons.duplicate, onClick = { onDismiss(); editor.duplicatePages(one) })
                 MenuItem(stringResource(R.string.copy), XnotesIcons.copy, onClick = { editor.copyPages(one); onDismiss() })

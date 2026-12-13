@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_pages_insert_before">Insert page before…</string>
+    <string name="pdf_pages_insert_after">Insert page after…</string>
+    <string name="pdf_pages_blank">Blank page</string>
+</resources>

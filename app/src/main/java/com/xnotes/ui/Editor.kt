@@ -8136,12 +8136,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * size of the page at [refIndex]. Undoable; relayouts and refreshes. Returns the new page's
      * final index.
      */
-    private fun insertBlankPageAt(index: Int, refIndex: Int): Int {
+    private fun insertBlankPageAt(index: Int, refIndex: Int, style: PageStyle = PageStyle()): Int {
         val pages = state.document.pages
         val ref = pages.getOrNull(refIndex) ?: pages.getOrNull(index) ?: pages.lastOrNull()
         val (w, h) = state.document.blankPageSize(ref)
         val at = index.coerceIn(0, pages.size)
-        val page = Page(w, h)
+        val page = Page(w, h, style = style)
         controller.clearSelection() // inserting shifts later page indices; drop any stale item selection
         history.push(AddPage(state.document, page, at).also { it.redo() })
         bookmarkVersion++
@@ -8245,6 +8245,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Insert a blank page right after [index] (sized from it) and reveal it. */
     fun insertPageAfter(index: Int) {
         goToPage(insertBlankPageAt(index + 1, index))
+    }
+
+    /** Insert a writable sheet among the source-backed pages. */
+    internal fun insertPdfSheet(reference: Page, before: Boolean, template: String) {
+        val index = pageIndexOf(reference)
+        if (!hasPdf || index < 0 || (before && reference.cover)) return
+        TemplateLibrary.embed(state.document, template, imageDir)
+        val at = insertBlankPageAt(index + if (before) 0 else 1, index, PageStyle(template = template))
+        goToPage(at)
     }
 
     /** A PDF joined onto the note's source: the source to keep, where its pages start in it, and their sizes. */
