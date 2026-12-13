@@ -148,3 +148,27 @@ pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeSave(env: JNI
         _ => std::ptr::null_mut(),
     }
 }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeOcrLoad(mut env: JNIEnv, _: JClass, detection: JByteArray, recognition: JByteArray) -> jstring {
+    let json = guarded(|| {
+        let det = env.convert_byte_array(&detection).map_err(|e| e.to_string())?;
+        let rec = env.convert_byte_array(&recognition).map_err(|e| e.to_string())?;
+        crate::ocr::load(det, rec)
+    });
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeOcrUnload(_: JNIEnv, _: JClass) {
+    crate::ocr::unload();
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeOcrPage(mut env: JNIEnv, _: JClass, rgba: JByteArray, width: jint, height: jint) -> jstring {
+    let json = guarded(|| {
+        let px = env.convert_byte_array(&rgba).map_err(|e| e.to_string())?;
+        crate::ocr::recognize(&px, width as u32, height as u32)
+    });
+    to_jstring(&mut env, json)
+}

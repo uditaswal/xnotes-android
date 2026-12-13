@@ -13,6 +13,12 @@ internal object PdfKitNative {
 
     @JvmStatic external fun nativeClose(handle: Long)
 
+    @JvmStatic external fun nativeOcrLoad(detection: ByteArray, recognition: ByteArray): String
+
+    @JvmStatic external fun nativeOcrUnload()
+
+    @JvmStatic external fun nativeOcrPage(rgba: ByteArray, width: Int, height: Int): String
+
     @JvmStatic external fun nativeBlocks(handle: Long, page: Int): String
 
     @JvmStatic external fun nativeEdit(handle: Long, page: Int, block: Int, text: String, style: String): String
