@@ -5913,7 +5913,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             setItemColors(treeUri, current.parentDocId, mapOf(current.name to null))
             setItemColors(treeUri, before.parentDocId, mapOf(name to color))
         }
-        return 1
+        return if (name == before.name) 1 else 0
     }
 
     /**
@@ -5990,26 +5990,31 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val target = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, targetParentDocId)
         var uri = android.net.Uri.parse(sourceUri)
         val taken = childRows(tree, targetParentDocId).mapTo(HashSet()) { it.second.lowercase() }
-        // The rename happens where the file is now, so the new name has to be free in both folders.
-        val free = if (restoreName != null) {
-            if (restoreName.lowercase() in taken) return@runCatching null
-            if (restoreName != name && childRows(tree, sourceParentDocId).any {
-                    it.second.equals(restoreName, ignoreCase = true)
-                }) return@runCatching null
-            restoreName
-        } else if (name.lowercase() in taken) {
+        if (restoreName != null && restoreName.lowercase() in taken) return@runCatching null
+        // On the way back, keep the current name in the source folder so an item that caused the
+        // original clash can stay there. Restore the old name after the move.
+        val free = if (name.lowercase() in taken) {
             freeName(name, taken + childRows(tree, sourceParentDocId).map { it.second.lowercase() }, splitExtension = !isDir)
         } else {
             name
         }
         if (free != name) uri = android.provider.DocumentsContract.renameDocument(resolver, uri, free) ?: return@runCatching null
-        val newUri = runCatching { android.provider.DocumentsContract.moveDocument(resolver, uri, sourceParent, target) }.getOrNull()
-        if (newUri == null) {
+        val movedUri = runCatching { android.provider.DocumentsContract.moveDocument(resolver, uri, sourceParent, target) }.getOrNull()
+        if (movedUri == null) {
             if (free != name) runCatching { android.provider.DocumentsContract.renameDocument(resolver, uri, name) }
             return@runCatching null
         }
-        // A provider may still have picked a name of its own, so the one it gave is the one kept.
-        val landed = queryDisplayName(newUri) ?: free
+        var newUri = movedUri
+        var landed = queryDisplayName(movedUri) ?: free
+        if (restoreName != null && landed != restoreName) {
+            val renamed = runCatching {
+                android.provider.DocumentsContract.renameDocument(resolver, movedUri, restoreName)
+            }.getOrNull()
+            if (renamed != null) {
+                newUri = renamed
+                landed = queryDisplayName(renamed) ?: restoreName
+            }
+        }
         if (state.document.path == sourceUri) {
             state.document.path = newUri.toString()
             if (autosaveUri == sourceUri) autosaveUri = newUri.toString()
