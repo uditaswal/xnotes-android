@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_edit_menu">Edit text and redact…</string>
+    <string name="pdf_edit_title">Edit PDF page</string>
+    <string name="pdf_edit_text_mode">Edit text</string>
+    <string name="pdf_edit_redact_mode">Redact</string>
+    <string name="pdf_edit_undo">Undo</string>
+    <string name="pdf_edit_done">Done</string>
+    <string name="pdf_edit_loading">Opening the page…</string>
+    <string name="pdf_edit_tap_hint">Tap a paragraph to change its text.</string>
+    <string name="pdf_edit_apply">Apply</string>
+    <string name="pdf_edit_text_label">Paragraph text</string>
+    <string name="pdf_edit_size">Size</string>
+    <string name="pdf_edit_bold">Bold</string>
+    <string name="pdf_edit_add_font">Add font…</string>
+    <string name="pdf_edit_font_added">Font added: %1$s</string>
+    <string name="pdf_edit_substituted">Some letters are not in %1$s, so they were drawn in a similar face. Add the full font to match exactly.</string>
+    <string name="pdf_edit_redact_hint">Drag over text or an image to mark it. Nothing is removed until you apply.</string>
+    <string name="pdf_edit_mark_paragraph">Mark paragraph</string>
+    <string name="pdf_edit_find_label">Mark every paragraph containing</string>
+    <string name="pdf_edit_find_marked">%1$d paragraphs marked</string>
+    <string name="pdf_edit_mark_matches">Mark matches</string>
+    <string name="pdf_edit_clear_marks">Clear marks</string>
+    <string name="pdf_edit_apply_redactions">Redact %1$d marked areas</string>
+    <string name="pdf_edit_redact_confirm_title">Redact permanently?</string>
+    <string name="pdf_edit_redact_confirm_text">The text, images and drawings under the marked areas are removed from the PDF for good. This cannot be undone once you tap Done.</string>
+    <string name="pdf_edit_redact_confirm">Redact</string>
+    <string name="pdf_edit_redacted">Removed %1$d glyphs, %2$d images and %3$d drawings.</string>
+    <string name="pdf_edit_failed">%1$s</string>
+</resources>
