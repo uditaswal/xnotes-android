@@ -20,6 +20,9 @@ enum class DocumentKind(val extension: String) {
 
     /** A portable plain-text note. */
     MARKDOWN("md"),
+
+    /** A spreadsheet. */
+    SHEET("xsheet"),
     ;
 
     /** The extension with its dot, as it appears at the end of a file name. */

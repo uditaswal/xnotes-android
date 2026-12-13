@@ -2335,6 +2335,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** The note page whose PDF text or redactions are being edited ([com.xnotes.ui.PdfEditScreen]), else null. */
+    /** The spreadsheet note open on top of the editor, if any. */
+    var sheetOpen by mutableStateOf<android.net.Uri?>(null)
+
     var pdfEditPage by mutableStateOf<Int?>(null)
 
     /** The note's PDF file and the PDF page that note page [notePage] shows, null for a page of no PDF. */
@@ -4171,7 +4174,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * the loaded note and leaves the explorer as it was. A second tap while one open is in flight is
      * ignored, so two reads never race to swap in a document.
      */
-    suspend fun openAsync(uri: String, name: String? = null) =
+    suspend fun openAsync(uri: String, name: String? = null) {
+        if ((name ?: queryDisplayName(android.net.Uri.parse(uri)).orEmpty()).endsWith(".xsheet", ignoreCase = true)) {
+            sheetOpen = android.net.Uri.parse(uri)
+            return
+        }
+        openAsyncNote(uri, name)
+    }
+
+    private suspend fun openAsyncNote(uri: String, name: String?) =
         openFrom(uri, name) { timing -> readStoredNote(uri, name, timing, ask = true) }
 
     /**
@@ -7652,7 +7663,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val key = documentKey(entry.documentUri)
         docMeta.get(key, entry.modified)?.let { return it }
         val meta = when (kind) {
-            DocumentKind.MARKDOWN -> com.xnotes.platform.DocMetaStore.Meta(0, false, entry.modified)
+            DocumentKind.MARKDOWN, DocumentKind.SHEET -> com.xnotes.platform.DocMetaStore.Meta(0, false, entry.modified)
             DocumentKind.CANVAS -> {
                 val peek = peekFile(entry.documentUri, { canvasCodec.peek(it) }, { canvasCodec.peek(it) }) ?: return null
                 peek.created?.let { createdStore.put(key, it) }
