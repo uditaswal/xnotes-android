@@ -2693,8 +2693,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     fun insertImage(bytes: ByteArray) = insertImageAt(bytes, null)
 
-    /** Insert an image, centred on [atContent] (or on the current page when null). */
-    fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?) {
+    internal fun placeSignature(page: Page, bytes: ByteArray) {
+        if (readOnly || pageIndexOf(page) < 0) return
+        insertImageAt(bytes, null, page, 0.28)
+    }
+
+    /** Insert an image, centred on [atContent] (or on the target page when null). */
+    fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?) =
+        insertImageAt(bytes, atContent, null, 0.6)
+
+    private fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?, target: Page?, fraction: Double) {
         val file = runCatching {
             java.io.File.createTempFile("img", null, imageDir).apply { writeBytes(bytes) }
         }.getOrNull()
@@ -2704,15 +2712,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             message = appContext.getString(R.string.err_read_image)
             return
         }
-        val index = (atContent?.let { state.pageIndexAtContent(it) } ?: state.currentPageIndex())
+        val index = (target?.let(::pageIndexOf) ?: atContent?.let { state.pageIndexAtContent(it) } ?: state.currentPageIndex())
             .coerceIn(0, state.document.pages.lastIndex)
         val page = state.document.pages[index]
         val pr = state.pageRects.getOrNull(index)
         // A photo stands the way its camera's EXIF data says, turned in place rather than re-encoded.
         val turn = com.xnotes.platform.ImageDecoder.exifTurn(file.path)
         val (iw, ih) = if (turn % 180 != 0) size.height to size.width else size.width to size.height
-        val maxW = page.width * 0.6
-        val maxH = page.height * 0.6
+        val maxW = page.width * fraction
+        val maxH = page.height * fraction
         val scale = minOf(1.0, maxW / iw, maxH / ih)
         val w = iw * scale
         val h = ih * scale
@@ -8136,12 +8144,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * size of the page at [refIndex]. Undoable; relayouts and refreshes. Returns the new page's
      * final index.
      */
-    private fun insertBlankPageAt(index: Int, refIndex: Int): Int {
+    private fun insertBlankPageAt(index: Int, refIndex: Int, style: PageStyle = PageStyle()): Int {
         val pages = state.document.pages
         val ref = pages.getOrNull(refIndex) ?: pages.getOrNull(index) ?: pages.lastOrNull()
         val (w, h) = state.document.blankPageSize(ref)
         val at = index.coerceIn(0, pages.size)
-        val page = Page(w, h)
+        val page = Page(w, h, style = style)
         controller.clearSelection() // inserting shifts later page indices; drop any stale item selection
         history.push(AddPage(state.document, page, at).also { it.redo() })
         bookmarkVersion++
@@ -8245,6 +8253,45 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Insert a blank page right after [index] (sized from it) and reveal it. */
     fun insertPageAfter(index: Int) {
         goToPage(insertBlankPageAt(index + 1, index))
+    }
+
+    /** Insert a writable sheet among the source-backed pages. */
+    internal fun insertPdfSheet(reference: Page, before: Boolean, template: String) {
+        val index = pageIndexOf(reference)
+        if (!hasPdf || index < 0 || (before && reference.cover)) return
+        TemplateLibrary.embed(state.document, template, imageDir)
+        val at = insertBlankPageAt(index + if (before) 0 else 1, index, PageStyle(template = template))
+        goToPage(at)
+    }
+
+    /** Add a batch of legal labels as one undo step. */
+    internal fun placePdfLabels(
+        labels: List<Pair<Page, String>>,
+        anchor: com.xnotes.core.legal.StampAnchor,
+        sizePt: Double,
+        frame: com.xnotes.core.model.BoxStyle = com.xnotes.core.model.BoxStyle.NONE,
+    ): Boolean {
+        val doc = state.document
+        if (!hasPdf || readOnly || labels.isEmpty()) return false
+        val commands = labels.map { (page, text) ->
+            if (pageIndexOf(page) < 0) return false
+            val item = TextItem(
+                Pt(0.0, 0.0), text = text, rgba = Rgba(0, 0, 0, 255),
+                pointSize = sizePt * doc.dpi / 150.0, face = FontFace.SANS,
+                measurer = textMeasurer, autoWidth = true,
+            ).apply { box = frame }
+            val offset = anchor.place(state.footprint(page), item.paintBounds(), doc.dpi / 4.0) ?: return false
+            item.translate(offset.x, offset.y)
+            AddItem(page, item)
+        }
+        val command = CompositeCommand(commands)
+        command.redo()
+        history.push(command)
+        for ((page, item) in command.touched { null }.orEmpty()) state.appendToCache(page, item)
+        doc.dirty = true
+        refreshContent()
+        view.requestRender()
+        return true
     }
 
     /** A PDF joined onto the note's source: the source to keep, where its pages start in it, and their sizes. */
@@ -8831,13 +8878,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
     ) {
-        val pages = indices.distinct().sorted().mapNotNull { pageAt(it) }
+        val doc = state.document
+        val pages = indices.distinct().sorted().mapNotNull { doc.pages.getOrNull(it) }
         if (pages.isEmpty()) return
-        val sub = Document(dpi = state.document.dpi, pdfFile = state.document.pdfFile)
-        sub.pages.addAll(pages) // share the page objects; export only reads them
-        sub.style = state.document.style // carry the note's "all pages" style into the subset export
-        sub.templates = state.document.templates
-        sub.templatePackages = state.document.templatePackages
+        val sub = Document(
+            pages = pages.toMutableList(), dpi = doc.dpi, pdfFile = doc.pdfFile,
+            style = doc.style, margins = doc.margins, templates = doc.templates,
+            templatePackages = doc.templatePackages,
+        )
         // A private source per export, see [exportPdf]. The shared PDF file is read-only and owned
         // by the open document, so closing src won't delete it.
         val src = sub.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
@@ -8848,8 +8896,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 { page, r -> paintExportRuling(sub, page, r) },
                 onProgress, isCancelled,
                 // The subset shares the open note's page objects, so its flow lines map through.
-                flow = flowExportHooks(state.document),
-                title = title,
+                flow = flowExportHooks(doc),
+                title = doc.title,
                 headingBookmarks = settings.prefs.pdfHeadingBookmarks,
             )
         } finally {
