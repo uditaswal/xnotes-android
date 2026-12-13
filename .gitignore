@@ -27,3 +27,6 @@ keystore.properties
 # --- Misc ---
 .DS_Store
 *.log
+
+# Local tooling output
+graphify-out/
