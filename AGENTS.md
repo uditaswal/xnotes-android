@@ -10,9 +10,10 @@ Two or three agents work at once, so memory is the scarce resource.
 - **While any agent is coding, nobody builds or tests.** No `./gradlew`, no `cargo build`,
   `cargo check` or `cargo test`, no Android emulator, no Kotlin daemon. Use reading,
   `grep`/`rg`, and careful review of your own diff instead.
-- **Testing happens once per wave, after every agent in the wave has reported done.** Claude
-  runs it, one build at a time, with the low-memory settings in section 6, and fixes or hands
-  back what fails.
+- **Testing happens once, at the very end, after ALL code for ALL waves is written and merged
+  and no agent is running.** Claude runs it alone, one build at a time, with the low-memory
+  settings in section 6, and only then fixes (or hands back) what fails. Until then, every agent
+  writes code only: a compile error found late is cheaper than a heavy build on every wave.
 - Don't start long-lived processes (watchers, servers, language servers). Don't read huge files
   whole: `ui/Editor.kt` is 11k lines, so read it in ranges.
 - Never touch `app/src/main/cpp/pdfium` or other vendored code.
@@ -65,7 +66,7 @@ Two or three agents work at once, so memory is the scarce resource.
 | `feat/pdf-pages-sign-stamps` | Codex A | `core/legal/` (Bates, stamps, exhibits), `ui/PdfPages*.kt`, `ui/Signature*.kt`, `platform/PdfPageOps.kt` |
 | `feat/explorer-tree-dnd` | Codex B | `ui/ExplorerTree*.kt`, `ui/ExplorerDrag*.kt`; small hooks in `ui/ExplorerView.kt` and `ui/ExplorerTiles.kt` |
 
-## 6. The once-per-wave test run (Claude only)
+## 6. The single final test run (Claude only)
 
 ```
 source ~/.local/xnotes-tools/env.sh
