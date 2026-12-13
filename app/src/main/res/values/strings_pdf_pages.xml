@@ -10,4 +10,22 @@
     <string name="pdf_signature_entry">Place signature %1$d</string>
     <string name="pdf_signature_remove">Delete saved signature</string>
     <string name="pdf_signature_error">Could not update or read the signature library.</string>
+    <string name="pdf_pages_stamp">Page stamp</string>
+    <string name="pdf_pages_bates">Bates numbering</string>
+    <string name="pdf_pages_bates_prefix">Prefix</string>
+    <string name="pdf_pages_bates_start">Start number</string>
+    <string name="pdf_pages_bates_digits">Minimum digits (1–18)</string>
+    <string name="pdf_pages_stamp_text">Stamp text</string>
+    <string name="pdf_pages_confidential">CONFIDENTIAL</string>
+    <string name="pdf_pages_draft">DRAFT</string>
+    <string name="pdf_pages_date">Date</string>
+    <string name="pdf_pages_range_all">Page range (e.g. 2–5). Leave blank for all.</string>
+    <string name="pdf_pages_stamp_size">Font size in points (6–72)</string>
+    <string name="pdf_pages_stamp_fit">The stamp does not fit on every selected page. Try a smaller font or shorter text.</string>
+    <string name="pdf_pages_top_left">Top left</string>
+    <string name="pdf_pages_top_center">Top center</string>
+    <string name="pdf_pages_top_right">Top right</string>
+    <string name="pdf_pages_bottom_left">Bottom left</string>
+    <string name="pdf_pages_bottom_center">Bottom center</string>
+    <string name="pdf_pages_bottom_right">Bottom right</string>
 </resources>

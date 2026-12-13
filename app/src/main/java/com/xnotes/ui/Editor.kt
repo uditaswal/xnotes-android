@@ -8264,6 +8264,36 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         goToPage(at)
     }
 
+    /** Add a batch of legal labels as one undo step. */
+    internal fun placePdfLabels(
+        labels: List<Pair<Page, String>>,
+        anchor: com.xnotes.core.legal.StampAnchor,
+        sizePt: Double,
+        frame: com.xnotes.core.model.BoxStyle = com.xnotes.core.model.BoxStyle.NONE,
+    ): Boolean {
+        val doc = state.document
+        if (!hasPdf || readOnly || labels.isEmpty()) return false
+        val commands = labels.map { (page, text) ->
+            if (pageIndexOf(page) < 0) return false
+            val item = TextItem(
+                Pt(0.0, 0.0), text = text, rgba = Rgba(0, 0, 0, 255),
+                pointSize = sizePt * doc.dpi / 150.0, face = FontFace.SANS,
+                measurer = textMeasurer, autoWidth = true,
+            ).apply { box = frame }
+            val offset = anchor.place(state.footprint(page), item.paintBounds(), doc.dpi / 4.0) ?: return false
+            item.translate(offset.x, offset.y)
+            AddItem(page, item)
+        }
+        val command = CompositeCommand(commands)
+        command.redo()
+        history.push(command)
+        for ((page, item) in command.touched { null }.orEmpty()) state.appendToCache(page, item)
+        doc.dirty = true
+        refreshContent()
+        view.requestRender()
+        return true
+    }
+
     /** A PDF joined onto the note's source: the source to keep, where its pages start in it, and their sizes. */
     private class JoinedPdf(val file: java.io.File, val first: Int, val sizes: FloatArray)
 

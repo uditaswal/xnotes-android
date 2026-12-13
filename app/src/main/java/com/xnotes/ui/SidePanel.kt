@@ -563,6 +563,8 @@ private fun PageThumb(
     val current = index == editor.pageIndex
     val selected = editor.isPageSelected(index)
     var menuOpen by remember { mutableStateOf(false) }
+    var stamping by remember { mutableStateOf(false) }
+    if (stamping) PdfPagesStampDialog(editor, page) { stamping = false }
     var insertingBefore by remember { mutableStateOf<Boolean?>(null) }
     insertingBefore?.let { before ->
         PdfPagesInsertDialog(editor, page, before) { insertingBefore = null }
@@ -627,6 +629,7 @@ private fun PageThumb(
                         editor, index, page.cover, page.pdfPage != null, menuOpen, { menuOpen = false }, { sizing = true }, { extracting = it },
                         onSharePages, onSavePagesAsPdf, onSavePagesAsImages, onInsertPdf, onPickCover,
                         onInsertSheet = { insertingBefore = it },
+                        onStamp = { stamping = true },
                     )
                 }
             }
@@ -695,6 +698,7 @@ private fun PageContextMenu(
     onInsertPdf: (Int) -> Unit,
     onPickCover: () -> Unit,
     onInsertSheet: (before: Boolean) -> Unit,
+    onStamp: () -> Unit,
 ) {
     val palette = LocalPalette.current
     var sub by remember { mutableStateOf(MENU_MAIN) }
@@ -724,6 +728,7 @@ private fun PageContextMenu(
                 }
                 if (editor.hasPdf) {
                     PdfPagesInsertRows(isCover) { before -> onDismiss(); onInsertSheet(before) }
+                    MenuItem(stringResource(R.string.pdf_pages_stamp), XnotesIcons.textBox) { onDismiss(); onStamp() }
                 } else {
                     MenuItem(stringResource(R.string.add_page), XnotesIcons.plus, onClick = { editor.insertPageAfter(index); onDismiss() })
                 }
