@@ -288,7 +288,9 @@ object FlowPainter {
             } else if (seg.math) {
                 if (math) drawFormula(r, line, seg, color)
             } else {
-                r.drawTextRun(seg.text, seg.x, line.baseline, seg.font, color)
+                val text = if (com.xnotes.core.md.MarkdownLinks.imageDestination(seg.style.link) == null) seg.text
+                    else seg.text.removePrefix("\uFFFC").ifEmpty { "▧" }
+                r.drawTextRun(text, seg.x, line.baseline, seg.font, color)
             }
             if (tag) r.endMark()
         }

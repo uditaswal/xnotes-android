@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="markdown_typed_note">Typed note</string>
+    <string name="markdown_typed_notes">Typed notes</string>
+    <string name="markdown_handwritten_note">Handwritten note</string>
+    <string name="markdown_no_notes">No typed notes here</string>
+    <string name="markdown_start_from">Start from</string>
+    <string name="markdown_blank">Blank</string>
+    <string name="markdown_case_summary">Case summary</string>
+    <string name="markdown_hearing_notes">Hearing notes</string>
+    <string name="markdown_meeting_notes">Meeting notes</string>
+    <string name="markdown_client_intake">Client intake</string>
+    <string name="markdown_checklist">Checklist</string>
+    <string name="markdown_note_info">Note info</string>
+    <string name="markdown_attachment">Attachment</string>
+    <string name="markdown_add_attachment">Add attachment</string>
+    <string name="markdown_attachment_failed">Could not add the attachment</string>
+    <string name="markdown_link_unavailable">Could not open this link</string>
+    <string name="markdown_backlinks">Backlinks</string>
+    <string name="markdown_backlinks_loading">Finding backlinks…</string>
+    <string name="markdown_no_backlinks">No notes link here yet</string>
+    <string name="markdown_share">Share as Markdown</string>
+    <string name="markdown_copy">Copy Markdown</string>
+    <string name="markdown_copied">Markdown copied</string>
+    <string name="markdown_save_failed">Could not prepare the Markdown note</string>
+    <string name="markdown_export">Export as Markdown</string>
+    <string name="markdown_exported">Markdown exported</string>
+    <string name="markdown_export_failed">Could not export Markdown</string>
+</resources>

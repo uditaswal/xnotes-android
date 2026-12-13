@@ -64,6 +64,11 @@ class SessionStore(private val dir: File, private val codec: DocumentCodec, priv
                 .put("scrollX", scrollX)
                 .put("scrollY", scrollY)
                 .put("zoomLocked", zoomLocked)
+            document.markdownSource?.let {
+                m.put("markdownSource", it.text)
+                m.put("markdownKnownBody", it.knownBody)
+                m.put("markdownPaperEdited", document.markdownPaperEdited)
+            }
             document.path?.let { m.put("path", it) }
             document.displayName?.let { m.put("displayName", it) }
             meta.write(ViewOverridesJson.writeNote(m, viewOverrides))
@@ -87,6 +92,11 @@ class SessionStore(private val dir: File, private val codec: DocumentCodec, priv
         doc.path = m.optString("path", "").ifEmpty { null }
         doc.displayName = m.optString("displayName", "").ifEmpty { null }
         doc.dirty = m.optBoolean("dirty", false)
+        doc.markdownSource = m.optString("markdownSource").takeIf { m.has("markdownSource") }
+            ?.let { com.xnotes.core.md.MarkdownSource(it).also { source ->
+                source.knownBody = m.optString("markdownKnownBody", source.knownBody)
+            } }
+        doc.markdownPaperEdited = m.optBoolean("markdownPaperEdited")
         return Snapshot(
             doc,
             m.optDouble("zoom", 0.0),

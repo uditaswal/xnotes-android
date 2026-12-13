@@ -643,7 +643,7 @@ fun FlowEditMenu(editor: Editor) {
     val rect = editor.flowContextMenu ?: return
     val palette = LocalPalette.current
     val density = LocalDensity.current
-    val hasClip = (editor.clipboardHasText() || (editor.canEmbedFlowImage() && editor.clipboardHasImage))
+    val hasClip = editor.clipboardHasText() || (editor.canEmbedFlowImage() && editor.clipboardHasImage)
     val hasSelection = editor.flowHasSelection
     var pasteOpen by remember { mutableStateOf(false) }
 

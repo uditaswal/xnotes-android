@@ -115,7 +115,11 @@ enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, TASKS, SEARCH
 
 /** The tabs along the panel's top: Annotations only on a note with a PDF. */
 private fun shownTabs(editor: Editor): List<SidePanelTab> =
-    listOfNotNull(SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.ANNOTATIONS.takeIf { editor.hasPdf }, SidePanelTab.TASKS)
+    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.TASKS)
+    else listOfNotNull(
+        SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS,
+        SidePanelTab.ANNOTATIONS.takeIf { editor.hasPdf }, SidePanelTab.TASKS,
+    )
 
 /**
  * The side panel. The Pages tab shows page thumbnails with a per-page three-dot menu (add / copy /
@@ -135,7 +139,10 @@ fun SidePanel(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalPalette.current
-    val tab = editor.sidePanelTab.let { if (it == SidePanelTab.ANNOTATIONS && !editor.hasPdf) SidePanelTab.PAGES else it }
+    val tab = editor.sidePanelTab.let {
+        if (it == SidePanelTab.SEARCH || it in shownTabs(editor)) it
+        else shownTabs(editor).first()
+    }
     var pickingCover by remember { mutableStateOf(false) }
     if (pickingCover) {
         NewNoteScreen(
@@ -239,9 +246,9 @@ private fun PanelTabs(editor: Editor, current: SidePanelTab) {
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PanelTab(editor, SidePanelTab.PAGES, XnotesIcons.thumbnails, stringResource(R.string.pages))
+        if (SidePanelTab.PAGES in tabs) PanelTab(editor, SidePanelTab.PAGES, XnotesIcons.thumbnails, stringResource(R.string.pages))
         PanelTab(editor, SidePanelTab.CONTENTS, XnotesIcons.contents, stringResource(R.string.contents))
-        PanelTab(editor, SidePanelTab.BOOKMARKS, XnotesIcons.bookmark, stringResource(R.string.bookmarks))
+        if (SidePanelTab.BOOKMARKS in tabs) PanelTab(editor, SidePanelTab.BOOKMARKS, XnotesIcons.bookmark, stringResource(R.string.bookmarks))
         if (SidePanelTab.ANNOTATIONS in tabs) PanelTab(editor, SidePanelTab.ANNOTATIONS, XnotesIcons.markup, stringResource(R.string.annotations))
         PanelTab(editor, SidePanelTab.TASKS, XnotesIcons.checkboxItem, stringResource(R.string.tasks_title))
     }
