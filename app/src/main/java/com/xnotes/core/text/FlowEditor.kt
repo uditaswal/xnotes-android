@@ -226,6 +226,7 @@ class FlowEditor(private val flow: TextFlow) {
     private fun styleForInsert(para: Paragraph, offset: Int): CharStyle {
         var base = styleOfCharAt(para, if (offset > 0) offset - 1 else 0)
             ?: if (para.headingLevel > 0) Paragraph.HEADING_STYLE else CharStyle.DEFAULT
+        if (base.image != null) return CharStyle.DEFAULT
         if (base.link != null) {
             val inside = offset > 0 && offset < para.length && styleOfCharAt(para, offset)?.link == base.link
             if (!inside) base = base.copy(link = null)
@@ -274,7 +275,7 @@ class FlowEditor(private val flow: TextFlow) {
             if (offset <= end) {
                 val local = offset - seen
                 when {
-                    run.style == style ->
+                    run.style == style && style.image == null ->
                         run.text = StringBuilder(run.text).insert(local, text).toString()
                     local == 0 -> para.runs.add(i, Run(text, style))
                     local == run.text.length -> para.runs.add(i + 1, Run(text, style))
@@ -311,7 +312,7 @@ class FlowEditor(private val flow: TextFlow) {
         while (i < para.runs.size - 1) {
             val a = para.runs[i]
             val b = para.runs[i + 1]
-            if (a.style == b.style) {
+            if (a.style.image == null && a.style == b.style) {
                 a.text += b.text
                 para.runs.removeAt(i + 1)
             } else {

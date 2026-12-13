@@ -71,6 +71,7 @@ data class CharStyle(
     val mathDisplay: Boolean = false,
     /** The address this text links to; it draws in the link look and a finger tap opens it. */
     val link: String? = null,
+    val image: FlowImage? = null,
 ) {
     companion object {
         val DEFAULT = CharStyle()
@@ -209,6 +210,9 @@ data class FlowRange(val start: FlowPos, val end: FlowPos) {
 class TextFlow {
     val paragraphs: MutableList<Paragraph> = mutableListOf()
     var margins: FlowMargins = FlowMargins()
+
+    /** Follow the ruling on paper that supplies one. */
+    var snapToRuling: Boolean = true
     var defaultFace: FontFace = FontFace.SANS
     var defaultSizePt: Double = DEFAULT_SIZE_PT
 
@@ -270,6 +274,7 @@ class TextFlow {
             p.deepCopy().also { c -> c.table = p.table?.let { t -> tables.getOrPut(t) { t.copy() } } }
         }
         copy.margins = margins
+        copy.snapToRuling = snapToRuling
         copy.defaultFace = defaultFace
         copy.defaultSizePt = defaultSizePt
         copy.defaultColor = defaultColor

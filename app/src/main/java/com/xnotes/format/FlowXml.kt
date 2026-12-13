@@ -1,10 +1,12 @@
 package com.xnotes.format
 
+import com.xnotes.core.model.ImageData
 import com.xnotes.core.model.Rgba
 import com.xnotes.core.pal.FontFace
 import com.xnotes.core.text.CalloutKind
 import com.xnotes.core.text.CellIndex
 import com.xnotes.core.text.CharStyle
+import com.xnotes.core.text.FlowImage
 import com.xnotes.core.text.FlowMargins
 import com.xnotes.core.text.FlowQuote
 import com.xnotes.core.text.FlowTable
@@ -76,6 +78,7 @@ object FlowXml {
         append(" xnotes:margin-bottom-mm=\"${flow.margins.bottomMm}\"")
         append(" xnotes:default-face=\"${escapeAttr(flow.defaultFace.id)}\"")
         append(" xnotes:default-size-pt=\"${flow.defaultSizePt}\"")
+        if (!flow.snapToRuling) append(" xnotes:snap-to-ruling=\"false\"")
         flow.defaultColor?.let { append(" xnotes:default-color=\"${hex(it)}\"") }
         if (flow.monoFace != FontFace.MONO) append(" xnotes:mono-face=\"${escapeAttr(flow.monoFace.id)}\"")
         append(">\n")
@@ -128,6 +131,14 @@ object FlowXml {
         // shows the source rather than losing the equation.
         if (s.math) append(" xnotes:math=\"true\"")
         if (s.mathDisplay) append(" xnotes:math-display=\"true\"")
+        s.image?.let { image ->
+            append(" xnotes:image-id=\"${escapeAttr(image.id)}\"")
+            append(" xnotes:image-width=\"${image.width}\"")
+            append(" xnotes:image-native-width=\"${image.source.width}\"")
+            append(" xnotes:image-native-height=\"${image.source.height}\"")
+            append(" xnotes:image-turn=\"${image.orientation}\"")
+            if (image.caption.isNotEmpty()) append(" xnotes:image-caption=\"${escapeAttr(image.caption)}\"")
+        }
         s.face?.let { append(" style:font-name=\"${escapeAttr(it.id)}\"") }
         s.color?.let { append(" fo:color=\"${hex(it)}\"") }
         s.highlight?.let { append(" fo:background-color=\"${hex(it)}\"") }
@@ -314,7 +325,7 @@ object FlowXml {
     // --- read ---
 
     /** Populate [flow] from [bytes]; malformed XML leaves it untouched (loads empty). */
-    fun readInto(flow: TextFlow, bytes: ByteArray) {
+    fun readInto(flow: TextFlow, bytes: ByteArray, images: Map<String, java.io.File> = emptyMap()) {
         val root = try {
             DocumentBuilderFactory.newInstance()
                 .apply { isNamespaceAware = true }
@@ -326,6 +337,7 @@ object FlowXml {
         }
 
         flow.paragraphs.clear()
+        flow.snapToRuling = attr(root, "snap-to-ruling") != "false"
         flow.margins = FlowMargins(
             leftMm = attrDouble(root, "margin-left-mm", FlowMargins.DEFAULT_MM),
             topMm = attrDouble(root, "margin-top-mm", FlowMargins.DEFAULT_MM),
@@ -343,7 +355,7 @@ object FlowXml {
             val name = attr(styleEl, "name") ?: continue
             when (attr(styleEl, "family")) {
                 "text" -> descendants(styleEl, "text-properties").firstOrNull()
-                    ?.let { styles.chars[name] = parseCharStyle(it) }
+                    ?.let { styles.chars[name] = parseCharStyle(it, images) }
                 "paragraph" -> descendants(styleEl, "paragraph-properties").firstOrNull()
                     ?.let { styles.paras[name] = parseParaProps(it) }
                 "table" -> descendants(styleEl, "table-properties").firstOrNull()
@@ -504,7 +516,7 @@ object FlowXml {
         }
     }
 
-    private fun parseCharStyle(props: Element): CharStyle = CharStyle(
+    private fun parseCharStyle(props: Element, images: Map<String, java.io.File>): CharStyle = CharStyle(
         bold = attr(props, "font-weight") == "bold",
         italic = attr(props, "font-style") == "italic",
         underline = attr(props, "text-underline-style").let { it != null && it != "none" },
@@ -515,8 +527,20 @@ object FlowXml {
         color = parseHex(attr(props, "color")),
         highlight = parseHex(attr(props, "background-color")),
         sizePt = attr(props, "font-size")?.removeSuffix("pt")?.toDoubleOrNull(),
+        image = parseFlowImage(props, images),
         face = attr(props, "font-name")?.takeIf { it.isNotEmpty() }?.let { FontFace(it) },
     )
+
+    private fun parseFlowImage(props: Element, images: Map<String, java.io.File>): FlowImage? {
+        val id = attr(props, "image-id") ?: return null
+        val file = images["assets/image-flow-$id"] ?: return null
+        val w = attr(props, "image-native-width")?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val h = attr(props, "image-native-height")?.toIntOrNull()?.takeIf { it > 0 } ?: return null
+        val width = attr(props, "image-width")?.toDoubleOrNull()?.takeIf { it.isFinite() }
+            ?.coerceIn(FlowImage.MIN_WIDTH, FlowImage.MAX_WIDTH) ?: return null
+        val turn = attr(props, "image-turn")?.toIntOrNull()?.takeIf { it in listOf(0, 90, 180, 270) } ?: 0
+        return FlowImage(id, ImageData(file, w, h), turn, width, attr(props, "image-caption").orEmpty())
+    }
 
     private fun parseParaProps(props: Element): ParaProps {
         val align = when (attr(props, "text-align")) {
@@ -596,14 +620,14 @@ object FlowXml {
     private fun appendText(out: MutableList<Run>, text: String, style: CharStyle) {
         if (text.isEmpty()) return
         val last = out.lastOrNull()
-        if (last != null && last.style == style) last.text += text else out.add(Run(text, style))
+        if (last != null && last.style == style && style.image == null) last.text += text else out.add(Run(text, style))
     }
 
     private fun mergeAdjacent(runs: MutableList<Run>) {
         runs.removeAll { it.text.isEmpty() }
         var i = 0
         while (i < runs.size - 1) {
-            if (runs[i].style == runs[i + 1].style) {
+            if (runs[i].style.image == null && runs[i].style == runs[i + 1].style) {
                 runs[i].text += runs[i + 1].text
                 runs.removeAt(i + 1)
             } else {

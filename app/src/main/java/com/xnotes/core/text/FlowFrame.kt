@@ -8,7 +8,7 @@ import com.xnotes.core.pal.LineMetrics
 import com.xnotes.core.pal.MathBox
 
 /** Page dimensions handed to layout (content px at the document dpi). */
-data class PageBox(val width: Double, val height: Double)
+data class PageBox(val width: Double, val height: Double, val ruling: RuledSnap? = null)
 
 /**
  * How a math run is being shown this pass: as the formula it sets, as a box held
@@ -35,6 +35,8 @@ class Seg(
     val start: Int = 0,
     val box: MathBox? = null,
     val pending: Boolean = false,
+    val imageRect: Rect? = null,
+    val cardTitle: String? = null,
 ) {
     /** The paragraph-local character just past this fragment. */
     val end: Int get() = start + text.length
@@ -212,6 +214,7 @@ class PageFlow(
     val tables: List<TableFrag> = emptyList(),
     val breaks: List<BreakMark> = emptyList(),
     val callouts: List<CalloutTitle> = emptyList(),
+    val ruling: RuledSnap? = null,
 )
 
 /** What a text-tool tap landed on. */
@@ -239,6 +242,7 @@ class FlowFrame(
     val cells: CellIndex = CellIndex(emptyList()),
     /** The page the flow starts on: past a note's cover. */
     val firstPage: Int = 0,
+    private val emptyMetrics: LineMetrics? = null,
 ) {
     private val byPara = HashMap<Int, MutableList<Pair<Int, PlacedLine>>>()
 
@@ -494,13 +498,17 @@ class FlowFrame(
     }
 
     /** The address of the link drawn at page-local [local] on [pageIndex], within [slop], or null. */
-    fun linkAt(pageIndex: Int, local: Pt, slop: Double): String? {
+    fun linkAt(pageIndex: Int, local: Pt, slop: Double, playButtonOnly: Boolean = false): String? {
         val page = pages.getOrNull(pageIndex) ?: return null
         for (line in page.lines) {
             if (local.y < line.top - slop || local.y > line.bottom + slop) continue
             for (seg in line.segs) {
                 val link = seg.style.link ?: continue
-                if (local.x >= seg.x - slop && local.x <= line.caretX(seg.end) + slop) return link
+                val end = if (playButtonOnly) {
+                    if (seg.cardTitle == null) continue
+                    minOf(seg.x + FlowLayout.LINK_CARD_INSET * 2, line.caretX(seg.end))
+                } else line.caretX(seg.end)
+                if (local.x >= seg.x - slop && local.x <= end + slop) return link
             }
         }
         return null
@@ -563,6 +571,24 @@ class FlowFrame(
         val endPage = end?.first ?: start
         val endY = end?.second ?: pages[start].contentRect.top
         if (pageIndex < endPage || (pageIndex == endPage && y < endY)) return 0
+        if (emptyMetrics != null && (endPage..pageIndex).any { pages[it].ruling != null }) {
+            var count = 0
+            for (p in endPage..pageIndex) {
+                val page = pages[p]
+                val top = if (p == endPage) endY else page.contentRect.top
+                val m = emptyMetrics
+                val baseline = page.ruling?.baseline(top, m.ascent) ?: top + m.ascent
+                val step = page.ruling?.lineStep(m.ascent, m.descent) ?: slotH
+                val room = page.contentRect.bottom - baseline - m.descent
+                val capacity = if (room >= -1e-8) kotlin.math.floor(room / step + 1e-8).toInt() + 1
+                    else if (top == page.contentRect.top) 1 else 0
+                if (p == pageIndex) {
+                    val wanted = kotlin.math.floor((y - baseline) / step + 0.5).toInt() + 1
+                    return count + wanted.coerceIn(minOf(1, capacity), capacity)
+                }
+                count += capacity
+            }
+        }
         fun slotsIn(h: Double): Int = maxOf(1, kotlin.math.floor(h / slotH).toInt())
         if (pageIndex == endPage) {
             val want = kotlin.math.floor((y - endY) / slotH).toInt() + 1

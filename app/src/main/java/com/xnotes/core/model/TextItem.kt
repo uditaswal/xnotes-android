@@ -15,6 +15,7 @@ import com.xnotes.core.text.FlowLayout
 import com.xnotes.core.text.FlowMargins
 import com.xnotes.core.text.FlowPainter
 import com.xnotes.core.text.PageBox
+import com.xnotes.core.text.RuledSnap
 import com.xnotes.core.text.ParaAlign
 import com.xnotes.core.text.Paragraph
 import com.xnotes.core.text.Run
@@ -71,7 +72,7 @@ class BoxContent(
  * [content], which is all that painting, bounds and saving read, on any thread.
  */
 class TextItem(
-    var pos: Pt,
+    pos: Pt,
     width: Double,
     autoWidth: Boolean,
     val flow: TextFlow,
@@ -105,6 +106,21 @@ class TextItem(
         get() = layout.revealedMath
         set(value) {
             layout.revealedMath = value
+        }
+
+    var pos: Pt = pos
+        set(value) {
+            val movedVertically = value.y != field.y
+            field = value
+            if (movedVertically && ruling != null && flow.snapToRuling) reflow()
+        }
+
+    /** Page-space ruling, supplied by the page holding this box. */
+    var ruling: RuledSnap? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            if (flow.snapToRuling) reflow()
         }
 
     private var wrapWidth = width
@@ -202,7 +218,8 @@ class TextItem(
         } else {
             wrapWidth.coerceAtLeast(MIN_TEXT_WIDTH)
         }
-        val frame = layout.layout(flow, listOf(PageBox(w, TALL)), LAYOUT_DPI)
+        val localRuling = ruling?.let { it.copy(origin = it.origin - pos.y) }
+        val frame = layout.layout(flow, listOf(PageBox(w, TALL, localRuling)), LAYOUT_DPI)
         val h = frame.lastLineEnd()?.second ?: layout.defaultSlotHeight(flow)
         return BoxContent(frame, w, h, flow.deepCopy(), flow.plainText())
     }
@@ -333,7 +350,10 @@ class TextItem(
     }
 
     /** An independent copy: its own flow, the same place, look and frame. */
-    fun copy(): TextItem = TextItem(pos, width, autoWidth, flow.deepCopy(), measurer).also { it.box = box }
+    fun copy(): TextItem = TextItem(pos, width, autoWidth, flow.deepCopy(), measurer).also {
+        it.box = box
+        it.ruling = ruling
+    }
 
     companion object {
         const val KIND = "text"

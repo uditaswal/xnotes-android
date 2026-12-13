@@ -2,8 +2,10 @@ package com.xnotes.core.text
 
 import com.xnotes.core.history.Command
 import com.xnotes.core.history.CompositeCommand
+import com.xnotes.core.history.FlowEditParagraph
 import com.xnotes.core.history.FlowSplice
 import com.xnotes.core.history.FlowTableEdit
+import com.xnotes.core.history.ParaSnapshot
 
 /**
  * Structural table edits on a [TextFlow], push-after-apply like [FlowEditor]:
@@ -157,6 +159,32 @@ class TableEditor(private val flow: TextFlow) {
     }
 
     // --- structure (edit mode) ---
+
+    /** Append a row when Enter is pressed in the last row of a table. */
+    fun enterLastRow(pos: FlowPos): Pair<Command, FlowPos>? {
+        val cells = CellIndex(paras)
+        val block = cells.blockAt(pos.para) ?: return null
+        if (cells.rowOf(pos.para) != block.rows - 1) return null
+        return insertRow(block.table, block.rows)
+    }
+
+    /** Apply alignment to every paragraph in one column. */
+    fun alignColumn(table: FlowTable, col: Int, align: ParaAlign): Command? {
+        val block = CellIndex(paras).blockOf(table) ?: return null
+        val cmds = mutableListOf<Command>()
+        for (row in 0 until block.rows) {
+            if (!block.hasCell(row, col)) continue
+            for (p in block.cellFirstPara(row, col)..block.cellLastPara(row, col)) {
+                val para = paras[p]
+                if (para.align == align) continue
+                val before = ParaSnapshot.of(para)
+                para.align = align
+                para.touch()
+                cmds += FlowEditParagraph(para, before, ParaSnapshot.of(para))
+            }
+        }
+        return combined(cmds)
+    }
 
     /** Insert an empty row before row [at] (rows = append); cells copy the alignment of their neighbour. */
     fun insertRow(table: FlowTable, at: Int): Pair<Command, FlowPos>? {

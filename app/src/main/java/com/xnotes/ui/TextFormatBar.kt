@@ -116,7 +116,15 @@ fun TextFormatBar(editor: Editor) {
             BarIcon(Icons.Outlined.CheckBox, stringResource(R.string.checkbox_item), active = para?.list == ListKind.CHECK, enabled = !inCell) {
                 editor.flowToggleList(ListKind.CHECK)
             }
+            BarIcon(Icons.Filled.FormatAlignJustify, stringResource(R.string.md_snap_to_ruling), active = editor.flowSnapsToRuling()) {
+                editor.flowToggleRuling()
+            }
             BarDivider()
+            if (!box) {
+                BarIcon(XnotesIcons.image, stringResource(R.string.md_insert_image), enabled = editor.canEmbedFlowImage()) {
+                    editor.requestFlowImage()
+                }
+            }
             FontColorButton(editor, style.color)
             HighlightButton(editor, style.highlight)
             BarDivider()
