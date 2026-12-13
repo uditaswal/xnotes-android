@@ -498,13 +498,21 @@ class FlowFrame(
     }
 
     /** The address of the link drawn at page-local [local] on [pageIndex], within [slop], or null. */
-    fun linkAt(pageIndex: Int, local: Pt, slop: Double, playButtonOnly: Boolean = false): String? {
+    fun linkAt(
+        pageIndex: Int,
+        local: Pt,
+        slop: Double,
+        playButtonOnly: Boolean = false,
+        allowTaskWiki: Boolean = false,
+    ): String? {
         val page = pages.getOrNull(pageIndex) ?: return null
         for (line in page.lines) {
             if (local.y < line.top - slop || local.y > line.bottom + slop) continue
             for (seg in line.segs) {
                 val link = seg.style.link ?: continue
-                val end = if (playButtonOnly) {
+                val taskWiki = allowTaskWiki && WikiLinks.target(link) != null &&
+                    byPara[line.paraIndex]?.firstOrNull()?.second?.marker?.kind == ListKind.CHECK
+                val end = if (playButtonOnly && !taskWiki) {
                     if (seg.cardTitle == null) continue
                     minOf(seg.x + FlowLayout.LINK_CARD_INSET * 2, line.caretX(seg.end))
                 } else line.caretX(seg.end)

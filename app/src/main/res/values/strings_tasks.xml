@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tasks_title">Tasks</string>
+    <string name="task_singular">Task</string>
+    <string name="task_today">Today</string>
+    <string name="task_upcoming">Upcoming</string>
+    <string name="task_overdue">Overdue</string>
+    <string name="task_no_date">No date</string>
+    <string name="task_done">Done</string>
+    <string name="task_refresh">Refresh</string>
+    <string name="task_choose_folder">Choose a notes folder in the explorer to see its tasks.</string>
+    <string name="task_empty">No tasks in this notes folder.</string>
+    <string name="task_due_date">Due date</string>
+    <string name="task_due_date_value">Due %1$s</string>
+    <string name="task_progress">%1$d/%2$d</string>
+    <string name="task_progress_description">%1$d of %2$d subtasks complete</string>
+    <string name="task_save_date">Save</string>
+    <string name="task_clear_date">Clear date</string>
+    <string name="task_cancel">Cancel</string>
+    <string name="task_add_subtask">Add subtask</string>
+    <string name="task_reminder">Task reminder</string>
+    <string name="task_reminder_time">Reminder at %1$s</string>
+    <string name="task_remove_reminder">Remove</string>
+    <string name="task_reminder_error">Could not update the task reminder.</string>
+    <string name="task_reminder_past">Choose a reminder time in the future.</string>
+    <string name="task_reminder_permission">Allow task notifications in Android settings to set reminders.</string>
+    <string name="task_line_missing">This task moved or was removed. Refresh Tasks and try again.</string>
+</resources>
