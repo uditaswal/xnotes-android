@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="note_search_title">All notes</string>
+    <string name="note_search_hint">Search every note</string>
+    <string name="note_search_indexing">Indexing your notes…</string>
+    <string name="note_search_none">Nothing found</string>
+    <string name="note_search_no_folder">Choose a notes folder to search it</string>
+</resources>
