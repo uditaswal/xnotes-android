@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_changed_elsewhere">This note changed in your synced folder</string>
+    <string name="sync_reload">Reload</string>
+    <string name="sync_conflict_badge">Conflict copy</string>
+</resources>

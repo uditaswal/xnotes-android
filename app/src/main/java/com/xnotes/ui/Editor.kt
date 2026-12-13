@@ -4246,6 +4246,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     private fun readStoredNote(uri: String, name: String? = null, timing: DocumentCodec.ReadTiming? = null, ask: Boolean = false): Document? {
         val u = android.net.Uri.parse(uri)
+        externalChange.stamp(uri)
         if (DocumentKind.ofName(name ?: queryDisplayName(u).orEmpty()) != DocumentKind.PDF) {
             return appContext.contentResolver.openInputStream(u)?.use { input ->
                 readUnlocked(uri, input) { codec.read(it, pdfDir, imageDir, timing) }
@@ -4550,7 +4551,20 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         tabsOrNull?.foreground = true
         secondary?.returnedToApp()
         val uri = state.document.path ?: return
+        offerReloadIfChanged(uri)
         if (noteOpen && !canvasOpen && openIsPdf) com.xnotes.platform.PdfExports.hold(uri)
+    }
+
+    private val externalChange by lazy { com.xnotes.platform.ExternalChange(appContext) }
+
+    /** A sync app may have replaced the open note while the app was away: offer to reload it, unless unsaved edits would be lost. */
+    private fun offerReloadIfChanged(uri: String) {
+        if (!noteOpen || isPdfFile(uri) || !externalChange.changed(uri)) return
+        externalChange.stamp(uri)
+        if (dirty) return
+        say(appContext.getString(R.string.sync_changed_elsewhere), appContext.getString(R.string.sync_reload) to {
+            autosaveScope.launch { openAsync(uri) }
+        })
     }
 
     /** Set once, by the first save into a PDF: the activity then asks whether saving PDFs may show a notification. */
@@ -6426,7 +6440,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * The old path opened the destination in "wt" (truncate) and encoded straight into it, so a
      * throw mid-encode left the note as 0 bytes. Returns true only when [uri] now holds the note.
      */
-    private fun writeNoteSafely(uri: String, doc: Document): Boolean = synchronized(saveLock) {
+    private fun writeNoteSafely(uri: String, doc: Document): Boolean =
+        writeNoteSafelyUnstamped(uri, doc).also { if (it) externalChange.stamp(uri) }
+
+    private fun writeNoteSafelyUnstamped(uri: String, doc: Document): Boolean = synchronized(saveLock) {
         // A bundle's bytes must never land in a PDF.
         if (isPdfFile(uri)) return com.xnotes.platform.PdfExports.locked(uri) { writePdf(uri, doc) }
         // A locked note is sealed on the way out, so it is never spliced in place.
