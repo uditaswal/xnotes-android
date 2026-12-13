@@ -1,5 +1,9 @@
 package com.xnotes.core.crypt
 
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
 import java.nio.ByteBuffer
 
 /**
@@ -40,27 +44,42 @@ class NewVault(val vault: Vault, val keyFile: VaultKeyFile, val recoveryPhrase: 
  * An unlocked vault: one 256-bit key that locks notes. Each note gets its own random key, wrapped
  * under the vault key and stored with it, so a note's lock never depends on another's.
  *
- * Locked bytes are `XNLOCK1`, the wrapped note key, then the sealed content. The content is
- * authenticated, so a flipped bit is caught rather than opened as garbage. [close] clears the key.
+ * Locked bytes are `XNLOCK2`, the wrapped note key, then the content in sealed 64 KiB chunks (see
+ * [VaultStreams]), so a flipped bit or a note cut short is caught rather than opened as garbage. [close] clears the key.
  */
 class Vault private constructor(private var key: ByteArray?) : AutoCloseable {
 
     /** [plain] locked. */
-    fun lock(plain: ByteArray): ByteArray {
-        val noteKey = VaultCrypto.newKey()
-        val wrapped = VaultCrypto.wrap(live(), noteKey)
-        return VaultCrypto.concat(NOTE_MAGIC, wrapped, VaultCrypto.seal(noteKey, plain, NOTE_MAGIC)).also { noteKey.fill(0) }
-    }
+    fun lock(plain: ByteArray): ByteArray = ByteArrayOutputStream().also { out ->
+        lockingStream(out).use { it.write(plain) }
+    }.toByteArray()
 
     /** What [lock] made, opened; [VaultException] when it is not locked by this vault. */
-    fun unlock(locked: ByteArray): ByteArray {
-        if (!isLocked(locked) || locked.size < NOTE_MAGIC.size + WRAPPED_BYTES) throw VaultException("This is not a locked note.")
-        val noteKey = VaultCrypto.unwrap(live(), locked.copyOfRange(NOTE_MAGIC.size, NOTE_MAGIC.size + WRAPPED_BYTES))
-        try {
-            return VaultCrypto.open(noteKey, locked.copyOfRange(NOTE_MAGIC.size + WRAPPED_BYTES, locked.size), NOTE_MAGIC)
-        } finally {
-            noteKey.fill(0)
+    fun unlock(locked: ByteArray): ByteArray = unlockingStream(ByteArrayInputStream(locked)).use { it.readBytes() }
+
+    /**
+     * A stream that locks what is written to it into [out] as a note, chunk by chunk, so a large
+     * note is never held whole. Closing it finishes the note and closes [out].
+     */
+    fun lockingStream(out: OutputStream): OutputStream {
+        val noteKey = VaultCrypto.newKey()
+        val header = VaultCrypto.concat(NOTE_MAGIC, VaultCrypto.wrap(live(), noteKey))
+        // The stream owns the note key and clears it when it is closed.
+        return VaultStreams.sealing(out, header, noteKey, NOTE_MAGIC)
+    }
+
+    /** The content of a locked note read from [input], decrypted as it is read; [VaultException] when it is damaged or not this vault's. */
+    fun unlockingStream(input: InputStream): InputStream {
+        val head = ByteArray(NOTE_MAGIC.size + WRAPPED_BYTES)
+        var n = 0
+        while (n < head.size) {
+            val got = input.read(head, n, head.size - n)
+            if (got < 0) throw VaultException("This is not a locked note.")
+            n += got
         }
+        if (!isLocked(head)) throw VaultException("This is not a locked note.")
+        val noteKey = VaultCrypto.unwrap(live(), head.copyOfRange(NOTE_MAGIC.size, head.size))
+        return VaultStreams.opening(input, noteKey, NOTE_MAGIC)
     }
 
     /** A new key file that opens with [newPassword]; the recovery phrase and every locked note stay as they were. */
@@ -85,7 +104,7 @@ class Vault private constructor(private var key: ByteArray?) : AutoCloseable {
         const val ITERATIONS = 600_000
         private const val SALT_BYTES = 16
         private const val WRAPPED_BYTES = 12 + 32 + 16
-        private val NOTE_MAGIC = "XNLOCK1".toByteArray()
+        private val NOTE_MAGIC = "XNLOCK2".toByteArray()
 
         /** Whether [bytes] are a locked note. */
         fun isLocked(bytes: ByteArray): Boolean = bytes.size >= NOTE_MAGIC.size && bytes.copyOfRange(0, NOTE_MAGIC.size).contentEquals(NOTE_MAGIC)
