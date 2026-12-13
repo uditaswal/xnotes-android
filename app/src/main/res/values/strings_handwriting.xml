@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hw_convert">Convert to text</string>
+    <string name="hw_downloading">Downloading the handwriting model once…</string>
+    <string name="hw_failed">Couldn\'t read that handwriting</string>
+    <string name="hw_nothing">No handwriting selected</string>
+</resources>

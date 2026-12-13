@@ -71,6 +71,15 @@ android {
         }
     }
 
+    // `foss` is the offline build the upstream app ships: no network permission, no Google libraries.
+    // `full` adds handwriting recognition (ML Kit Digital Ink), which downloads a language model once,
+    // and so needs the INTERNET permission; it is declared in src/full only.
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("foss") { dimension = "distribution" }
+        create("full") { dimension = "distribution" }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -148,6 +157,8 @@ tasks.configureEach {
 }
 
 dependencies {
+    "fullImplementation"(libs.mlkit.digital.ink)
+    "fullImplementation"(libs.kotlinx.coroutines.play.services)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

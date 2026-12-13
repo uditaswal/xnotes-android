@@ -1,0 +1,22 @@
+package com.xnotes.platform
+
+import android.content.Context
+import com.xnotes.core.handwriting.InkStroke
+
+/**
+ * Turns handwriting into text. Only the `full` flavour has an engine; the offline `foss` build
+ * returns none, and the "Convert to text" action is hidden there.
+ */
+interface HandwritingEngine {
+    /** True once the language model is on the device, so recognising needs no network. */
+    suspend fun isReady(): Boolean
+
+    /** Downloads the language model, once. Wi-Fi only. */
+    suspend fun prepare()
+
+    /** Recognises one line of strokes, left to right, and returns its text. */
+    suspend fun recognizeLine(line: List<InkStroke>): String
+}
+
+// `HandwritingProvider.create(context)` is declared once per flavour (src/foss, src/full), so the
+// shared code can ask for an engine without knowing whether ML Kit is in the build.
