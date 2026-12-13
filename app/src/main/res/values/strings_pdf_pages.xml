@@ -3,4 +3,11 @@
     <string name="pdf_pages_insert_before">Insert page before…</string>
     <string name="pdf_pages_insert_after">Insert page after…</string>
     <string name="pdf_pages_blank">Blank page</string>
+    <string name="pdf_signature_library">Signatures</string>
+    <string name="pdf_signature_draw">Draw signature</string>
+    <string name="pdf_signature_save">Save signature</string>
+    <string name="pdf_signature_clear">Clear pad</string>
+    <string name="pdf_signature_entry">Place signature %1$d</string>
+    <string name="pdf_signature_remove">Delete saved signature</string>
+    <string name="pdf_signature_error">Could not update or read the signature library.</string>
 </resources>

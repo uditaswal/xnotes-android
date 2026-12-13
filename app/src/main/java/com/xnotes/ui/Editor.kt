@@ -2693,8 +2693,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     fun insertImage(bytes: ByteArray) = insertImageAt(bytes, null)
 
-    /** Insert an image, centred on [atContent] (or on the current page when null). */
-    fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?) {
+    internal fun placeSignature(page: Page, bytes: ByteArray) {
+        if (readOnly || pageIndexOf(page) < 0) return
+        insertImageAt(bytes, null, page, 0.28)
+    }
+
+    /** Insert an image, centred on [atContent] (or on the target page when null). */
+    fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?) =
+        insertImageAt(bytes, atContent, null, 0.6)
+
+    private fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?, target: Page?, fraction: Double) {
         val file = runCatching {
             java.io.File.createTempFile("img", null, imageDir).apply { writeBytes(bytes) }
         }.getOrNull()
@@ -2704,15 +2712,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             message = appContext.getString(R.string.err_read_image)
             return
         }
-        val index = (atContent?.let { state.pageIndexAtContent(it) } ?: state.currentPageIndex())
+        val index = (target?.let(::pageIndexOf) ?: atContent?.let { state.pageIndexAtContent(it) } ?: state.currentPageIndex())
             .coerceIn(0, state.document.pages.lastIndex)
         val page = state.document.pages[index]
         val pr = state.pageRects.getOrNull(index)
         // A photo stands the way its camera's EXIF data says, turned in place rather than re-encoded.
         val turn = com.xnotes.platform.ImageDecoder.exifTurn(file.path)
         val (iw, ih) = if (turn % 180 != 0) size.height to size.width else size.width to size.height
-        val maxW = page.width * 0.6
-        val maxH = page.height * 0.6
+        val maxW = page.width * fraction
+        val maxH = page.height * fraction
         val scale = minOf(1.0, maxW / iw, maxH / ih)
         val w = iw * scale
         val h = ih * scale
