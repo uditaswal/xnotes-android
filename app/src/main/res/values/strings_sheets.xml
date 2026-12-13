@@ -5,4 +5,6 @@
     <string name="sheet_formula_hint">Value or =formula</string>
     <string name="kind_spreadsheet">Spreadsheet</string>
     <string name="kind_spreadsheets">Spreadsheets</string>
+    <string name="new_sheet_menu">New spreadsheet</string>
+    <string name="new_sheet">New spreadsheet</string>
 </resources>
