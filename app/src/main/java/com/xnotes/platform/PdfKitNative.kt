@@ -1,0 +1,35 @@
+package com.xnotes.platform
+
+/**
+ * The JNI surface over the Rust PDF editor (`rust/xnotes-pdfkit`). Every call but [nativeClose],
+ * [nativeUndo] and [nativeSave] answers JSON, `{"ok": value}` or `{"error": "message"}`; [PdfKit]
+ * is the only caller and keeps each session to one thread at a time.
+ */
+internal object PdfKitNative {
+    val loaded: Boolean = runCatching { System.loadLibrary("xnotes_pdfkit") }.isSuccess
+
+    /** Opens [bytes]; the answer is the page count and [out] receives the session handle. */
+    @JvmStatic external fun nativeOpen(bytes: ByteArray, out: LongArray): String
+
+    @JvmStatic external fun nativeClose(handle: Long)
+
+    @JvmStatic external fun nativeBlocks(handle: Long, page: Int): String
+
+    @JvmStatic external fun nativeEdit(handle: Long, page: Int, block: Int, text: String, style: String): String
+
+    @JvmStatic external fun nativeFonts(handle: Long, page: Int): String
+
+    @JvmStatic external fun nativeAddFont(handle: Long, page: Int, font: ByteArray): String
+
+    /** [rects] is a JSON array of `[x0, y0, x1, y1]` in PDF user space. */
+    @JvmStatic external fun nativeMarkRedaction(handle: Long, page: Int, rects: String): String
+
+    @JvmStatic external fun nativeApplyRedactions(handle: Long): String
+
+    @JvmStatic external fun nativeInsertBlankPage(handle: Long, at: Int, width: Double, height: Double): String
+
+    @JvmStatic external fun nativeUndo(handle: Long): Boolean
+
+    /** The saved PDF, or null when saving failed. */
+    @JvmStatic external fun nativeSave(handle: Long): ByteArray?
+}
