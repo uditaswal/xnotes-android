@@ -2320,6 +2320,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     override fun pasteClipboardImageAt(content: com.xnotes.core.geometry.Pt) = pasteClipboardImage(content)
 
+    override val canAddSticky: Boolean get() = !readOnly && !canvasOpen
+
+    override fun addStickyNoteAt(content: com.xnotes.core.geometry.Pt) = controller.addStickyNoteAt(content)
+
     /** Insert the clipboard's image at [at] (the current page when null), read off the main thread. */
     private fun pasteClipboardImage(at: com.xnotes.core.geometry.Pt?) {
         val owner = state.document

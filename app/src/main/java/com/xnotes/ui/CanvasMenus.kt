@@ -597,6 +597,12 @@ interface LongPressMenuHost {
     fun pasteClipboardImageAt(content: com.xnotes.core.geometry.Pt)
     fun dismissContextMenu()
 
+    /** Whether this editor can put down sticky notes. */
+    val canAddSticky: Boolean get() = false
+
+    /** Put a sticky note down at [content] and open it for typing. */
+    fun addStickyNoteAt(content: com.xnotes.core.geometry.Pt) {}
+
     /** Release [item], so it can be selected again. */
     fun unlockItem(item: com.xnotes.core.model.CanvasItem)
 }
@@ -627,6 +633,7 @@ fun LongPressMenu(host: LongPressMenuHost, onInsertImageAt: (com.xnotes.core.geo
                 MenuItem(stringResource(R.string.paste_image), XnotesIcons.image) { host.pasteClipboardImageAt(target.content); host.dismissContextMenu() }
             }
             MenuItem(stringResource(R.string.insert_image_ellipsis), XnotesIcons.plus) { onInsertImageAt(target.content); host.dismissContextMenu() }
+            if (host.canAddSticky) MenuItem(stringResource(R.string.sticky_note_add), XnotesIcons.text) { host.addStickyNoteAt(target.content); host.dismissContextMenu() }
         }
     }
 }
