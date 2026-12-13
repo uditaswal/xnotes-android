@@ -5871,14 +5871,21 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * codes from the old folder's sidecar to the new one's. A folder never moves into itself. Returns how many
      * ended up in the target. IO.
      */
-    fun moveEntriesInto(treeUri: String, entries: List<BrowseEntry>, targetParentDocId: String): Int {
+    fun moveEntriesInto(
+        treeUri: String,
+        entries: List<BrowseEntry>,
+        targetParentDocId: String,
+        onMoved: (before: BrowseEntry, after: BrowseEntry) -> Unit = { _, _ -> },
+    ): Int {
         val carried = HashMap<String, Rgba?>()
         val cleared = HashMap<String, HashMap<String, Rgba?>>()
         var moved = 0
         for (e in entries) {
             if (e.parentDocId == targetParentDocId) { moved++; continue }
             if (e.isDir && com.xnotes.core.util.DocKeys.within(targetParentDocId, browseDocId(e.documentUri))) continue
-            val name = moveDocumentAs(treeUri, e.documentUri, e.name, e.isDir, e.parentDocId, targetParentDocId) ?: continue
+            val name = moveDocumentAs(treeUri, e.documentUri, e.name, e.isDir, e.parentDocId, targetParentDocId) { uri, landed ->
+                onMoved(e, e.copy(documentUri = uri, name = landed, parentDocId = targetParentDocId))
+            } ?: continue
             moved++
             val c = e.color ?: continue
             carried[name] = c
@@ -5887,6 +5894,21 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         for ((parent, changes) in cleared) setItemColors(treeUri, parent, changes)
         setItemColors(treeUri, targetParentDocId, carried)
         return moved
+    }
+
+    /** Restores one explorer move, keeping a newer file with the original name intact. IO. */
+    internal fun restoreMovedEntry(treeUri: String, before: BrowseEntry, after: BrowseEntry): Int {
+        val current = browseChildren(treeUri, after.parentDocId)
+            .firstOrNull { it.documentUri == after.documentUri && it.name == after.name } ?: return 0
+        val name = moveDocumentAs(
+            treeUri, current.documentUri, current.name, current.isDir, current.parentDocId, before.parentDocId,
+            restoreName = before.name,
+        ) ?: return 0
+        current.color?.let { color ->
+            setItemColors(treeUri, current.parentDocId, mapOf(current.name to null))
+            setItemColors(treeUri, before.parentDocId, mapOf(name to color))
+        }
+        return 1
     }
 
     /**
@@ -5953,6 +5975,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Moves [sourceUri] into [targetParentDocId], as "Name (2)" when its [name] is taken there; returns the name it landed under. IO. */
     private fun moveDocumentAs(
         treeUri: String, sourceUri: String, name: String, isDir: Boolean, sourceParentDocId: String, targetParentDocId: String,
+        restoreName: String? = null,
+        onMoved: (uri: String, name: String) -> Unit = { _, _ -> },
     ): String? = runCatching {
         if (sourceParentDocId == targetParentDocId) return@runCatching name
         val tree = android.net.Uri.parse(treeUri)
@@ -5962,7 +5986,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         var uri = android.net.Uri.parse(sourceUri)
         val taken = childRows(tree, targetParentDocId).mapTo(HashSet()) { it.second.lowercase() }
         // The rename happens where the file is now, so the new name has to be free in both folders.
-        val free = if (name.lowercase() in taken) {
+        val free = if (restoreName != null) {
+            if (restoreName.lowercase() in taken) return@runCatching null
+            if (restoreName != name && childRows(tree, sourceParentDocId).any {
+                    it.second.equals(restoreName, ignoreCase = true)
+                }) return@runCatching null
+            restoreName
+        } else if (name.lowercase() in taken) {
             freeName(name, taken + childRows(tree, sourceParentDocId).map { it.second.lowercase() }, splitExtension = !isDir)
         } else {
             name
@@ -5981,6 +6011,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (landed != name) { state.document.displayName = landed; title = state.document.title }
         }
         onDocumentMoved(sourceUri, newUri.toString(), landed.takeIf { it != name })
+        onMoved(newUri.toString(), landed)
         landed
     }.getOrNull()
 

@@ -14,7 +14,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,7 +21,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -87,17 +85,10 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventTimeoutCancellationException
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -114,8 +105,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -137,7 +126,6 @@ import com.xnotes.settings.ThumbShape
 import com.xnotes.settings.TileSize
 import com.xnotes.core.util.DocumentKind
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.input.pointer.positionChanged
@@ -155,7 +143,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlin.math.roundToInt
 
 /** Which pane the backstage shows on the right. */
 enum class BackstageView { HOME, PREFERENCES, ABOUT, TRASH }
@@ -940,7 +927,6 @@ private fun ExplorerSection(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val words = rememberExplorerWords()
-    val density = LocalDensity.current
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val compactScreen = screenWidthDp < COMPACT_WIDTH_DP
     // The pane's width with the rail beside it (a compact screen's drawer covers it instead), so folding the sidebar never reflows the gallery.
@@ -1154,60 +1140,14 @@ private fun ExplorerSection(
         else withContext(Dispatchers.IO) { folders.associate { it.documentUri to editor.folderItemCount(root, it) } }
     }
 
-    // Drag-to-move state. While a selection is being dragged onto a folder, [dragPos] is the finger
-    // position in window coords, [folderSpots] maps each visible folder to its coordinates for
-    // hit-testing, [dropTargetUri] is the folder under the finger, and [pulseUri] flashes the folder a
-    // dropped move just landed in. [boxCoords] anchors the floating preview into the body's own space.
-    // Coordinates, not rects: tiles move every frame of a scroll or resize, and only a drag needs bounds.
-    val folderSpots = remember(root) { HashMap<String, LayoutCoordinates>() }
-    val fileSpots = remember(root) { HashMap<String, LayoutCoordinates>() }
-    var dragItems by remember(root) { mutableStateOf<List<BrowseEntry>>(emptyList()) }
-    var dragPos by remember(root) { mutableStateOf<Offset?>(null) }
-    var dropTargetUri by remember(root) { mutableStateOf<String?>(null) }
-    var pulseUri by remember(root) { mutableStateOf<String?>(null) }
-    var boxCoords by remember(root) { mutableStateOf<LayoutCoordinates?>(null) }
-    var dragCardSize by remember(root) { mutableStateOf<IntSize?>(null) }
     val gridState = rememberLazyGridState()
     val galleryState = rememberLazyGridState()
     val listState = rememberLazyListState()
     val timelineState = rememberLazyListState()
-    val scrollNow = rememberUpdatedState<ScrollableState>(
-        when (layout) { ExplorerLayout.LIST -> listState; ExplorerLayout.GALLERY -> galleryState; ExplorerLayout.TIMELINE -> timelineState; else -> gridState },
-    )
     fun toggleSelect(e: BrowseEntry) {
         val i = selection.indexOfFirst { it.documentUri == e.documentUri }
         if (i >= 0) selection.removeAt(i) else selection.add(e)
     }
-    // The folder under the finger, ignoring any folder that's itself part of the dragged selection.
-    fun updateDropTarget(pos: Offset) {
-        dropTargetUri = folderSpots.entries
-            .firstOrNull { (uri, c) -> c.isAttached && c.boundsInWindow().contains(pos) && dragItems.none { it.documentUri == uri } }?.key
-    }
-    // While dragging a selection near the top/bottom edge of the body, keep it scrolling so a folder
-    // that's currently off-screen can still be reached, the same way the toolbar drag does.
-    val autoScrollBand = with(density) { 72.dp.toPx() }
-    val headerBand = with(density) { EXPLORER_HEADER.toPx() }
-    LaunchedEffect(dragPos != null) {
-        while (dragPos != null) {
-            val pos = dragPos
-            val bc = boxCoords
-            if (pos != null && bc != null) {
-                val b = bc.boundsInWindow()
-                val top = b.top + headerBand // the files run up under the header, so its bottom is their top edge
-                val delta = when {
-                    pos.y < top + autoScrollBand -> -((top + autoScrollBand - pos.y) / autoScrollBand).coerceIn(0f, 1f) * autoScrollBand
-                    pos.y > b.bottom - autoScrollBand -> ((pos.y - (b.bottom - autoScrollBand)) / autoScrollBand).coerceIn(0f, 1f) * autoScrollBand
-                    else -> 0f
-                }
-                if (delta != 0f) {
-                    scrollNow.value.scrollBy(delta)
-                    updateDropTarget(pos)
-                }
-            }
-            delay(16L)
-        }
-    }
-
     val callsNow = rememberUpdatedState(calls)
     val prefsNow = rememberUpdatedState(prefs)
     val rootName by produceState(editor.cachedRootName(root), root) { value = withContext(Dispatchers.IO) { editor.browseRootName(root) } }
@@ -1265,9 +1205,7 @@ private fun ExplorerSection(
             isCut = { e -> clipboard?.let { c -> c.isCut && c.entries.any { it.documentUri == e.documentUri } } == true },
             isPinned = { e -> e.isDir && editor.isPinned(e.documentUri) },
             isNotePinned = { e -> !e.isDir && editor.isNotePinned(e.documentUri) },
-            isDropTarget = { e -> dragPos != null && dropTargetUri == e.documentUri },
-            isPulsing = { e -> pulseUri == e.documentUri },
-            onPulseDone = { e -> if (pulseUri == e.documentUri) pulseUri = null },
+            onHoverFolder = { openChain(it.documentUri) },
             onClick = { e ->
                 opError = null
                 when {
@@ -1280,10 +1218,6 @@ private fun ExplorerSection(
             onLongClick = { e ->
                 renaming = null; opError = null
                 if (selection.none { it.documentUri == e.documentUri }) selection.add(e)
-            },
-            onPlaced = { e, c ->
-                val spots = if (e.isDir) folderSpots else fileSpots
-                if (c == null) spots.remove(e.documentUri) else spots[e.documentUri] = c
             },
             menu = EntryActions(
                 rename = { renaming = it },
@@ -1485,13 +1419,35 @@ private fun ExplorerSection(
 
     val viewNow = rememberUpdatedState(view)
     val pinchable = layout == ExplorerLayout.GRID || layout == ExplorerLayout.GALLERY || layout == ExplorerLayout.TIMELINE
-    val filesNow = rememberUpdatedState(arranged.orEmpty())
-    val pinnedNow = rememberUpdatedState(pinned)
-    Box(Modifier.fillMaxSize()) {
+    fun moveTo(items: List<BrowseEntry>, target: String) {
+        scope.launch {
+            val moved = moveExplorerEntries(editor, context, scope, root, items, target) { complete ->
+                refreshKey++
+                opError = if (complete) null else context.getString(R.string.explorer_undo_move_failed)
+            }
+            selection.clear()
+            refreshKey++
+            opError = if (moved < items.size) context.getString(R.string.err_move_some) else null
+        }
+    }
+    ExplorerDragSurface(
+        editor, root,
+        selection = { entry ->
+            if (selection.any { it.documentUri == entry.documentUri }) selection.toList() else listOf(entry)
+        },
+        onDrop = ::moveTo,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         Box(
             // The keyboard slides over the files; ending the body at its edge lets the last ones scroll clear of it.
             Modifier.fillMaxSize().imePadding()
-                .onPlaced { boxCoords = it }
+                .then(when (layout) {
+                    ExplorerLayout.GRID -> Modifier.explorerDragScroll(gridState, EXPLORER_HEADER)
+                    ExplorerLayout.GALLERY -> Modifier.explorerDragScroll(galleryState, EXPLORER_HEADER)
+                    ExplorerLayout.LIST -> Modifier.explorerDragScroll(listState, EXPLORER_HEADER)
+                    ExplorerLayout.TIMELINE -> Modifier.explorerDragScroll(timelineState, EXPLORER_HEADER)
+                    ExplorerLayout.COLUMNS -> Modifier
+                })
                 // Pinching the tiles steps their size, a step each time the fingers spread or close far enough.
                 .then(if (!pinchable) Modifier else Modifier.pointerInput(layout) {
                     awaitEachGesture {
@@ -1513,93 +1469,6 @@ private fun ExplorerSection(
                         } while (e.changes.any { it.pressed })
                     }
                 })
-                // Drag-to-move lives on the container (not the tiles) so the gesture keeps running while
-                // the body auto-scrolls and the picked-up tile scrolls out of view. We can't reuse the
-                // tiles' clickable for the long-press because a child consuming it (consumeUntilUp) would
-                // starve this ancestor, so this is a hand-rolled long-press that hit-tests the file tiles
-                // and consumes in the Initial pass (ahead of the tiles) to claim the gesture cleanly.
-                .pointerInput(root) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        // Long-press gate: only a held, near-stationary single finger qualifies. A quick
-                        // lift (tap), an early move (scroll) or a second finger (pinch) returns from the
-                        // timeout normally so the body keeps those; holding past it throws, which is the signal.
-                        val longPress = try {
-                            withTimeout(viewConfiguration.longPressTimeoutMillis) {
-                                while (true) {
-                                    val e = awaitPointerEvent()
-                                    val c = e.changes.firstOrNull { it.id == down.id }
-                                    if (c == null || !c.pressed || c.isConsumed) return@withTimeout false
-                                    if (e.changes.any { it.id != down.id && it.pressed }) return@withTimeout false
-                                    if ((c.position - down.position).getDistance() > viewConfiguration.touchSlop) return@withTimeout false
-                                }
-                                @Suppress("UNREACHABLE_CODE") false
-                            }
-                        } catch (_: PointerEventTimeoutCancellationException) {
-                            true
-                        }
-                        if (!longPress) return@awaitEachGesture
-                        // Long-press fired. Find the file tile under the finger; ignore folders/empty.
-                        val winDown = boxCoords?.localToWindow(down.position) ?: return@awaitEachGesture
-                        val hitUri = fileSpots.entries.firstOrNull { it.value.isAttached && it.value.boundsInWindow().contains(winDown) }?.key
-                        if (hitUri == null) return@awaitEachGesture
-                        if (selection.none { it.documentUri == hitUri }) {
-                            // First long-press selects. Consume to the up (Initial pass, ahead of the
-                            // tile) so its click can't toggle the selection straight back off.
-                            val hit = filesNow.value.firstOrNull { it.documentUri == hitUri } ?: pinnedNow.value.firstOrNull { it.documentUri == hitUri }
-                            (hit ?: timeline?.files?.firstOrNull { it.documentUri == hitUri })?.let {
-                                renaming = null; opError = null; selection.add(it)
-                            }
-                            do {
-                                val e = awaitPointerEvent(PointerEventPass.Initial)
-                                e.changes.forEach { it.consume() }
-                            } while (e.changes.any { it.id == down.id && it.pressed })
-                            return@awaitEachGesture
-                        }
-                        // Second long-press on a selected tile: pick the whole selection up and drag it.
-                        // Dragging moves files only; if any folder is selected, claim the gesture but don't drag.
-                        if (selection.any { it.isDir }) {
-                            do {
-                                val e = awaitPointerEvent(PointerEventPass.Initial)
-                                e.changes.forEach { it.consume() }
-                            } while (e.changes.any { it.id == down.id && it.pressed })
-                            return@awaitEachGesture
-                        }
-                        val rect = fileSpots[hitUri]?.takeIf { it.isAttached }?.boundsInWindow()
-                        dragItems = selection.toList()
-                        dragCardSize = rect?.let { IntSize(it.width.roundToInt(), it.height.roundToInt()) }
-                        var pos = winDown
-                        dragPos = pos
-                        updateDropTarget(pos)
-                        while (true) {
-                            val e = awaitPointerEvent(PointerEventPass.Initial)
-                            val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                            // Read the delta before consuming: positionChange() reports zero once consumed.
-                            val delta = c.positionChange()
-                            c.consume()
-                            if (!c.pressed) break
-                            pos += delta
-                            dragPos = pos
-                            updateDropTarget(pos)
-                        }
-                        // Drop: move the carried notes into the highlighted folder, then pulse it.
-                        val target = dropTargetUri
-                        val items = dragItems
-                        dragPos = null; dropTargetUri = null; dragItems = emptyList()
-                        if (target != null) {
-                            val targetDocId = editor.browseDocId(target)
-                            pulseUri = target; opError = null
-                            scope.launch {
-                                val ok = withContext(Dispatchers.IO) {
-                                    val carried = items.filter { it.documentUri != target }
-                                    editor.moveEntriesInto(root, carried, targetDocId) == carried.size
-                                }
-                                selection.clear(); refreshKey++
-                                if (!ok) opError = context.getString(R.string.err_move_some)
-                            }
-                        }
-                    }
-                }
                 .then(
                     // In select mode, tapping empty space (not a tile) clears the selection.
                     if (selection.isNotEmpty()) Modifier.clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { selection.clear() } else Modifier,
@@ -1663,17 +1532,6 @@ private fun ExplorerSection(
                     )
                 }
             }
-            // Floating stack of the dragged notes, the primary card centred on the finger and lifted.
-            val pos = dragPos
-            val bc = boxCoords
-            val sz = dragCardSize
-            if (pos != null && bc != null && sz != null && sz.width > 0) {
-                val origin = bc.positionInWindow()
-                val lift = with(density) { 24.dp.toPx() }
-                val dx = pos.x - origin.x - sz.width / 2f
-                val dy = pos.y - origin.y - sz.height / 2f - lift
-                DragPreview(editor, dragItems, sz, Modifier.offset { IntOffset(dx.roundToInt(), dy.roundToInt()) })
-            }
         }
         // The header floats over the files; its controls take on their own backing once files slide under them.
         Column(Modifier.fillMaxWidth()) {
@@ -1681,7 +1539,7 @@ private fun ExplorerSection(
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val wide = maxWidth >= 760.dp
                 val headerWidth = maxWidth
-                Row(Modifier.fillMaxWidth().height(EXPLORER_HEADER), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().height(EXPLORER_HEADER).explorerDragSpot(priority = 1), verticalAlignment = Alignment.CenterVertically) {
                     if (!sidebarOpen) {
                         Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             Tooltip(stringResource(R.string.show_sidebar)) {
@@ -1721,13 +1579,15 @@ private fun ExplorerSection(
                                 Icon(
                                     XnotesIcons.home, stringResource(R.string.top_folder),
                                     tint = (if (stack.isEmpty()) palette.accent else palette.textDim).toComposeColor(),
-                                    modifier = Modifier.size(18.dp).clip(MaterialTheme.shapes.extraSmall).clickable { stack.clear(); clearUp() },
+                                    modifier = Modifier.size(24.dp).clip(MaterialTheme.shapes.extraSmall)
+                                        .explorerDragSpot(destination = ExplorerDestination(rootDocId), priority = 2)
+                                        .clickable { stack.clear(); clearUp() },
                                 )
                                 Spacer(Modifier.width(8.dp))
-                                Crumb(rootName ?: stringResource(R.string.folder), current = stack.isEmpty()) { stack.clear(); clearUp() }
-                                stack.forEachIndexed { i, (_, name) ->
+                                Crumb(rootName ?: stringResource(R.string.folder), current = stack.isEmpty(), destination = ExplorerDestination(rootDocId)) { stack.clear(); clearUp() }
+                                stack.forEachIndexed { i, (id, name) ->
                                     Text("/", color = palette.textDim.toComposeColor(), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
-                                    Crumb(name, current = i == stack.lastIndex) {
+                                    Crumb(name, current = i == stack.lastIndex, destination = ExplorerDestination(id, stack.take(i).map { it.first }.toSet())) {
                                         while (stack.size > i + 1) stack.removeAt(stack.lastIndex)
                                         clearUp()
                                     }
@@ -2048,11 +1908,7 @@ private fun ExplorerSection(
             blocked = { id -> movingFolders.any { com.xnotes.core.util.DocKeys.within(id, it) } },
             onPick = { target ->
                 moving = null
-                scope.launch {
-                    val moved = withContext(Dispatchers.IO) { editor.moveEntriesInto(root, items, target) }
-                    selection.clear(); refreshKey++
-                    opError = if (moved < items.size) context.getString(R.string.err_move_some) else null
-                }
+                moveTo(items, target)
             },
             onDismiss = { moving = null },
         )
@@ -2175,14 +2031,16 @@ internal fun ExplorerSearchField(query: String, onQueryChange: (String) -> Unit,
 }
 
 @Composable
-internal fun Crumb(text: String, current: Boolean, onClick: () -> Unit) {
+internal fun Crumb(text: String, current: Boolean, destination: ExplorerDestination? = null, onClick: () -> Unit) {
     val palette = LocalPalette.current
     Text(
         text,
         color = (if (current) palette.text else palette.textDim).toComposeColor(),
         fontSize = 14.sp,
         maxLines = 1,
-        modifier = Modifier.clip(MaterialTheme.shapes.extraSmall).clickable(onClick = onClick).padding(horizontal = 2.dp, vertical = 2.dp),
+        modifier = Modifier.clip(MaterialTheme.shapes.extraSmall)
+            .explorerDragSpot(destination = destination, priority = 2, onHold = onClick.takeUnless { current })
+            .clickable(onClick = onClick).padding(horizontal = 4.dp, vertical = 10.dp),
     )
 }
 
@@ -2191,13 +2049,6 @@ private fun entryLabel(entry: BrowseEntry): String =
     if (entry.isDir) entry.name else com.xnotes.core.util.DocumentKind.stripSuffix(entry.name)
 
 /** A file's last-edited date for the line beneath its tile (relative, e.g. "2 days ago"). */
-private fun entryDate(entry: BrowseEntry): String =
-    if (entry.modified > 0)
-        android.text.format.DateUtils.getRelativeTimeSpanString(
-            entry.modified, System.currentTimeMillis(), android.text.format.DateUtils.DAY_IN_MILLIS,
-        ).toString()
-    else ""
-
 /** A colour-coded outline, deepened in the light theme like the accent (dark/oled keep it as stored). */
 private fun codeOutline(c: Rgba, isDark: Boolean): Rgba = if (isDark) c else ColorMath.darkenForLight(c)
 
@@ -2272,55 +2123,6 @@ internal fun Modifier.colorHatch(color: Color): Modifier = drawBehind {
 }
 
 /** Step each deeper card down-and-right by this much so the stack reads as a tidy pile. */
-private val DRAG_STACK_STEP = 8.dp
-
-/**
- * A neat stack of the dragged notes drawn as full-size tile cards (same size as the grid tiles, taken
- * from the picked-up tile), trailing the finger while they're moved onto a folder.
- */
-@Composable
-private fun DragPreview(editor: Editor, items: List<BrowseEntry>, sizePx: IntSize, modifier: Modifier) {
-    val density = LocalDensity.current
-    val cardW = with(density) { sizePx.width.toDp() }
-    val cardH = with(density) { sizePx.height.toDp() }
-    // At most three cards; the primary note sits on top of the pile, the rest peek out behind it.
-    val shown = items.take(3)
-    val spread = DRAG_STACK_STEP * shown.lastIndex.coerceAtLeast(0)
-    Box(modifier.size(cardW + spread, cardH + spread)) {
-        for (i in shown.indices.reversed()) {
-            val shift = DRAG_STACK_STEP * i
-            StackedNoteCard(
-                editor, shown[i],
-                Modifier.offset(shift, shift).size(cardW, cardH).alpha(if (i == 0) 1f else 0.97f),
-            )
-        }
-    }
-}
-
-/** One opaque card mirroring a file tile (thumbnail + name + date), for the dragged stack. */
-@Composable
-private fun StackedNoteCard(editor: Editor, entry: BrowseEntry, modifier: Modifier) {
-    val palette = LocalPalette.current
-    val thumb = editor.cachedNoteTile(entry.documentUri, entry.name, entry.modified)
-    val shape = MaterialTheme.shapes.medium
-    Column(modifier.clip(shape).background(palette.desk.toComposeColor()).border(1.dp, palette.accent.toComposeColor(), shape)) {
-        Box(Modifier.fillMaxWidth().weight(1f).background(palette.paper.toComposeColor())) {
-            if (thumb != null) {
-                Image(thumb, null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.matchParentSize())
-            } else {
-                Icon(XnotesIcons.file, null, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(32.dp).align(Alignment.Center))
-            }
-        }
-        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Text(entryLabel(entry), color = palette.text.toComposeColor(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val date = entryDate(entry)
-            if (date.isNotEmpty()) {
-                Text(date, color = palette.textDim.toComposeColor(), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
 // --- shared bits ---
 
 /**

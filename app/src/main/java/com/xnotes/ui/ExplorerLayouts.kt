@@ -3,7 +3,6 @@ package com.xnotes.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -305,7 +304,7 @@ internal fun ColumnsBody(
             val previewMin = 360.dp
             val columnsW = (maxWidth - previewMin).coerceAtLeast(columnW)
             Row(Modifier.fillMaxSize()) {
-                Row(Modifier.width(minOf(columnsW, columnW * levels.size)).fillMaxHeight().horizontalScroll(scroll)) {
+                Row(Modifier.width(minOf(columnsW, columnW * levels.size)).fillMaxHeight().explorerDragScroll(scroll, horizontal = true).horizontalScroll(scroll)) {
                     levels.forEachIndexed { i, (docId, name) -> key(docId) {
                         val entries by produceState(b.editor.cachedChildren(root, docId), root, docId, refreshKey) {
                             value = withContext(Dispatchers.IO) { b.editor.browseChildren(root, docId) }
@@ -321,7 +320,8 @@ internal fun ColumnsBody(
                                 maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.height(36.dp).padding(start = 12.dp, top = 11.dp),
                             )
-                            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 88.dp)) {
+                            val list = rememberLazyListState()
+                            LazyColumn(Modifier.fillMaxSize().explorerDragScroll(list), state = list, contentPadding = PaddingValues(bottom = 88.dp)) {
                                 items(shown.orEmpty(), key = { it.documentUri }) { e ->
                                     val onPath = e.isDir && next != null && b.editor.browseDocId(e.documentUri) == next
                                     val on = !e.isDir && picked?.documentUri == e.documentUri
@@ -341,11 +341,11 @@ internal fun ColumnsBody(
                                                     else -> Color.Transparent
                                                 },
                                             )
-                                            .combinedClickable(
+                                            .registered(b, e) { if (!onPath) b.host.onHoverFolder(e) }
+                                            .clickable(
                                                 interactionSource = remember { MutableInteractionSource() },
                                                 indication = null,
                                                 onClick = { if (e.isDir) onOpenFolder(i, e) else onPickFile(i, e) },
-                                                onLongClick = { b.host.onLongClick(e) },
                                             )
                                             .padding(start = 12.dp, end = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,

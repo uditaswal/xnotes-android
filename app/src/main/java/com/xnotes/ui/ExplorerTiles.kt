@@ -1,13 +1,10 @@
 package com.xnotes.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +31,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -44,19 +40,17 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -86,12 +80,9 @@ internal class TileHost(
     val isCut: (BrowseEntry) -> Boolean,
     val isPinned: (BrowseEntry) -> Boolean,
     val isNotePinned: (BrowseEntry) -> Boolean,
-    val isDropTarget: (BrowseEntry) -> Boolean,
-    val isPulsing: (BrowseEntry) -> Boolean,
-    val onPulseDone: (BrowseEntry) -> Unit,
+    val onHoverFolder: (BrowseEntry) -> Unit,
     val onClick: (BrowseEntry) -> Unit,
     val onLongClick: (BrowseEntry) -> Unit,
-    val onPlaced: (BrowseEntry, LayoutCoordinates?) -> Unit,
     val menu: EntryActions,
 )
 
@@ -340,11 +331,18 @@ internal fun EntryMenuFor(b: ExplorerBody, e: BrowseEntry, expanded: Boolean, on
     )
 }
 
-/** Keeps a tile's coordinates registered for hit-testing a drag, and drops them when it leaves. */
 @Composable
-private fun Modifier.registered(b: ExplorerBody, e: BrowseEntry): Modifier {
-    DisposableEffect(e.documentUri) { onDispose { b.host.onPlaced(e, null) } }
-    return this.onPlaced { b.host.onPlaced(e, it) }
+internal fun Modifier.registered(
+    b: ExplorerBody,
+    e: BrowseEntry,
+    onHover: () -> Unit = { b.host.onHoverFolder(e) },
+): Modifier = explorerDragSpot(
+    entry = e,
+    destination = if (e.isDir) ExplorerDestination(b.editor.browseDocId(e.documentUri), setOf(e.parentDocId)) else null,
+    onHold = onHover,
+    onSelect = { b.host.onLongClick(e) },
+).semantics {
+    onLongClick { b.host.onLongClick(e); true }
 }
 
 /** The accent dot before the name of a file open in a tab, [gap] from the name. */
@@ -418,35 +416,24 @@ internal fun GridFileTile(b: ExplorerBody, e: BrowseEntry) {
 internal fun FolderChipTile(b: ExplorerBody, e: BrowseEntry, height: Dp = 60.dp) {
     val palette = LocalPalette.current
     val selecting = b.host.selecting()
-    val active = b.host.isSelected(e) || b.host.isDropTarget(e)
+    val active = b.host.isSelected(e)
     val code = b.colorOf(e)?.let { codeTint(it, palette) }
     val accent = palette.accent.toComposeColor()
     val onAccent = palette.selectionForeground.toComposeColor()
-    val pulse = remember { Animatable(1f) }
-    val pulsing = b.host.isPulsing(e)
-    LaunchedEffect(pulsing) {
-        if (pulsing) {
-            pulse.animateTo(1.08f, tween(110))
-            pulse.animateTo(1f, tween(160))
-            b.host.onPulseDone(e)
-        }
-    }
     val shape = MaterialTheme.shapes.small
     Row(
         Modifier
             .fillMaxWidth()
             .height(height)
-            .scale(pulse.value)
-            .registered(b, e)
             .clip(shape)
             .background((if (active) palette.selectionBackground else palette.chipFill).toComposeColor())
             .then(if (!active && code != null) Modifier.colorHatch(code) else Modifier)
             .border(1.dp, if (active) accent else (code ?: palette.border.toComposeColor()), shape)
-            .combinedClickable(
+            .registered(b, e)
+            .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = { b.host.onClick(e) },
-                onLongClick = { b.host.onLongClick(e) },
             )
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
             .padding(start = 12.dp, end = 2.dp),
@@ -477,7 +464,7 @@ internal fun FolderChipTile(b: ExplorerBody, e: BrowseEntry, height: Dp = 60.dp)
 internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
     val palette = LocalPalette.current
     val selecting = b.host.selecting()
-    val active = b.host.isSelected(e) || b.host.isDropTarget(e)
+    val active = b.host.isSelected(e)
     val code = b.colorOf(e)?.let { codeTint(it, palette) }
     val accent = palette.accent.toComposeColor()
     val shape = MaterialTheme.shapes.medium
@@ -485,11 +472,10 @@ internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
         Modifier
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
             .registered(b, e)
-            .combinedClickable(
+            .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = { b.host.onClick(e) },
-                onLongClick = { b.host.onLongClick(e) },
             ),
     ) {
         Box(
@@ -523,7 +509,7 @@ internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
 internal fun ListRow(b: ExplorerBody, e: BrowseEntry, wide: Boolean) {
     val palette = LocalPalette.current
     val selecting = b.host.selecting()
-    val selected = b.host.isSelected(e) || b.host.isDropTarget(e)
+    val selected = b.host.isSelected(e)
     val compact = b.view.compactRows
     val code = b.colorOf(e)?.let { codeTint(it, palette) }
     val kind = b.kind(e)
@@ -536,11 +522,10 @@ internal fun ListRow(b: ExplorerBody, e: BrowseEntry, wide: Boolean) {
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
             .background(if (selected) palette.selectionBackground.toComposeColor() else Color.Transparent)
             .registered(b, e)
-            .combinedClickable(
+            .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = { b.host.onClick(e) },
-                onLongClick = if (e.isDir) ({ b.host.onLongClick(e) }) else null,
             )
             .padding(start = 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -700,22 +685,21 @@ internal fun TimelineCard(b: ExplorerBody, e: BrowseEntry, side: Dp) {
 @Composable
 internal fun GalleryFolderChip(b: ExplorerBody, e: BrowseEntry) {
     val palette = LocalPalette.current
-    val active = b.host.isSelected(e) || b.host.isDropTarget(e)
+    val active = b.host.isSelected(e)
     val code = b.colorOf(e)?.let { codeTint(it, palette) }
     val shape = MaterialTheme.shapes.small
     Row(
         Modifier
             .height(44.dp)
-            .registered(b, e)
             .clip(shape)
             .background((if (active) palette.selectionBackground else palette.chipFill).toComposeColor())
             .then(if (!active && code != null) Modifier.colorHatch(code) else Modifier)
             .border(1.dp, if (active) palette.accent.toComposeColor() else (code ?: palette.border.toComposeColor()), shape)
-            .combinedClickable(
+            .registered(b, e)
+            .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = { b.host.onClick(e) },
-                onLongClick = { b.host.onLongClick(e) },
             )
             .padding(start = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -802,7 +786,7 @@ private fun RecentCard(b: ExplorerBody, r: RecentEntry, onOpen: (BrowseEntry) ->
     val shape = MaterialTheme.shapes.medium
     val code = b.colorOf(e)?.let { codeTint(it, palette) }
     Column(
-        Modifier.width(168.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen(e) },
+        Modifier.width(168.dp).registered(b, e).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onOpen(e) },
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Box(Modifier.size(168.dp).clip(shape).border(1.dp, code ?: palette.border.toComposeColor(), shape)) {
