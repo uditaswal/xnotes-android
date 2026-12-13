@@ -5866,6 +5866,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return copied
     }
 
+    /** Keeps explorer moves and their undo alive when the user switches panes. */
+    internal fun launchExplorerMove(block: suspend () -> Unit) {
+        autosaveScope.launch { block() }
+    }
+
     /**
      * Moves [entries] into [targetParentDocId], each from the folder it was listed in, carrying their colour
      * codes from the old folder's sidecar to the new one's. A folder never moves into itself. Returns how many
@@ -6004,7 +6009,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             return@runCatching null
         }
         // A provider may still have picked a name of its own, so the one it gave is the one kept.
-        val landed = if (free != name) queryDisplayName(newUri) ?: free else name
+        val landed = queryDisplayName(newUri) ?: free
         if (state.document.path == sourceUri) {
             state.document.path = newUri.toString()
             if (autosaveUri == sourceUri) autosaveUri = newUri.toString()

@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
@@ -30,6 +30,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -101,12 +102,10 @@ internal class ExplorerDragState {
         } else null
     }
 
-    fun hit(point: Offset): Spot? = spots.asReversedByPriority(point)
-
-    private fun Set<Spot>.asReversedByPriority(point: Offset): Spot? {
+    fun hit(point: Offset): Spot? {
         var hit: Spot? = null
-        for (spot in this) {
-            if (spot.priority >= (hit?.priority ?: 0) && spot.contains(point)) hit = spot
+        for (spot in spots) {
+            if (spot.priority >= (hit?.priority ?: Int.MIN_VALUE) && spot.contains(point)) hit = spot
         }
         return hit
     }
@@ -227,8 +226,10 @@ internal fun ExplorerDragSurface(
                 val local = origin.windowToLocal(position)
                 ExplorerDragPreview(
                     drag.entries,
-                    Modifier.zIndex(20f).offset {
-                        IntOffset((local.x + 12.dp.toPx()).roundToInt(), (local.y - lift).roundToInt())
+                    Modifier.zIndex(20f).absoluteOffset {
+                        val x = (local.x + 12.dp.toPx()).coerceIn(0f, (origin.size.width - 220.dp.toPx()).coerceAtLeast(0f))
+                        val y = (local.y - lift).coerceIn(0f, (origin.size.height - 48.dp.toPx()).coerceAtLeast(0f))
+                        IntOffset(x.roundToInt(), y.roundToInt())
                     },
                 )
             }
@@ -255,8 +256,17 @@ internal fun Modifier.explorerDragSpot(
         drag.spots.add(spot)
         onDispose { drag.spots.remove(spot); spot.coordinates = null }
     }
-    val highlight = if (drag.hovered === spot) {
-        Modifier.background(LocalPalette.current.selectionBackground.toComposeColor(), MaterialTheme.shapes.small)
+    val highlight = if (drag.hovered === spot && priority >= 0) {
+        val palette = LocalPalette.current
+        val accent = palette.accent.toComposeColor()
+        Modifier.drawWithContent {
+            drawRect(accent.copy(alpha = 0.18f))
+            drawContent()
+            val stroke = 2.dp.toPx()
+            drawRect(accent, Offset(stroke / 2, stroke / 2),
+                androidx.compose.ui.geometry.Size((size.width - stroke).coerceAtLeast(0f), (size.height - stroke).coerceAtLeast(0f)),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+        }
     } else Modifier
     return this.onGloballyPositioned { spot.coordinates = it }.then(highlight)
 }

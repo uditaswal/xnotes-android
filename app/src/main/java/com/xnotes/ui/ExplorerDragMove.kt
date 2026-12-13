@@ -6,10 +6,8 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.xnotes.R
 import com.xnotes.core.util.DocKeys
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -19,11 +17,9 @@ private val explorerMoves = Mutex()
 internal suspend fun moveExplorerEntries(
     editor: Editor,
     context: Context,
-    scope: CoroutineScope,
     root: String,
     entries: List<BrowseEntry>,
     target: String,
-    onUndo: (complete: Boolean) -> Unit,
 ): Int {
     val receipts = mutableListOf<Pair<BrowseEntry, BrowseEntry>>()
     val count = explorerMoves.withLock {
@@ -36,13 +32,13 @@ internal suspend fun moveExplorerEntries(
             if (folders.any { resolver.isAtOrBelow(tree, destination, ids.getValue(it)) != false }) {
                 return@withContext 0
             }
-            val carried = entries.filterNot { entry ->
-                folders.any {
-                    it != entry && resolver.isAtOrBelow(
-                        tree, DocumentsContract.buildDocumentUriUsingTree(tree, entry.parentDocId),
-                        ids.getValue(it),
-                    ) == true
+            val carried = mutableListOf<BrowseEntry>()
+            for (entry in entries) {
+                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, entry.parentDocId)
+                val covered = folders.filterNot { it == entry }.any {
+                    resolver.isAtOrBelow(tree, parent, ids.getValue(it)) ?: return@withContext 0
                 }
+                if (!covered) carried.add(entry)
             }
             val moved = editor.moveEntriesInto(root, carried, target) { before, after ->
                 receipts.add(before to after)
@@ -51,20 +47,29 @@ internal suspend fun moveExplorerEntries(
         }
     }
     if (receipts.isNotEmpty()) {
+        editor.treeVersion++
         editor.say(
             context.resources.getQuantityString(R.plurals.explorer_items_moved, receipts.size, receipts.size),
             context.getString(R.string.undo) to {
-                scope.launch {
+                editor.launchExplorerMove {
                     val complete = explorerMoves.withLock {
                         withContext(Dispatchers.IO) {
                             var restored = 0
+                            val tree = Uri.parse(root)
                             for ((before, after) in receipts.asReversed()) {
-                                restored += editor.restoreMovedEntry(root, before, after)
+                                val parent = DocumentsContract.buildDocumentUriUsingTree(tree, before.parentDocId)
+                                if (!after.isDir || context.contentResolver.isAtOrBelow(
+                                        tree, parent, editor.browseDocId(after.documentUri),
+                                    ) == false
+                                ) {
+                                    restored += editor.restoreMovedEntry(root, before, after)
+                                }
                             }
                             restored == receipts.size
                         }
                     }
-                    onUndo(complete)
+                    editor.treeVersion++
+                    if (!complete) editor.say(context.getString(R.string.explorer_undo_move_failed))
                 }
             },
         )

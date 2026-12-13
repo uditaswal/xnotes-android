@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,6 +51,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -341,8 +348,19 @@ internal fun Modifier.registered(
     destination = if (e.isDir) ExplorerDestination(b.editor.browseDocId(e.documentUri), setOf(e.parentDocId)) else null,
     onHold = onHover,
     onSelect = { b.host.onLongClick(e) },
-).semantics {
-    onLongClick { b.host.onLongClick(e); true }
+).onPreviewKeyEvent { event ->
+    if (event.key == Key.Spacebar && event.isShiftPressed) {
+        if (event.type == KeyEventType.KeyDown) b.host.onLongClick(e)
+        true
+    } else if (event.key == Key.F2) {
+        if (event.type == KeyEventType.KeyUp) b.host.menu.rename(e)
+        true
+    } else false
+}.semantics {
+    onLongClick {
+        b.host.onLongClick(e)
+        true
+    }
 }
 
 /** The accent dot before the name of a file open in a tab, [gap] from the name. */
@@ -372,8 +390,8 @@ internal fun GridFileTile(b: ExplorerBody, e: BrowseEntry) {
     Column(
         Modifier
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) }
-            .registered(b, e),
+            .registered(b, e)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) },
     ) {
         // Only the thumbnail is outlined, so the colour code and selection show on it alone.
         Box(
@@ -518,7 +536,7 @@ internal fun ListRow(b: ExplorerBody, e: BrowseEntry, wide: Boolean) {
     Row(
         Modifier
             .fillMaxWidth()
-            .height(if (compact) 40.dp else 56.dp)
+            .height(if (!compact) 56.dp else if (e.isDir) 48.dp else 40.dp)
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
             .background(if (selected) palette.selectionBackground.toComposeColor() else Color.Transparent)
             .registered(b, e)
@@ -594,8 +612,8 @@ internal fun GalleryItem(b: ExplorerBody, e: BrowseEntry, shelf: Dp) {
         Modifier
             .fillMaxWidth()
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) }
-            .registered(b, e),
+            .registered(b, e)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().height(shelf), contentAlignment = Alignment.BottomCenter) {
@@ -647,8 +665,8 @@ internal fun TimelineCard(b: ExplorerBody, e: BrowseEntry, side: Dp) {
         Modifier
             .width(side)
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) }
-            .registered(b, e),
+            .registered(b, e)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) },
         verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         Box(Modifier.size(side).clip(shape).border(if (selected) 2.dp else 1.dp, if (selected) palette.accent.toComposeColor() else (code ?: palette.border.toComposeColor()), shape)) {
@@ -690,7 +708,7 @@ internal fun GalleryFolderChip(b: ExplorerBody, e: BrowseEntry) {
     val shape = MaterialTheme.shapes.small
     Row(
         Modifier
-            .height(44.dp)
+            .height(48.dp)
             .clip(shape)
             .background((if (active) palette.selectionBackground else palette.chipFill).toComposeColor())
             .then(if (!active && code != null) Modifier.colorHatch(code) else Modifier)
@@ -740,7 +758,9 @@ internal fun HomeShelves(
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         if (recents.isNotEmpty()) {
             ShelfTitle(stringResource(R.string.recent), stringResource(R.string.see_all), onSeeAll)
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val list = rememberLazyListState()
+            LazyRow(state = list, modifier = Modifier.explorerDragScroll(list, horizontal = true),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(recents.take(8).size) { i -> RecentCard(b, recents[i], onOpenRecent) }
             }
             Spacer(Modifier.height(20.dp))
@@ -749,7 +769,9 @@ internal fun HomeShelves(
             ShelfTitle(stringResource(R.string.pinned))
         }
         if (pinnedNotes.isNotEmpty()) {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            val list = rememberLazyListState()
+            LazyRow(state = list, modifier = Modifier.explorerDragScroll(list, horizontal = true),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(pinnedNotes, key = { it.documentUri }) { PinnedCard(b, it, wholePins) }
             }
             Spacer(Modifier.height(if (pins.isNotEmpty()) 16.dp else 20.dp))
@@ -759,7 +781,11 @@ internal fun HomeShelves(
                 pins.forEach { pin ->
                     val shape = MaterialTheme.shapes.small
                     Row(
-                        Modifier.height(44.dp).clip(shape).background(palette.chipFill.toComposeColor()).border(1.dp, palette.border.toComposeColor(), shape)
+                        Modifier.height(48.dp).clip(shape).background(palette.chipFill.toComposeColor()).border(1.dp, palette.border.toComposeColor(), shape)
+                            .explorerDragSpot(
+                                destination = ExplorerDestination(b.editor.browseDocId(pin.uri)),
+                                onHold = { onOpenPin(pin) },
+                            )
                             .clickable { onOpenPin(pin) }.padding(start = 12.dp, end = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -823,8 +849,8 @@ internal fun PinnedCard(b: ExplorerBody, e: BrowseEntry, whole: Boolean) {
         Modifier
             .width(width)
             .alpha(if (b.host.isCut(e)) 0.4f else 1f)
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) }
-            .registered(b, e),
+            .registered(b, e)
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) },
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         if (whole) {

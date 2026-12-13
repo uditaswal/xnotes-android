@@ -2,6 +2,15 @@ package com.xnotes.ui
 
 import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -41,10 +50,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -138,9 +159,15 @@ internal fun ExplorerTreeLayout(
             }
         } else {
             Box(Modifier.fillMaxSize()) { content() }
-            if (tree.visible) {
+            AnimatedVisibility(tree.visible, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
                     .clickable(onClickLabel = stringResource(R.string.explorer_hide_tree)) { tree.show(false) })
+            }
+            AnimatedVisibility(
+                tree.visible,
+                enter = slideInHorizontally(tween(220)) { -it },
+                exit = slideOutHorizontally(tween(170)) { -it },
+            ) {
                 Box(Modifier.width(width).fillMaxHeight()) { panel() }
             }
         }
@@ -151,9 +178,35 @@ internal fun ExplorerTreeLayout(
 private fun TreeResizeHandle(tree: ExplorerTreeState, start: Float, max: Float) {
     val palette = LocalPalette.current
     val effectiveStart by androidx.compose.runtime.rememberUpdatedState(start)
-    Box(Modifier.width(12.dp).fillMaxHeight()
+    var focused by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.explorer_resize_tree)
+    val narrower = stringResource(R.string.explorer_narrow_tree)
+    val wider = stringResource(R.string.explorer_widen_tree)
+    fun step(delta: Float): Boolean {
+        val next = (effectiveStart + delta).coerceIn(256f, max)
+        if (next == effectiveStart) return false
+        tree.resize(next)
+        tree.saveWidth()
+        return true
+    }
+    Box(Modifier.width(16.dp).fillMaxHeight()
+        .onFocusChanged { focused = it.isFocused }
+        .onPreviewKeyEvent {
+            it.type == KeyEventType.KeyDown && when (it.key) {
+                Key.DirectionLeft -> step(-24f)
+                Key.DirectionRight -> step(24f)
+                else -> false
+            }
+        }
+        .semantics {
+            contentDescription = label
+            customActions = listOf(CustomAccessibilityAction(narrower) { step(-24f) },
+                CustomAccessibilityAction(wider) { step(24f) })
+        }
+        .focusable()
         .drawBehind {
-            drawLine(palette.border.toComposeColor(), Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height))
+            val color = (if (focused) palette.accent else palette.border).toComposeColor()
+            drawLine(color, Offset(size.width / 2f, 0f), Offset(size.width / 2f, size.height))
         }
         .pointerInput(tree, max) {
             var width = 0f
@@ -169,6 +222,7 @@ private fun TreeResizeHandle(tree: ExplorerTreeState, start: Float, max: Float) 
         })
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ExplorerTreePanel(
     editor: Editor,
@@ -178,7 +232,7 @@ internal fun ExplorerTreePanel(
     currentUri: String?,
     onChanged: () -> Unit,
     onOpenNote: (String) -> Unit,
-    onOpenFolder: ((String) -> Unit)? = null,
+    onOpenFolder: ((List<Pair<String, String>>) -> Unit)? = null,
 ) {
     val palette = LocalPalette.current
     val context = LocalContext.current
@@ -199,7 +253,7 @@ internal fun ExplorerTreePanel(
     val branches = listOf(rootId) + visible.filter { it.folder && it.id in tree.expanded }.map { it.id }
     branches.forEach { id ->
         androidx.compose.runtime.key(id) {
-            LaunchedEffect(root, revision, id) {
+            LaunchedEffect(root, revision, editor.treeVersion, id) {
                 loaded[id] = reads.withPermit { withContext(Dispatchers.IO) { editor.browseChildren(root, id) } }
             }
         }
@@ -238,25 +292,28 @@ internal fun ExplorerTreePanel(
             TreeButton(XnotesIcons.close, stringResource(R.string.explorer_hide_tree)) { tree.show(false) }
         }
         Hairline()
-        LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().explorerDragScroll(list)) {
-            item(key = "tree-root") {
-                val shape = MaterialTheme.shapes.small
-                Row(
-                    Modifier.fillMaxWidth().background(palette.surface.toComposeColor())
-                        .heightIn(min = 48.dp).clip(shape)
-                        .explorerDragSpot(destination = ExplorerDestination(rootId), priority = 4)
-                        .clickable(role = Role.Button) { selected = rootId }.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(XnotesIcons.folder, null, Modifier.size(18.dp), tint = palette.accent.toComposeColor())
-                    Text(rootName ?: stringResource(R.string.top_folder), color = palette.text.toComposeColor(),
-                        fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+        Column(Modifier.weight(1f).fillMaxWidth()) {
+            val shape = MaterialTheme.shapes.small
+            Row(
+                Modifier.fillMaxWidth().background(palette.surface.toComposeColor())
+                    .heightIn(min = 48.dp).clip(shape)
+                    .explorerDragSpot(destination = ExplorerDestination(rootId), priority = 4)
+                    .semantics { this.selected = selectedFolder == rootId }
+                    .clickable(role = Role.Button) {
+                        selected = rootId
+                        onOpenFolder?.invoke(emptyList())
+                    }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(XnotesIcons.folder, null, Modifier.size(18.dp), tint = palette.accent.toComposeColor())
+                Text(rootName ?: stringResource(R.string.top_folder), color = palette.text.toComposeColor(),
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            items(visible, key = { it.id }, contentType = { it.folder }) { row ->
+            val rowsById = remember(visible) { visible.associateBy { it.id } }
+            val render: @Composable (ExplorerTreeRow<BrowseEntry>, Modifier, Boolean) -> Unit = { row, modifier, pinned ->
                 TreeEntry(
-                    row, expanded = row.id in tree.expanded,
+                    row, modifier = modifier, pinned = pinned, expanded = row.id in tree.expanded,
                     active = if (row.folder) selectedFolder == row.id else row.value.documentUri == currentUri,
                     onExpand = { selected = row.id; tree.toggle(row.id) },
                     onHover = { tree.expand(row.id) },
@@ -264,13 +321,38 @@ internal fun ExplorerTreePanel(
                         if (row.folder) {
                             selected = row.id
                             tree.expand(row.id)
-                            onOpenFolder?.invoke(row.value.documentUri)
+                            onOpenFolder?.invoke(row.ancestors.drop(1).mapNotNull { id ->
+                                rowsById[id]?.let { id to it.value.name }
+                            } + (row.id to row.value.name))
                         } else onOpenNote(row.value.documentUri)
                     },
                     onRename = { error = null; prompt = TreePrompt.Rename(row.value) },
                 )
             }
-            if (loaded[rootId] == null) item { EmptyNote(stringResource(R.string.loading), Modifier.fillMaxWidth()) }
+            val rootNotes = remember(visible) { visible.indexOfFirst { !it.folder && it.ancestors.size == 1 } }
+            val topBranches = if (rootNotes >= 0) visible.subList(0, rootNotes) else visible
+            val sections = remember(topBranches) { topBranches.groupBy { it.ancestors.getOrNull(1) ?: it.id } }
+            LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().explorerDragScroll(list)) {
+                sections.forEach { (_, branch) ->
+                    val head = branch.first()
+                    stickyHeader(key = head.id, contentType = "tree-folder") { render(head, Modifier, true) }
+                    items(branch.drop(1), key = { it.id }, contentType = { it.folder }) { row ->
+                        render(row, Modifier.animateItem(), false)
+                    }
+                }
+                if (rootNotes >= 0) {
+                    stickyHeader(key = "tree-notes", contentType = "tree-label") {
+                        Text(stringResource(R.string.explorer_root_notes),
+                            Modifier.fillMaxWidth().background(palette.surface.toComposeColor())
+                                .explorerDragSpot(priority = 5).padding(horizontal = 12.dp, vertical = 8.dp),
+                            color = palette.textDim.toComposeColor(), fontSize = 12.sp)
+                    }
+                    items(visible.subList(rootNotes, visible.size), key = { it.id }, contentType = { false }) { row ->
+                        render(row, Modifier.animateItem(), false)
+                    }
+                }
+                if (loaded[rootId] == null) item { EmptyNote(stringResource(R.string.loading), Modifier.fillMaxWidth()) }
+            }
         }
     }
 
@@ -332,6 +414,8 @@ private sealed interface TreePrompt {
 @Composable
 private fun TreeEntry(
     row: ExplorerTreeRow<BrowseEntry>,
+    modifier: Modifier,
+    pinned: Boolean,
     expanded: Boolean,
     active: Boolean,
     onExpand: () -> Unit,
@@ -345,26 +429,46 @@ private fun TreeEntry(
     val shape = MaterialTheme.shapes.small
     val entry = row.value
     var menu by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    val chevron by animateFloatAsState(if (expanded) 90f else 0f, tween(160), label = "Tree chevron")
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 48.dp).clip(shape)
-            .background(if (active) palette.selectionBackground.toComposeColor() else Color.Transparent)
+        modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 48.dp).clip(shape)
+            .background(when {
+                active -> palette.selectionBackground.toComposeColor()
+                pinned -> palette.surface.toComposeColor()
+                else -> Color.Transparent
+            })
             .explorerDragSpot(entry,
                 destination = if (row.folder) ExplorerDestination(row.id, row.ancestors.toSet()) else null,
-                priority = 4, onHold = if (row.folder && !expanded) onHover else null)
+                priority = if (pinned) 5 else 4, onHold = if (row.folder && !expanded) onHover else null)
             .drawBehind {
                 repeat(indent) { depth ->
                     val x = (10 + depth * 12).dp.toPx()
                     drawLine(guide, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
                 }
             }
+            .onFocusChanged { focused = it.isFocused }
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) false else when {
+                    event.key == Key.F2 -> { onRename(); true }
+                    row.folder && event.key == Key.DirectionRight && !expanded -> { onExpand(); true }
+                    row.folder && event.key == Key.DirectionLeft && expanded -> { onExpand(); true }
+                    else -> false
+                }
+            }
+            .drawBehind {
+                if (focused) drawRect(palette.accent.toComposeColor(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+            }
+            .semantics { selected = active }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = (indent * 12).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (row.folder) {
             TreeButton(
-                if (expanded) XnotesIcons.chevronDown else XnotesIcons.chevronRight,
+                XnotesIcons.chevronRight,
                 stringResource(if (expanded) R.string.explorer_collapse_folder else R.string.expand_entry),
+                iconModifier = Modifier.rotate(chevron),
                 onClick = onExpand,
             )
         } else Spacer(Modifier.width(44.dp))
@@ -386,12 +490,23 @@ private fun TreeEntry(
 }
 
 @Composable
-private fun TreeButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun TreeButton(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    iconModifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val palette = LocalPalette.current
+    var focused by remember { mutableStateOf(false) }
     Box(
-        modifier.size(48.dp).clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClick = onClick),
+        modifier.size(48.dp).clip(MaterialTheme.shapes.small)
+            .onFocusChanged { focused = it.isFocused }
+            .background(if (focused) palette.selectionBackground.toComposeColor() else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, Modifier.size(18.dp), tint = LocalPalette.current.textDim.toComposeColor())
+        Icon(icon, label, iconModifier.size(18.dp), tint = palette.textDim.toComposeColor())
     }
 }
 
@@ -404,18 +519,13 @@ internal fun EditorExplorerTree(editor: Editor, openNote: (String) -> Unit, cont
         return
     }
     val tree = rememberExplorerTree(root, editorPane = true)
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var revision by remember(root) { mutableIntStateOf(0) }
     ExplorerDragSurface(
         editor, root, selection = { listOf(it) },
         onDrop = { entries, target ->
-            scope.launch {
-                val moved = moveExplorerEntries(editor, context, scope, root, entries, target) { complete ->
-                    revision++
-                    if (!complete) editor.say(context.getString(R.string.explorer_undo_move_failed))
-                }
-                revision++
+            editor.launchExplorerMove {
+                val moved = moveExplorerEntries(editor, context, root, entries, target)
                 if (moved < entries.size) editor.say(context.getString(R.string.err_move_some))
             }
         },

@@ -10,4 +10,8 @@
     <string name="explorer_collapse_all">Collapse all folders</string>
     <string name="explorer_collapse_folder">Collapse folder</string>
     <string name="explorer_rename_failed">Couldn’t rename that item</string>
+    <string name="explorer_resize_tree">Resize file tree</string>
+    <string name="explorer_narrow_tree">Make file tree narrower</string>
+    <string name="explorer_widen_tree">Make file tree wider</string>
+    <string name="explorer_root_notes">Notes</string>
 </resources>

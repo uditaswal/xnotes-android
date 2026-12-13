@@ -143,7 +143,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 
 /** Which pane the backstage shows on the right. */
 enum class BackstageView { HOME, PREFERENCES, ABOUT, TRASH }
@@ -1046,8 +1045,10 @@ private fun ExplorerSection(
 
     // Listing. Re-keyed on each return to Home so coming back from the editor re-queries the folder, picking up
     // the just-closed note's new mtime (its tile refreshes) and any newly created/discovered items.
-    val entries by produceState(editor.cachedChildren(root, currentDocId), root, currentDocId, refreshKey, editor.tabs.homeEpoch, editor.treeVersion) {
-        value = withContext(Dispatchers.IO) { editor.browseChildren(root, currentDocId) }
+    val entries by key(root, currentDocId) {
+        produceState(editor.cachedChildren(root, currentDocId), refreshKey, editor.tabs.homeEpoch, editor.treeVersion) {
+            value = withContext(Dispatchers.IO) { editor.browseChildren(root, currentDocId) }
+        }
     }
     val trimmed = query.trim()
     // When searching, recurse the whole subtree (debounced) and show only the matching notes — no
@@ -1084,7 +1085,7 @@ private fun ExplorerSection(
         showRecent -> recents?.map { it.entry }
         colorFilter != null -> colorResults
         searching -> results
-        layout == ExplorerLayout.TIMELINE -> timeline?.files
+        layout == ExplorerLayout.TIMELINE -> timeline?.files?.plus(entries.orEmpty().filter { it.isDir })
         // A pinned note living in the top folder shows under Pinned only.
         showPinned && pinnedUris.isNotEmpty() -> entries?.filterNot { it.documentUri in pinnedUris }
         else -> entries
@@ -1122,7 +1123,7 @@ private fun ExplorerSection(
     val pinned = remember(pinnedRaw, arrange, showPinned) { if (showPinned) arrange(pinnedRaw).filterNot { it.isDir } else emptyList() }
     val now = remember(arranged) { System.currentTimeMillis() }
     val folderRow = remember(arranged, view.folders, layout) {
-        if (view.folders == FolderPlacement.TOP && layout != ExplorerLayout.TIMELINE) arranged.orEmpty().filter { it.isDir } else emptyList()
+        if (view.folders == FolderPlacement.TOP || layout == ExplorerLayout.TIMELINE) arranged.orEmpty().filter { it.isDir } else emptyList()
     }
     val pool = remember(arranged, view.folders) { if (view.folders == FolderPlacement.MIXED) arranged.orEmpty() else arranged.orEmpty().filterNot { it.isDir } }
     val colorNames = editor.colorNames
@@ -1153,7 +1154,8 @@ private fun ExplorerSection(
     val rootName by produceState(editor.cachedRootName(root), root) { value = withContext(Dispatchers.IO) { editor.browseRootName(root) } }
     fun openChain(folderUri: String) {
         scope.launch {
-            val chain = withContext(Dispatchers.IO) { editor.folderChain(root, folderUri) }
+            val chain = if (editor.browseDocId(folderUri) == rootDocId) emptyList()
+                else withContext(Dispatchers.IO) { editor.folderChain(root, folderUri) }
             if (chain == null) opError = context.getString(R.string.err_open_folder) else {
                 stack.clear()
                 stack.addAll(chain)
@@ -1420,11 +1422,8 @@ private fun ExplorerSection(
     val viewNow = rememberUpdatedState(view)
     val pinchable = layout == ExplorerLayout.GRID || layout == ExplorerLayout.GALLERY || layout == ExplorerLayout.TIMELINE
     fun moveTo(items: List<BrowseEntry>, target: String) {
-        scope.launch {
-            val moved = moveExplorerEntries(editor, context, scope, root, items, target) { complete ->
-                refreshKey++
-                opError = if (complete) null else context.getString(R.string.explorer_undo_move_failed)
-            }
+        editor.launchExplorerMove {
+            val moved = moveExplorerEntries(editor, context, root, items, target)
             selection.clear()
             refreshKey++
             opError = if (moved < items.size) context.getString(R.string.err_move_some) else null
@@ -1434,6 +1433,7 @@ private fun ExplorerSection(
         BoxWithConstraints(
             // The keyboard slides over the files; ending the body at its edge lets the last ones scroll clear of it.
             Modifier.fillMaxSize().imePadding()
+                .explorerDragSpot(destination = ExplorerDestination(currentDocId, stack.dropLast(1).map { it.first }.toSet()), priority = -1)
                 .then(when (layout) {
                     ExplorerLayout.GRID -> Modifier.explorerDragScroll(gridState, EXPLORER_HEADER)
                     ExplorerLayout.GALLERY -> Modifier.explorerDragScroll(galleryState, EXPLORER_HEADER)
@@ -1569,21 +1569,24 @@ private fun ExplorerSection(
                                 Spacer(Modifier.width(6.dp))
                                 Text(stringResource(R.string.in_every_folder), color = palette.textDim.toComposeColor(), fontSize = 14.sp, maxLines = 1)
                                 ExplorerIcon(XnotesIcons.close, stringResource(R.string.clear_colour_filter), palette.textDim.toComposeColor()) { colorFilter = null; selection.clear() }
-                            } else Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    XnotesIcons.home, stringResource(R.string.top_folder),
-                                    tint = (if (stack.isEmpty()) palette.accent else palette.textDim).toComposeColor(),
-                                    modifier = Modifier.size(24.dp).clip(MaterialTheme.shapes.extraSmall)
-                                        .explorerDragSpot(destination = ExplorerDestination(rootDocId), priority = 2)
-                                        .clickable { stack.clear(); clearUp() },
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Crumb(rootName ?: stringResource(R.string.folder), current = stack.isEmpty(), destination = ExplorerDestination(rootDocId)) { stack.clear(); clearUp() }
-                                stack.forEachIndexed { i, (id, name) ->
-                                    Text("/", color = palette.textDim.toComposeColor(), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
-                                    Crumb(name, current = i == stack.lastIndex, destination = ExplorerDestination(id, stack.take(i).map { it.first }.toSet())) {
-                                        while (stack.size > i + 1) stack.removeAt(stack.lastIndex)
-                                        clearUp()
+                            } else {
+                                val crumbs = rememberScrollState()
+                                Row(Modifier.explorerDragScroll(crumbs, horizontal = true).horizontalScroll(crumbs), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        XnotesIcons.home, stringResource(R.string.top_folder),
+                                        tint = (if (stack.isEmpty()) palette.accent else palette.textDim).toComposeColor(),
+                                        modifier = Modifier.size(24.dp).clip(MaterialTheme.shapes.extraSmall)
+                                            .explorerDragSpot(destination = ExplorerDestination(rootDocId), priority = 2)
+                                            .clickable { stack.clear(); clearUp() },
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Crumb(rootName ?: stringResource(R.string.folder), current = stack.isEmpty(), destination = ExplorerDestination(rootDocId)) { stack.clear(); clearUp() }
+                                    stack.forEachIndexed { i, (id, name) ->
+                                        Text("/", color = palette.textDim.toComposeColor(), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                                        Crumb(name, current = i == stack.lastIndex, destination = ExplorerDestination(id, stack.take(i).map { it.first }.toSet())) {
+                                            while (stack.size > i + 1) stack.removeAt(stack.lastIndex)
+                                            clearUp()
+                                        }
                                     }
                                 }
                             }
@@ -1727,14 +1730,23 @@ private fun ExplorerSection(
     ExplorerDragSurface(
         editor, root,
         selection = { entry ->
-            if (selection.any { it.documentUri == entry.documentUri }) selection.toList() else listOf(entry)
+            if (selection.any { it.documentUri == entry.documentUri }) {
+                listOf(entry) + selection.filterNot { it.documentUri == entry.documentUri }
+            } else listOf(entry)
         },
         onDrop = ::moveTo,
         modifier = Modifier.fillMaxSize(),
     ) {
         ExplorerTreeLayout(tree, panel = {
             ExplorerTreePanel(editor, root, tree, refreshKey, editor.currentUri,
-                onChanged = { refreshKey++ }, onOpenNote = calls.openFile, onOpenFolder = ::openChain)
+                onChanged = { refreshKey++ }, onOpenNote = calls.openFile, onOpenFolder = { path ->
+                    stack.clear()
+                    stack.addAll(path)
+                    colorFilter = null
+                    showRecent = false
+                    query = ""
+                    clearUp()
+                })
         }) {
             Box(Modifier.fillMaxSize(), content = explorerContent)
         }
