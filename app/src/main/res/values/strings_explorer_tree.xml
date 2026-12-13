@@ -5,4 +5,9 @@
         <item quantity="other">Moved %d items</item>
     </plurals>
     <string name="explorer_undo_move_failed">Some items could not be moved back</string>
+    <string name="explorer_show_tree">Show file tree</string>
+    <string name="explorer_hide_tree">Hide file tree</string>
+    <string name="explorer_collapse_all">Collapse all folders</string>
+    <string name="explorer_collapse_folder">Collapse folder</string>
+    <string name="explorer_rename_failed">Couldn’t rename that item</string>
 </resources>

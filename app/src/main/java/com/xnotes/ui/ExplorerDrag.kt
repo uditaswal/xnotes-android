@@ -96,7 +96,8 @@ internal class ExplorerDragState {
         position = point
         moved = moved || movedNow
         hovered = if (moved) hit(point)?.takeIf { spot ->
-            spot.destination?.let { canDropExplorerEntries(sources, it.id, it.ancestors) } == true
+            spot.destination?.let { canDropExplorerEntries(sources, it.id, it.ancestors) }
+                ?: (spot.onHold != null)
         } else null
     }
 

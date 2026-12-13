@@ -26,6 +26,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -929,12 +930,11 @@ private fun ExplorerSection(
     val words = rememberExplorerWords()
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val compactScreen = screenWidthDp < COMPACT_WIDTH_DP
-    // The pane's width with the rail beside it (a compact screen's drawer covers it instead), so folding the sidebar never reflows the gallery.
-    val railedWidth = screenWidthDp.dp - (if (compactScreen) 0.dp else RAIL_WIDTH) - PANE_GUTTER * 2
     val prefs = remember(editor.prefsVersion) { editor.preferences }
     val rootDocId = remember(root) { editor.browseRootDocId(root) }
     val stack = remember(root) { mutableStateListOf<Pair<String, String>>() }
     val currentDocId = if (stack.isEmpty()) rootDocId else stack.last().first
+    val tree = rememberExplorerTree(root)
     var refreshKey by remember(root) { mutableIntStateOf(0) }
     var fieldError by remember(root) { mutableStateOf<String?>(null) }
     var renaming by remember(root) { mutableStateOf<BrowseEntry?>(null) }
@@ -1430,15 +1430,8 @@ private fun ExplorerSection(
             opError = if (moved < items.size) context.getString(R.string.err_move_some) else null
         }
     }
-    ExplorerDragSurface(
-        editor, root,
-        selection = { entry ->
-            if (selection.any { it.documentUri == entry.documentUri }) selection.toList() else listOf(entry)
-        },
-        onDrop = ::moveTo,
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Box(
+    val explorerContent: @Composable BoxScope.() -> Unit = {
+        BoxWithConstraints(
             // The keyboard slides over the files; ending the body at its edge lets the last ones scroll clear of it.
             Modifier.fillMaxSize().imePadding()
                 .then(when (layout) {
@@ -1495,8 +1488,8 @@ private fun ExplorerSection(
                         PrimaryButton(XnotesIcons.importDoc, stringResource(R.string.import_pdf), onClick = calls.importPdf)
                     } })
                 }
-                layout == ExplorerLayout.GRID -> GridBody(body, gridState, gridColumns(screenWidthDp, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
-                layout == ExplorerLayout.GALLERY -> GalleryBody(body, galleryState, galleryColumns(railedWidth, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
+                layout == ExplorerLayout.GRID -> GridBody(body, gridState, gridColumns(maxWidth.value.toInt(), view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
+                layout == ExplorerLayout.GALLERY -> GalleryBody(body, galleryState, galleryColumns(maxWidth, view.tileSize), chipRow, gridTop, Modifier.fillMaxSize())
                 layout == ExplorerLayout.LIST -> BoxWithConstraints(Modifier.fillMaxSize()) {
                     ListBody(
                         body, listState, wide = maxWidth >= 720.dp,
@@ -1553,6 +1546,7 @@ private fun ExplorerSection(
                             }
                         }
                     }
+                    ExplorerTreeToggle(tree)
                     Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                         Box(Modifier.height(40.dp).floatingBacking(liftNow, CircleShape, floatFill, floatEdge).liftPadding(liftNow, 14.dp), contentAlignment = Alignment.CenterStart) {
                             val filter = colorFilter
@@ -1729,6 +1723,21 @@ private fun ExplorerSection(
             },
             modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
         )
+    }
+    ExplorerDragSurface(
+        editor, root,
+        selection = { entry ->
+            if (selection.any { it.documentUri == entry.documentUri }) selection.toList() else listOf(entry)
+        },
+        onDrop = ::moveTo,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        ExplorerTreeLayout(tree, panel = {
+            ExplorerTreePanel(editor, root, tree, refreshKey, editor.currentUri,
+                onChanged = { refreshKey++ }, onOpenNote = calls.openFile, onOpenFolder = ::openChain)
+        }) {
+            Box(Modifier.fillMaxSize(), content = explorerContent)
+        }
     }
 
     // A multi-file pick gets no name prompt: it imports straight into the folder on screen, one file
@@ -2134,7 +2143,7 @@ internal fun Modifier.colorHatch(color: Color): Modifier = drawBehind {
  * A non-null [onRemove] adds a Delete button before Cancel.
  */
 @Composable
-private fun NameDialog(
+internal fun NameDialog(
     title: String,
     initial: String,
     confirmLabel: String,

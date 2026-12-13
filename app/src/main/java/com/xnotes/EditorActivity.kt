@@ -1263,7 +1263,11 @@ private fun EditorScreen(
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             CompositionLocalProvider(
                                 com.xnotes.ui.LocalClosePaneLabel provides if (tabs.enabled) R.string.tab_out_of_split else R.string.close_pane,
-                            ) { SplitHost(editor, actions) }
+                            ) {
+                                com.xnotes.ui.EditorExplorerTree(editor, ::openTreeFile) {
+                                    SplitHost(editor, actions)
+                                }
+                            }
                         }
                     }
                     if (com.xnotes.ui.stripShown(tabs, editor.tray)) com.xnotes.ui.TabDragLayer(editor, tabBar)
