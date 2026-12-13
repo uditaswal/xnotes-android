@@ -1,0 +1,34 @@
+# The Rust side of xnotes: one Android library, libxnotes_pdfkit.so, that does the PDF editing
+# PDFium cannot (rewriting existing text in its own fonts, true redaction, page insertion), on
+# top of pdfcraft's crates. Built with cargo-ndk from the app's Gradle build.
+[workspace]
+resolver = "3"
+members = ["xnotes-pdfkit"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+rust-version = "1.95"
+
+[profile.release]
+# Thin LTO and a few codegen units keep the build inside a 4 GB machine's memory.
+opt-level = "s"
+lto = "thin"
+codegen-units = 4
+strip = true
+debug = false
+
+# pdfcraft pins patched forks of its rendering and PDF crates; a crate taken from it as a git
+# dependency builds against the same forks only if this workspace patches them too.
+[patch.crates-io]
+krilla = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-interpret = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-syntax = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-jbig2 = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-cmap = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+hayro-postscript = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+linesweeper = { git = "https://github.com/storytold/craft-libs", rev = "9888a585552d872ec94734daf064f96a0a25c41e" }
+lopdf = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
+vello_common = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
+vello_cpu = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
