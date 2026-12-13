@@ -954,6 +954,7 @@ private fun ExplorerSection(
             }
         }
     }
+    VaultHost(editor)
     var clipboard by remember(root) { mutableStateOf<ClipItem?>(null) }
     var pendingDelete by remember(root) { mutableStateOf<List<BrowseEntry>?>(null) }
     var moving by remember(root) { mutableStateOf<List<BrowseEntry>?>(null) }
@@ -1649,6 +1650,7 @@ private fun ExplorerSection(
                     // The rest wait in a menu, so the bar stays short enough to read at a glance.
                     var moreOpen by remember { mutableStateOf(false) }
                     var colours by remember { mutableStateOf(false) }
+                    val vaultScope = rememberCoroutineScope()
                     LaunchedEffect(moreOpen) { if (!moreOpen) colours = false }
                     Box {
                         ExplorerIcon(XnotesIcons.more, stringResource(R.string.more), fg) { moreOpen = true }
@@ -1667,6 +1669,18 @@ private fun ExplorerSection(
                                     selection.clear()
                                 })
                                 MenuItem(stringResource(R.string.colour_code), XnotesIcons.palette, more = true, onClick = { colours = true })
+                                MenuItem(stringResource(R.string.vault_lock_note), XnotesIcons.lock, onClick = {
+                                    moreOpen = false
+                                    val picked = selection.toList()
+                                    selection.clear()
+                                    lockEntries(editor, context, vaultScope, picked, lock = true) { refreshKey++ }
+                                })
+                                MenuItem(stringResource(R.string.vault_unlock_note), XnotesIcons.lock, onClick = {
+                                    moreOpen = false
+                                    val picked = selection.toList()
+                                    selection.clear()
+                                    lockEntries(editor, context, vaultScope, picked, lock = false) { refreshKey++ }
+                                })
                                 if (one != null) {
                                     one.color?.let { c ->
                                         MenuItem(stringResource(R.string.name_colour_ellipsis), XnotesIcons.text, onClick = { moreOpen = false; selection.clear(); namingColor = c })

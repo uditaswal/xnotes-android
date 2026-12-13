@@ -930,10 +930,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     suspend fun openCanvasAsync(uri: String, name: String?): Boolean {
         val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
-                appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use {
-                    canvasCodec.read(it, imageDir)
+                appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+                    readUnlocked(uri, input) { canvasCodec.read(it, imageDir) }
                 }?.also { it.created = settleCreated(uri, it.created) }
-            }.getOrNull()
+            }.onFailure { if (it is NoteLocked) vaultPrompt = VaultPrompt.Unlock(uri, name) }.getOrNull()
         } ?: return false
         openCanvasDocument(doc, uri, name)
         rememberOpened(uri, name)
@@ -977,6 +977,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Write [doc] to [uri] through a private temp, so a failed encode never truncates a good file. */
     private fun writeCanvasSafely(uri: String, doc: com.xnotes.core.infinite.InfiniteDocument): Boolean =
         synchronized(saveLock) {
+            if (shouldLock(uri)) return@synchronized writeSealed(uri) { canvasCodec.write(doc, it) }
             runCatching {
                 val tmp = java.io.File.createTempFile("save", ".xcanvas", saveTmpDir)
                 try {
@@ -4197,6 +4198,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         } catch (e: PdfChangedElsewhere) {
             // Not opened yet: which version it opens as is the user's to say.
             pdfConflict = PdfConflict(uri, name, e.staged)
+        } catch (e: NoteLocked) {
+            // Not opened yet: the vault has to be unlocked first, and then the open is tried again.
+            vaultPrompt = VaultPrompt.Unlock(uri, name)
         } catch (e: XNoteFormatException) {
             message = appContext.getString(R.string.err_not_xnotes)
         } catch (e: PdfUnreadable) {
@@ -4221,6 +4225,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Whether the last open was cancelled rather than failing. */
     val openWasCancelled: Boolean get() = openCancelled.get()
 
+    /** The file at [uri] is a locked note and the vault is locked. */
+    private class NoteLocked(val uri: String) : Exception()
+
+    /** A vault dialog to show: unlock to open [uri] ([name]), or null. See [VaultDialogs]. */
+    var vaultPrompt by mutableStateOf<VaultPrompt?>(null)
+
     /** A stored PDF that PDFium would not open, and why. */
     private class PdfUnreadable(val error: com.xnotes.platform.PdfOpenError?) : Exception()
 
@@ -4236,7 +4246,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun readStoredNote(uri: String, name: String? = null, timing: DocumentCodec.ReadTiming? = null, ask: Boolean = false): Document? {
         val u = android.net.Uri.parse(uri)
         if (DocumentKind.ofName(name ?: queryDisplayName(u).orEmpty()) != DocumentKind.PDF) {
-            return appContext.contentResolver.openInputStream(u)?.use { codec.read(it, pdfDir, imageDir, timing) }
+            return appContext.contentResolver.openInputStream(u)?.use { input ->
+                readUnlocked(uri, input) { codec.read(it, pdfDir, imageDir, timing) }
+            }
         }
         // Under the file's lock, so a read never meets an export being copied over the file.
         return com.xnotes.platform.PdfExports.locked(uri) {
@@ -6416,6 +6428,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun writeNoteSafely(uri: String, doc: Document): Boolean = synchronized(saveLock) {
         // A bundle's bytes must never land in a PDF.
         if (isPdfFile(uri)) return com.xnotes.platform.PdfExports.locked(uri) { writePdf(uri, doc) }
+        // A locked note is sealed on the way out, so it is never spliced in place.
+        if (shouldLock(uri)) return writeSealed(uri) { codec.write(doc, it) }
         // Replace only the manifest when everything ahead of it is already right. A splice that
         // fails part way leaves a file that is not a valid zip, and falling through to the full
         // rewrite below is what puts it right, so this must stay ordered this way.
@@ -6452,6 +6466,104 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun msSince(startNs: Long): Long = msBetween(startNs, System.nanoTime())
 
     private fun msBetween(startNs: Long, endNs: Long): Long = (endNs - startNs) / 1_000_000L
+
+    // --- locked notes: sealed on write and opened on read, so nothing else in the app sees ciphertext ---
+
+    /** Reads [input], the file at [uri], through [read], decrypting it first when it is a locked note. */
+    private fun <T> readUnlocked(uri: String, input: java.io.InputStream, read: (java.io.InputStream) -> T): T {
+        val stream = java.io.BufferedInputStream(input)
+        stream.mark(16)
+        val head = ByteArray(7)
+        var n = 0
+        while (n < head.size) {
+            val got = stream.read(head, n, head.size - n)
+            if (got < 0) break
+            n += got
+        }
+        stream.reset()
+        if (n < head.size || !com.xnotes.core.crypt.Vault.isLocked(head)) return read(stream)
+        val vault = com.xnotes.platform.VaultSession.get() ?: throw NoteLocked(uri)
+        return vault.unlockingStream(stream).use(read)
+    }
+
+    /** Whether saving the note at [uri] must seal it: it is locked already, or sits in a locked folder and the vault is open. */
+    private fun shouldLock(uri: String): Boolean {
+        if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return true
+        return com.xnotes.platform.VaultSession.isUnlocked && inLockedFolder(uri)
+    }
+
+    private val lockedFolderCache = HashMap<String, Pair<Long, Boolean>>()
+
+    /** Whether the folder holding the note at [uri] is marked locked. Remembered for a minute. */
+    private fun inLockedFolder(uri: String): Boolean {
+        val tree = browseRoot ?: return false
+        val docId = runCatching { android.provider.DocumentsContract.getDocumentId(android.net.Uri.parse(uri)) }.getOrNull() ?: return false
+        if ('/' !in docId) return false
+        val parent = docId.substringBeforeLast('/')
+        val now = System.currentTimeMillis()
+        lockedFolderCache[parent]?.let { (at, locked) -> if (now - at < 60_000) return locked }
+        val locked = com.xnotes.platform.VaultFiles.folderIsLocked(appContext, tree, parent)
+        lockedFolderCache[parent] = now to locked
+        return locked
+    }
+
+    /** Encodes through [encode] into a private temp, sealed under the open vault, then copies it over [uri]. False when the vault is locked. */
+    private fun writeSealed(uri: String, encode: (java.io.OutputStream) -> Unit): Boolean {
+        val vault = com.xnotes.platform.VaultSession.get() ?: return false
+        return runCatching {
+            val tmp = java.io.File.createTempFile("sealed", ".tmp", saveTmpDir)
+            try {
+                vault.lockingStream(java.io.FileOutputStream(tmp)).use { encode(it) }
+                com.xnotes.core.util.copyOver(tmp, copyBuffer) {
+                    appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
+                }
+            } finally {
+                tmp.delete()
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Locks the note at [uri] in place: its bytes are sealed under the open vault. IO; false when the vault is locked or the file cannot be rewritten. */
+    fun lockNote(uri: String): Boolean {
+        val vault = com.xnotes.platform.VaultSession.get() ?: return false
+        if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return true
+        return runCatching {
+            synchronized(saveLock) {
+                val tmp = java.io.File.createTempFile("lock", ".tmp", saveTmpDir)
+                try {
+                    appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))!!.use { input ->
+                        vault.lockingStream(java.io.FileOutputStream(tmp)).use { input.copyTo(it) }
+                    }
+                    com.xnotes.core.util.copyOver(tmp, copyBuffer) {
+                        appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
+                    }
+                } finally {
+                    tmp.delete()
+                }
+            }
+        }.getOrDefault(false)
+    }
+
+    /** Unlocks the note at [uri] in place, writing its plain bytes back. IO; false when the vault is locked or the file is not this vault's. */
+    fun unlockNote(uri: String): Boolean {
+        val vault = com.xnotes.platform.VaultSession.get() ?: return false
+        if (!com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return true
+        return runCatching {
+            synchronized(saveLock) {
+                val tmp = java.io.File.createTempFile("unlock", ".tmp", saveTmpDir)
+                try {
+                    appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))!!.use { input ->
+                        vault.unlockingStream(input).use { plain -> java.io.FileOutputStream(tmp).use { plain.copyTo(it) } }
+                    }
+                    com.xnotes.core.util.copyOver(tmp, copyBuffer) {
+                        appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
+                    }
+                } finally {
+                    tmp.delete()
+                }
+            }
+        }.getOrDefault(false)
+    }
 
     /**
      * Save by replacing only the tail of the note already at [uri]: its manifest, and the flow
