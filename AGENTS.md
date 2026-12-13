@@ -72,7 +72,7 @@ Two or three agents work at once, so memory is the scarce resource.
 source ~/.local/xnotes-tools/env.sh
 ./gradlew --no-daemon --no-parallel --max-workers=2 \
   -Dorg.gradle.jvmargs=-Xmx1536m -Pxnotes.abi=arm64-v8a \
-  testDebugUnitTest assembleDebug
+  testFossDebugUnitTest testFullDebugUnitTest assembleFossDebug assembleFullDebug
 ```
 
 Rust: `cargo ndk -t arm64-v8a build --release -j 2`.
