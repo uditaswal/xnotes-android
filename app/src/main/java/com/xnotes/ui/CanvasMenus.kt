@@ -76,6 +76,12 @@ interface SelectionMenuHost : SwatchHost {
     fun arrange(how: com.xnotes.core.model.Arrange)
     fun duplicateSelection()
 
+    /** Whether the selection holds pen strokes that can be read as text (full build only). */
+    fun canConvertToText(): Boolean = false
+
+    /** Read the selected handwriting and swap it for a text box, undoably. */
+    fun convertToText() {}
+
     /** The text box selected on its own, which the bar offers to open and to frame. */
     fun selectedTextBox(): com.xnotes.core.model.TextItem? = null
 
@@ -283,6 +289,9 @@ fun SelectionMenu(
                     }
                     if (host.canRerouteSelection()) {
                         MenuItem(stringResource(R.string.connector_reroute), XnotesIcons.magicWand) { overflowOpen = false; host.rerouteSelection() }
+                    }
+                    if (host.canConvertToText()) {
+                        MenuItem(stringResource(R.string.hw_convert), XnotesIcons.text) { overflowOpen = false; host.convertToText() }
                     }
                     val mirrors = host.canMirrorSelection()
                     MenuItem(stringResource(R.string.mirror_left_right), XnotesIcons.flipHorizontal, enabled = mirrors) {

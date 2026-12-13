@@ -9207,6 +9207,29 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     override fun canRerouteSelection() = controller.canRerouteSelection()
 
+    private val handwriting by lazy { com.xnotes.platform.HandwritingProvider.create(appContext) }
+
+    override fun canConvertToText() = handwriting != null && controller.selectedInk().isNotEmpty()
+
+    override fun convertToText() {
+        val engine = handwriting ?: return
+        val ink = controller.selectedInk()
+        if (ink.isEmpty()) return
+        autosaveScope.launch {
+            val text = try {
+                if (!engine.isReady()) {
+                    android.widget.Toast.makeText(appContext, R.string.hw_downloading, android.widget.Toast.LENGTH_LONG).show()
+                    engine.prepare()
+                }
+                com.xnotes.core.handwriting.InkLines.group(ink).joinToString("\n") { engine.recognizeLine(it) }
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(appContext, R.string.hw_failed, android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            controller.replaceInkWithText(text)
+        }
+    }
+
     override fun rerouteSelection() = controller.rerouteSelection()
 
     override fun canMirrorSelection() = controller.canMirrorSelection()
