@@ -445,7 +445,10 @@ object PdfExporter {
 
     /** Copy a source page in as vector, then overlay its paper, ruling + annotations; returns where it drew. */
     private fun vectorImportedPage(ctx: PdfExportContext, srcDoc: PDDocument, srcIdx: Int, page: Page, ins: PageInsets, s: Double, paperColor: (Page) -> Rgba, paintRuling: (Page, Renderer) -> Unit, flow: FlowExport): PageFrame {
-        val pdfPage = ctx.doc.importPage(srcDoc.getPage(srcIdx))
+        val original = srcDoc.getPage(srcIdx)
+        val pdfPage = ctx.doc.importPage(original)
+        // Import detaches the page from the source tree, so inherited resources must travel with it.
+        if (pdfPage.resources == null) original.resources?.let { pdfPage.resources = it }
         ownAnnotations(pdfPage)
         turnAsShown(pdfPage, page)
         return annotatePage(ctx, pdfPage, page, ins, s, paperColor, paintRuling, flow)

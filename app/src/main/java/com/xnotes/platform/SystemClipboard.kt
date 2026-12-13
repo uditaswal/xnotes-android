@@ -39,6 +39,14 @@ object SystemClipboard {
         true
     }.getOrDefault(false)
 
+    /** Open the declared image or copied SVG for an off-thread import. */
+    fun openImage(context: Context): java.io.InputStream? {
+        val clip = manager(context)?.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
+        val uri = clip.getItemAt(0).uri?.takeIf { clip.description.hasMimeType("image/*") }
+        return uri?.let { runCatching { context.contentResolver.openInputStream(it) }.getOrNull() }
+            ?: svgBytes(clip)?.inputStream()
+    }
+
     /** The declared image's bytes, or copied SVG source. Reads from the app that copied it, so never call it on the main thread. */
     fun imageBytes(context: Context): ByteArray? {
         val clip = manager(context)?.primaryClip?.takeIf { it.itemCount > 0 } ?: return null

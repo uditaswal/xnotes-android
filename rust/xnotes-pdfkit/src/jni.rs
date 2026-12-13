@@ -1,0 +1,150 @@
+//! The JNI surface of [`Session`], bound by `com.xnotes.platform.PdfKitNative`.
+//!
+//! A session is a boxed pointer handed to Kotlin as a `long`. Every call answers with JSON
+//! `{"ok": value}` or `{"error": "message"}`, and a panic becomes an error instead of tearing down
+//! the app. Kotlin serialises calls on one session (see `PdfKit.kt`), so no locking happens here.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use jni::JNIEnv;
+use jni::objects::{JByteArray, JClass, JString};
+use jni::sys::{jboolean, jbyteArray, jdouble, jint, jlong, jstring};
+use serde::Serialize;
+
+use crate::{Session, Style};
+
+fn answer<T: Serialize>(result: Result<T, String>) -> String {
+    match result {
+        Ok(v) => serde_json::json!({ "ok": v }).to_string(),
+        Err(e) => serde_json::json!({ "error": e }).to_string(),
+    }
+}
+
+fn guarded<T: Serialize>(f: impl FnOnce() -> Result<T, String>) -> String {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(result) => answer(result),
+        Err(_) => answer::<()>(Err("the PDF engine failed on this document".into())),
+    }
+}
+
+fn to_jstring(env: &mut JNIEnv, s: String) -> jstring {
+    env.new_string(s).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+fn read_string(env: &mut JNIEnv, s: &JString) -> Result<String, String> {
+    env.get_string(s).map(Into::into).map_err(|e| e.to_string())
+}
+
+/// # Safety
+/// `handle` must come from `nativeOpen` and not yet be closed.
+unsafe fn session<'a>(handle: jlong) -> Result<&'a mut Session, String> {
+    if handle == 0 {
+        return Err("the document is closed".into());
+    }
+    Ok(unsafe { &mut *(handle as *mut Session) })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeOpen(mut env: JNIEnv, _: JClass, bytes: JByteArray, out: jni::objects::JLongArray) -> jstring {
+    let result = (|| {
+        let bytes = env.convert_byte_array(&bytes).map_err(|e| e.to_string())?;
+        let session = catch_unwind(|| Session::open(bytes)).map_err(|_| "the PDF engine failed to open this document".to_string())??;
+        let pages = session.page_count();
+        let handle = Box::into_raw(Box::new(session)) as jlong;
+        env.set_long_array_region(&out, 0, &[handle]).map_err(|e| e.to_string())?;
+        Ok(pages)
+    })();
+    let json = answer(result);
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeClose(_: JNIEnv, _: JClass, handle: jlong) {
+    if handle != 0 {
+        drop(unsafe { Box::from_raw(handle as *mut Session) });
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeBlocks(mut env: JNIEnv, _: JClass, handle: jlong, page: jint) -> jstring {
+    let json = guarded(|| unsafe { session(handle) }?.blocks(page as usize));
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeEdit(
+    mut env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    page: jint,
+    block: jint,
+    text: JString,
+    style: JString,
+) -> jstring {
+    let args = read_string(&mut env, &text).and_then(|t| Ok((t, read_string(&mut env, &style)?)));
+    let json = guarded(|| {
+        let (text, style) = args?;
+        let style: Style = serde_json::from_str(&style).map_err(|e| e.to_string())?;
+        unsafe { session(handle) }?.edit(page as usize, block as usize, &text, &style)
+    });
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeFonts(mut env: JNIEnv, _: JClass, handle: jlong, page: jint) -> jstring {
+    let json = guarded(|| unsafe { session(handle) }?.fonts(page as usize));
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeAddFont(mut env: JNIEnv, _: JClass, handle: jlong, page: jint, font: JByteArray) -> jstring {
+    let bytes = env.convert_byte_array(&font).map_err(|e| e.to_string());
+    let json = guarded(|| unsafe { session(handle) }?.add_font(page as usize, &bytes?));
+    to_jstring(&mut env, json)
+}
+
+/// `rects` is a JSON array of `[x0, y0, x1, y1]` in PDF user space.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeMarkRedaction(mut env: JNIEnv, _: JClass, handle: jlong, page: jint, rects: JString) -> jstring {
+    let rects = read_string(&mut env, &rects);
+    let json = guarded(|| {
+        let rects: Vec<[f64; 4]> = serde_json::from_str(&rects?).map_err(|e| e.to_string())?;
+        unsafe { session(handle) }?.mark_redaction(page as usize, &rects)
+    });
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeApplyRedactions(mut env: JNIEnv, _: JClass, handle: jlong) -> jstring {
+    let json = guarded(|| unsafe { session(handle) }?.apply_redactions());
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeInsertBlankPage(
+    mut env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    at: jint,
+    width: jdouble,
+    height: jdouble,
+) -> jstring {
+    let json = guarded(|| unsafe { session(handle) }?.insert_blank_page(at as usize, width, height));
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeUndo(_: JNIEnv, _: JClass, handle: jlong) -> jboolean {
+    let undone = catch_unwind(AssertUnwindSafe(|| unsafe { session(handle) }.map(|s| s.undo()).unwrap_or(false))).unwrap_or(false);
+    undone as jboolean
+}
+
+/// The saved bytes, or null with nothing written when saving failed.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeSave(env: JNIEnv, _: JClass, handle: jlong) -> jbyteArray {
+    let saved = catch_unwind(AssertUnwindSafe(|| unsafe { session(handle) }.and_then(|s| s.save())));
+    match saved {
+        Ok(Ok(bytes)) => env.byte_array_from_slice(&bytes).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+        _ => std::ptr::null_mut(),
+    }
+}

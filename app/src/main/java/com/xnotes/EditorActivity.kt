@@ -1263,7 +1263,11 @@ private fun EditorScreen(
                         Box(Modifier.weight(1f).fillMaxWidth()) {
                             CompositionLocalProvider(
                                 com.xnotes.ui.LocalClosePaneLabel provides if (tabs.enabled) R.string.tab_out_of_split else R.string.close_pane,
-                            ) { SplitHost(editor, actions) }
+                            ) {
+                                com.xnotes.ui.EditorExplorerTree(editor, ::openTreeFile) {
+                                    SplitHost(editor, actions)
+                                }
+                            }
                         }
                     }
                     if (com.xnotes.ui.stripShown(tabs, editor.tray)) com.xnotes.ui.TabDragLayer(editor, tabBar)
@@ -1866,6 +1870,7 @@ private fun EditorPane(
                                 onShareImage = actions.onShareImage,
                             )
                             com.xnotes.ui.CropOverlay(editor)
+                            com.xnotes.ui.PdfEditScreen(editor)
                             com.xnotes.ui.ScreenshotMenu(editor, onShare = actions.onShareImage)
                             com.xnotes.ui.TextStyleBar(editor)
                             com.xnotes.ui.LongPressMenu(editor, onInsertImageAt = { c -> actions.onInsertImage(editor, c) })

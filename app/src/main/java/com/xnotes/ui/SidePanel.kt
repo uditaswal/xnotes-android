@@ -563,6 +563,16 @@ private fun PageThumb(
     val current = index == editor.pageIndex
     val selected = editor.isPageSelected(index)
     var menuOpen by remember { mutableStateOf(false) }
+    var splitting by remember { mutableStateOf(false) }
+    if (splitting) PdfPagesSplitDialog(editor) { splitting = false }
+    var exhibit by remember { mutableStateOf(false) }
+    if (exhibit) PdfPagesExhibitDialog(editor, page) { exhibit = false }
+    var stamping by remember { mutableStateOf(false) }
+    if (stamping) PdfPagesStampDialog(editor, page) { stamping = false }
+    var insertingBefore by remember { mutableStateOf<Boolean?>(null) }
+    insertingBefore?.let { before ->
+        PdfPagesInsertDialog(editor, page, before) { insertingBefore = null }
+    }
     var sizing by remember { mutableStateOf(false) }
     var extracting by remember { mutableStateOf<Boolean?>(null) }
     extracting?.let { move -> ExtractDialog(editor, listOf(index), move) { extracting = null } }
@@ -622,6 +632,10 @@ private fun PageThumb(
                     PageContextMenu(
                         editor, index, page.cover, page.pdfPage != null, menuOpen, { menuOpen = false }, { sizing = true }, { extracting = it },
                         onSharePages, onSavePagesAsPdf, onSavePagesAsImages, onInsertPdf, onPickCover,
+                        onInsertSheet = { insertingBefore = it },
+                        onStamp = { stamping = true },
+                        onExhibit = { exhibit = true },
+                        onSplit = { splitting = true },
                     )
                 }
             }
@@ -689,6 +703,10 @@ private fun PageContextMenu(
     onSavePagesAsImages: (List<Int>) -> Unit,
     onInsertPdf: (Int) -> Unit,
     onPickCover: () -> Unit,
+    onInsertSheet: (before: Boolean) -> Unit,
+    onStamp: () -> Unit,
+    onExhibit: () -> Unit,
+    onSplit: () -> Unit,
 ) {
     val palette = LocalPalette.current
     var sub by remember { mutableStateOf(MENU_MAIN) }
@@ -716,8 +734,21 @@ private fun PageContextMenu(
                     MenuItem(stringResource(R.string.add_cover_ellipsis), XnotesIcons.palette, onClick = { onDismiss(); onPickCover() })
                     MenuDivider()
                 }
-                MenuItem(stringResource(R.string.add_page), XnotesIcons.plus, onClick = { editor.insertPageAfter(index); onDismiss() })
+                if (editor.hasPdf) {
+                    PdfPagesInsertRows(isCover) { before -> onDismiss(); onInsertSheet(before) }
+                    MenuItem(stringResource(R.string.pdf_pages_stamp), XnotesIcons.textBox) { onDismiss(); onStamp() }
+                    MenuItem(stringResource(R.string.pdf_pages_exhibit), XnotesIcons.sticker) { onDismiss(); onExhibit() }
+                    MenuItem(stringResource(R.string.pdf_pages_split), XnotesIcons.split, enabled = editor.pageCount > 1) {
+                        onDismiss()
+                        onSplit()
+                    }
+                } else {
+                    MenuItem(stringResource(R.string.add_page), XnotesIcons.plus, onClick = { editor.insertPageAfter(index); onDismiss() })
+                }
                 MenuItem(stringResource(R.string.insert_pdf), XnotesIcons.importDoc, onClick = { onInsertPdf(index); onDismiss() })
+                if (isPdf && com.xnotes.platform.PdfKit.available) {
+                    MenuItem(stringResource(R.string.pdf_edit_menu), XnotesIcons.edit, onClick = { onDismiss(); editor.pdfEditPage = index })
+                }
                 MenuItem(stringResource(R.string.duplicate), XnotesIcons.duplicate, onClick = { onDismiss(); editor.duplicatePages(one) })
                 MenuItem(stringResource(R.string.copy), XnotesIcons.copy, onClick = { editor.copyPages(one); onDismiss() })
                 MenuItem(stringResource(R.string.cut), XnotesIcons.cut, onClick = { editor.cutPages(one); onDismiss() })

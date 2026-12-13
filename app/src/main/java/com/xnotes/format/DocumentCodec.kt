@@ -210,7 +210,7 @@ class DocumentCodec(
     ) {
         // The flow lives in its own ODF entry, written only when non-empty (or carrying
         // custom defaults) so untouched notes stay byte-identical to old readers.
-        if (!doc.flow.isEmpty || !com.xnotes.core.text.FlowDefaults.of(doc.flow).isEmpty) {
+        if (!doc.flow.isEmpty || !doc.flow.snapToRuling || !com.xnotes.core.text.FlowDefaults.of(doc.flow).isEmpty) {
             zos.putDeflated(FlowXml.ENTRY_NAME, FlowXml.write(doc.flow))
         }
         // The templates the styles name ride along, so the note draws the same without them installed.
@@ -259,6 +259,9 @@ class DocumentCodec(
         audio: List<Pair<String, File>> = audioAssets(doc),
     ): List<Pair<String, File>> {
         val out = ArrayList(images)
+        val flowImages = doc.flow.paragraphs.asSequence().flatMap { it.runs.asSequence() }
+            .mapNotNull { it.style.image }.distinctBy { it.id }
+        for (image in flowImages) out.add(image.assetName to image.source.file)
         out.addAll(audio)
         for (key in usedTemplateKeys(doc)) doc.templatePackages[key]?.let { out.add("$TEMPLATE_ASSET$key$TEMPLATE_EXT" to it) }
         doc.pdfFile?.let { out.add("assets/source.pdf" to it) }
@@ -540,7 +543,7 @@ class DocumentCodec(
 
     /** Whether [flow] holds anything its plain text and the box's one style do not say. */
     private fun isRich(flow: TextFlow): Boolean =
-        flow.paragraphs.any { p -> !p.isDefaultStyle() || p.runs.any { it.style != CharStyle.DEFAULT } }
+        !flow.snapToRuling || flow.paragraphs.any { p -> !p.isDefaultStyle() || p.runs.any { it.style != CharStyle.DEFAULT } }
 
     private fun writeShape(j: JsonWrite, s: ShapeItem, id: Int?) {
         // A shape older readers cannot draw goes down as the polygon they can, its real geometry after.
@@ -885,7 +888,7 @@ class DocumentCodec(
         }
 
         doc.bookmarks.addAll(m.bookmarks)
-        flowBytes?.let { FlowXml.readInto(doc.flow, it) }
+        flowBytes?.let { FlowXml.readInto(doc.flow, it, imageFiles) }
 
         if (m.pages.isEmpty()) {
             doc.pages.add(Page.blank(PageSize.A4, Orientation.PORTRAIT, m.dpi))
