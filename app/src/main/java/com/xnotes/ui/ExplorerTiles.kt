@@ -180,6 +180,7 @@ internal fun entryKind(e: BrowseEntry): EntryKind = when {
         DocumentKind.CANVAS -> EntryKind.CANVAS
         DocumentKind.PDF -> EntryKind.PDF
         DocumentKind.MARKDOWN -> EntryKind.MARKDOWN
+        DocumentKind.SHEET -> EntryKind.SHEET
         else -> EntryKind.NOTE
     }
 }
@@ -190,6 +191,7 @@ internal fun kindIcon(k: EntryKind): ImageVector = when (k) {
     EntryKind.PDF -> XnotesIcons.pdf
     EntryKind.CANVAS -> XnotesIcons.canvas
     EntryKind.MARKDOWN -> XnotesIcons.markdownFile
+    EntryKind.SHEET -> XnotesIcons.tableEdit
 }
 
 @Composable
@@ -199,6 +201,7 @@ internal fun kindLabel(k: EntryKind): String = when (k) {
     EntryKind.PDF -> stringResource(R.string.kind_pdf_note)
     EntryKind.CANVAS -> stringResource(R.string.kind_canvas)
     EntryKind.MARKDOWN -> stringResource(R.string.markdown_typed_note)
+    EntryKind.SHEET -> stringResource(R.string.kind_spreadsheet)
 }
 
 /** A document's first page: the top cropped to fill [shape]'s square, or the whole page fitted in. */

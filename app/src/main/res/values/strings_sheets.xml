@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sheet_grid_cell">Cell %1$s, %2$s</string>
+    <string name="sheet_close">Done</string>
+    <string name="sheet_formula_hint">Value or =formula</string>
+    <string name="kind_spreadsheet">Spreadsheet</string>
+    <string name="kind_spreadsheets">Spreadsheets</string>
+</resources>

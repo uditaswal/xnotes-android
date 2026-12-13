@@ -1330,6 +1330,7 @@ private fun ExplorerSection(
                 EntryKind.NOTE -> stringResource(R.string.kind_no_notes)
                 EntryKind.CANVAS -> stringResource(R.string.kind_no_canvases)
                 EntryKind.MARKDOWN -> stringResource(R.string.markdown_no_notes)
+                EntryKind.SHEET -> stringResource(R.string.nothing_to_show)
             },
             EmptyArt.SEARCH,
         )

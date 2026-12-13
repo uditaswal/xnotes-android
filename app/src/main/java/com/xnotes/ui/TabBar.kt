@@ -483,6 +483,7 @@ private fun kindIcon(kind: DocumentKind): ImageVector = when (kind) {
     DocumentKind.PDF -> XnotesIcons.pdf
     DocumentKind.NOTE -> XnotesIcons.file
     DocumentKind.MARKDOWN -> XnotesIcons.markdownFile
+    DocumentKind.SHEET -> XnotesIcons.tableEdit
 }
 
 /** A tab's long-press menu. Close comes first, since only the current tab has a ✕. */
