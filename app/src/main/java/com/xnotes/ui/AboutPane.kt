@@ -123,6 +123,7 @@ fun AboutPane() {
                 }
             }
 
+            SyncGuideButton()
             Spacer(Modifier.height(28.dp))
             Text(stringResource(R.string.help_make_better), color = palette.text.toComposeColor(), fontWeight = FontWeight.Bold, fontSize = 16.sp)
             Spacer(Modifier.height(14.dp))
