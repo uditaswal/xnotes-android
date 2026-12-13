@@ -266,16 +266,25 @@ object FlowPainter {
                     if (tag) r.endMark()
                 }
                 next = seg.end
-                if (tag && !seg.math && breaks != null && breaks.any { it > seg.start && it < seg.end }) {
+                if (tag && !seg.math && seg.imageRect == null && seg.cardTitle == null && breaks != null && breaks.any { it > seg.start && it < seg.end }) {
                     paintPieces(r, line, seg, color, breaks)
                     continue
                 }
                 if (tag) r.beginMark(Mark.FlowText(para, seg.start, seg.end))
             }
-            val image = seg.image
-            val box = seg.box
-            if (image != null && box != null) {
-                r.drawImage(image, Rect(seg.x, line.baseline - box.ascent, box.width, box.height))
+            val image = seg.style.image
+            val imageRect = seg.imageRect
+            val cardTitle = seg.cardTitle
+            if (cardTitle != null) {
+                paintLinkCard(r, line, seg, cardTitle, color)
+            } else if (image != null && imageRect != null) {
+                r.drawImage(image.source, imageRect, image.orientation)
+                if (image.caption.isNotEmpty()) {
+                    r.save()
+                    r.clipRect(Rect(imageRect.left, imageRect.bottom, imageRect.w, line.bottom - imageRect.bottom))
+                    r.drawTextRun(image.caption, imageRect.left, line.baseline, seg.font, color)
+                    r.restore()
+                }
             } else if (seg.math) {
                 if (math) drawFormula(r, line, seg, color)
             } else {

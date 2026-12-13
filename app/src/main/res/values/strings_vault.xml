@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vault_setup_title">Set up locked notes</string>
+    <string name="vault_setup_text">Choose a password for locked notes. You will also get 24 recovery words to write down.</string>
+    <string name="vault_password">Password</string>
+    <string name="vault_password_again">Password again</string>
+    <string name="vault_password_short">Use at least 8 characters.</string>
+    <string name="vault_password_mismatch">The two passwords differ.</string>
+    <string name="vault_continue">Continue</string>
+    <string name="vault_creating">Creating…</string>
+    <string name="vault_phrase_title">Write down your recovery words</string>
+    <string name="vault_phrase_text">These 24 words open your locked notes if you forget the password. They are shown only once and are not stored anywhere. Keep them on paper, somewhere safe.</string>
+    <string name="vault_phrase_written">I have written them down</string>
+    <string name="vault_done">Done</string>
+    <string name="vault_fingerprint_offer">Use fingerprint on this device</string>
+    <string name="vault_unlock_title">Unlock notes</string>
+    <string name="vault_unlock_text">Enter your password to open %1$s.</string>
+    <string name="vault_unlock_generic">Enter your password to open locked notes.</string>
+    <string name="vault_unlock">Unlock</string>
+    <string name="vault_wrong_password">That password is not right.</string>
+    <string name="vault_use_fingerprint">Use fingerprint</string>
+    <string name="vault_fingerprint_prompt">Unlock notes</string>
+    <string name="vault_forgot">Forgot the password?</string>
+    <string name="vault_phrase_label">Recovery words, separated by spaces</string>
+    <string name="vault_phrase_wrong">Those words do not open the vault. Check each one.</string>
+    <string name="vault_recover_new_password">New password</string>
+    <string name="vault_missing_keys">The key file for locked notes is not in this folder yet. Wait for sync to finish, then try again.</string>
+    <string name="vault_lock_note">Lock note</string>
+    <string name="vault_unlock_note">Remove lock</string>
+    <string name="vault_lock_folder">Lock folder</string>
+    <string name="vault_unlock_folder">Unlock folder</string>
+    <string name="vault_lock_now">Lock all notes now</string>
+    <string name="vault_locked_message">Locked.</string>
+    <string name="vault_unlocked_message">Lock removed.</string>
+    <string name="vault_failed_message">The note could not be changed.</string>
+    <string name="vault_badge">Locked</string>
+</resources>

@@ -795,6 +795,14 @@ private fun EditorScreen(
         if (tabs.enabled) tabs.open(uriStr) else guardedAll { tabs.openOnly(uriStr) }
     }
 
+    SideEffect {
+        editor.openTaskInTabs = { note, task ->
+            val reveal: (Editor) -> Unit = { it.revealTask(note, task) }
+            if (tabs.enabled) tabs.open(note.uri, note.name, reveal)
+            else guardedAll { tabs.openOnly(note.uri, note.name, reveal) }
+        }
+    }
+
     /** Open two picked files together as a split pair, focused on the first. */
     fun openSplit(firstUri: String, secondUri: String) {
         editor.splitRatio = 0.5f
@@ -1887,6 +1895,7 @@ private fun EditorPane(
                             com.xnotes.ui.EmojiMenu(editor)
                             com.xnotes.ui.FlowTableMenu(editor)
                             com.xnotes.ui.TableChrome(editor)
+                            com.xnotes.ui.TaskChrome(editor)
                             ZoomPill(editor)
                         }
                     }

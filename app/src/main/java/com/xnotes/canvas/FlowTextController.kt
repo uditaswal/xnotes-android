@@ -113,7 +113,7 @@ class FlowTextController(
     var markdownInput = true
 
     var portableMarkdown: () -> Boolean = { false }
-    var openLinkAt: (Pt) -> Boolean = { false }
+    var portableLinkSlop: () -> Double = { 0.0 }
 
     /** Whether "/" opens the command menu (the text tool's Slash commands toggle). */
     var slashCommands = true
@@ -129,6 +129,12 @@ class FlowTextController(
 
     /** Claims Enter while the emoji completion is open, so the host puts in its top emoji. */
     var onEmojiEnter: () -> Boolean = { false }
+
+    /** Activate a link tapped on the text surface. */
+    var onLink: (String) -> Unit = {}
+
+    /** Route a structured paste from the IME through the same edit as clipboard paste. */
+    var onPastedTable: (FlowRange, String) -> Boolean = { _, _ -> false }
 
     /** Claims Enter while the slash menu is open, so the host commits its top entry. */
     var onSlashEnter: () -> Boolean = { false }
@@ -384,12 +390,20 @@ class FlowTextController(
         }
         when (hit) {
             null -> Unit
-            is FlowHit.Checkbox -> {
-                flushBurst()
-                commitEdit(FlowEditor(surface.flow).toggleChecked(hit.paraIndex), null)
-            }
+            is FlowHit.Checkbox -> toggleTaskAt(hit.paraIndex)
             is FlowHit.Caret -> {
-                if (viewport.distanceTo(pressViewport) < DOUBLE_TAP_SLOP && openLinkAt(content)) return
+                val portableTap = portableMarkdown() && viewport.distanceTo(pressViewport) < DOUBLE_TAP_SLOP
+                val at = surface.localAt(content)
+                val link = at?.let { (page, point) ->
+                    surface.frame?.linkAt(
+                        page, point, if (portableTap) portableLinkSlop() else 0.0,
+                        playButtonOnly = active && !portableTap, allowTaskWiki = true,
+                    )
+                }
+                if (link != null) {
+                    onLink(link)
+                    return
+                }
                 val isDouble = timeMs - lastTapAtMs < DOUBLE_TAP_MS &&
                     viewport.distanceTo(lastTapViewport) < DOUBLE_TAP_SLOP
                 lastTapAtMs = timeMs
@@ -496,7 +510,7 @@ class FlowTextController(
      * coalesce into the open burst; anything structural flushes first and lands
      * as its own undo step. Returns the caret position after the edit.
      */
-    fun applyReplace(range: FlowRange, text: String, style: CharStyle? = null): FlowPos {
+    fun applyReplace(range: FlowRange, text: String, style: CharStyle? = null, appendTableRow: Boolean = true): FlowPos {
         val r = range.normalized()
         if (r.start.para != r.end.para) {
             val cells = CellIndex(surface.flow.paragraphs)
@@ -510,6 +524,20 @@ class FlowTextController(
         }
         val flow = surface.flow
         val para = flow.paragraphs.getOrNull(r.start.para)
+        if (box == null && text.length > 1 && ('\t' in text || '\n' in text) && onPastedTable(r, text)) {
+            mirrorStale = true
+            return selection.end
+        }
+        if (text == "\n" && appendTableRow && para?.table != null &&
+            CellIndex(flow.paragraphs).sameContainer(r.start.para, r.end.para)
+        ) {
+            flushBurst()
+            com.xnotes.core.text.TableEditor(flow).enterLastRow(r.start)?.let { (cmd, caret) ->
+                mirrorStale = true
+                commitEdit(cmd, caret)
+                return caret
+            }
+        }
         if (text == "\n" && r.collapsed) {
             if (slash && onSlashEnter()) return selection.end
             if (markdownInput && onEmojiEnter()) return selection.end
@@ -668,6 +696,23 @@ class FlowTextController(
         state.relayout()
         onChanged(active)
         return out
+    }
+
+    private fun toggleTaskAt(index: Int) {
+        flushBurst()
+        val flow = surface.flow
+        val before = selection
+        val from = flow.paragraphs.getOrNull(before.start.para)
+        val to = flow.paragraphs.getOrNull(before.end.para)
+        val command = com.xnotes.core.tasks.TaskFlow.toggle(flow, index, java.time.LocalDate.now())
+            ?: FlowEditor(flow).toggleChecked(index)
+        fun remap(pos: FlowPos, para: Paragraph?): FlowPos {
+            val current = flow.paragraphs.indexOfFirst { it === para }
+            return if (current < 0 || para == null) pos else FlowPos(current, pos.offset.coerceAtMost(para.length))
+        }
+        val end = if (active) remap(before.end, to) else null
+        commitEdit(command, end.takeIf { before.collapsed })
+        if (end != null && !before.collapsed) setSelection(FlowRange(remap(before.start, from), end))
     }
 
     // --- geometry ---

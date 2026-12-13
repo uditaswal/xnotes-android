@@ -1,5 +1,8 @@
 package com.xnotes.core.text
 
+import com.xnotes.core.pdf.FlowLinks
+import com.xnotes.core.pdf.TextLink
+
 import com.xnotes.core.geometry.Rect
 import com.xnotes.core.model.PageSize
 import com.xnotes.core.model.Rgba
@@ -48,16 +51,6 @@ class BrokenLine(
  */
 class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypesetter? = null) {
 
-    /** Local Markdown images available to this layout pass. */
-    var markdownImages: Map<String, com.xnotes.core.model.ImageData> = emptyMap()
-        set(value) {
-            if (field !== value) {
-                field = value
-                shapes.clear()
-                breaks.clear()
-            }
-        }
-
     /**
      * Derived syntax-highlight colours for a code paragraph (start-sorted char
      * spans), or null for none. Installed by the host; read at placement time so
@@ -92,6 +85,8 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
 
     // --- per-paragraph measurement (cached) ---
 
+    private class VideoSpan(val link: TextLink, val title: String, val width: Double)
+
     /** Advances and per-run fonts/metrics for one paragraph at given flow defaults. */
     private class ParaShape(
         val text: String,
@@ -107,6 +102,9 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
          * break inside it, which is what these mark.
          */
         val atom: BooleanArray,
+        val images: Map<Int, FlowImage>,
+        val links: List<TextLink>,
+        val videos: Map<Int, VideoSpan>,
         /** Per run: how a math run is being shown, or null when it is not one. */
         val mathShow: Array<MathShow?>,
         /** Per run: the box a formula holds its line open with, its own or a guess while it is pending. */
@@ -162,6 +160,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         val text = para.plainText()
         val adv = DoubleArray(text.length)
         val atom = BooleanArray(text.length)
+        val images = mutableMapOf<Int, FlowImage>()
         val mathShow = arrayOfNulls<MathShow>(para.runs.size)
         val mathBox = arrayOfNulls<MathBox>(para.runs.size)
         val pending = ArrayList<Int>()
@@ -176,11 +175,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             // Shown as source (revealed, or refused) it is its own text again. One
             // still being set holds a guess at its box until the real one lands.
             var box: MathBox? = null
-            val image = com.xnotes.core.md.MarkdownLinks.imageDestination(run.style.link)?.let(markdownImages::get)
-            if (image != null && run.text.isNotEmpty()) {
-                val scale = minOf(1.0, 360.0 / image.width, 280.0 / image.height)
-                box = MathBox(image.width * scale, image.height * scale, 0.0)
-            } else if (run.style.math) {
+            if (run.style.math) {
                 val ts = math
                 mathShow[i] = when {
                     offset == reveal -> MathShow.SOURCE
@@ -200,7 +195,12 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                     }
                 }
             }
-            if (box != null) {
+            val image = run.style.image?.takeIf { run.text == FlowImage.CHARACTER.toString() }
+            if (image != null) {
+                images[offset] = image
+                adv[offset] = image.width
+                runMetrics[i] = measurer.metrics(font)
+            } else if (box != null) {
                 mathBox[i] = box
                 adv[offset] = box.width
                 for (k in offset + 1 until offset + run.text.length) atom[k] = true
@@ -227,6 +227,14 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         // caret previews at the right height and the line does not jump on the first key.
         val emptyStyle = if (para.headingLevel > 0) Paragraph.HEADING_STYLE else CharStyle.DEFAULT
         val emptyFont = resolveFont(flow, para, if (bold) emptyStyle.copy(bold = true) else emptyStyle)
+        val links = FlowLinks.find(para, includeWiki = true)
+        val videos = if (para.table == null && para.codeLang == null) links.mapNotNull { link ->
+            // An object is its own span even if somebody styles it as a link.
+            if (images.keys.any { it in link.start until link.end }) return@mapNotNull null
+            val video = VideoLink.parse(link.uri) ?: return@mapNotNull null
+            val width = measurer.advances(video.title, emptyFont).sum() + LINK_CARD_INSET * 3
+            link.start to VideoSpan(link, video.title, width)
+        }.toMap() else emptyMap()
         val shape = ParaShape(
             text, adv, runEnds,
             @Suppress("UNCHECKED_CAST") (runMetrics as Array<LineMetrics>),
@@ -234,6 +242,9 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             emptyFont,
             measurer.metrics(emptyFont),
             atom,
+            images,
+            links,
+            videos,
             mathShow,
             mathBox,
             pending.toIntArray(),
@@ -287,6 +298,21 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         val out = mutableListOf<BrokenLine>()
         var i = start0
         while (i < len) {
+            val card = shape.videos[i]
+            if (card != null) {
+                val m = shape.emptyMetrics
+                out.add(BrokenLine(i, card.link.end, minOf(card.width, availWidth), m.ascent + LINK_CARD_PAD, m.descent + LINK_CARD_PAD, 0, true))
+                i = card.link.end
+                continue
+            }
+            val image = shape.images[i]
+            if (image != null) {
+                val width = image.widthIn(availWidth)
+                val caption = if (image.caption.isEmpty()) 0.0 else shape.emptyMetrics.height
+                out.add(BrokenLine(i, i + 1, width, image.heightAt(width) + caption, shape.emptyMetrics.descent, 0, true))
+                i++
+                continue
+            }
             var w = 0.0
             var wAtLastContent = 0.0
             var spacesBeforeLastContent = 0
@@ -297,6 +323,12 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             var j = i
             var emitted = false
             while (j < len) {
+                if (j in shape.images || j in shape.videos) {
+                    out.add(lineOf(shape, i, j, wAtLastContent, spacesBeforeLastContent))
+                    i = j
+                    emitted = true
+                    break
+                }
                 val c = text[j]
                 val a = shape.adv[j]
                 // A space inside a drawn formula is LaTeX, not a gap in the prose, so
@@ -516,6 +548,9 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         pruneCaches(flow)
         val contentRects = pageBoxes.map { contentRectOf(it, flow.margins, dpi) }
         val spare = addedPage?.let { contentRectOf(it, flow.margins, dpi) } ?: contentRects.last()
+        fun ruling(page: Int): RuledSnap? = if (flow.snapToRuling) {
+            if (page in pageBoxes.indices) pageBoxes[page].ruling else (addedPage ?: pageBoxes.last()).ruling
+        } else null
         val pageLines = List(pageBoxes.size) { mutableListOf<PlacedLine>() }
         val pageTables = List(pageBoxes.size) { mutableListOf<TableFrag>() }
         val pageBreaks = List(pageBoxes.size) { mutableListOf<BreakMark>() }
@@ -535,7 +570,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             val block = cells.blockAt(paraIndex)
             if (block != null) {
                 val cur = Cursor(page, y)
-                layoutTable(flow, block, contentRects, spare, cur, pageLines, pageTables)
+                layoutTable(flow, block, contentRects, spare, cur, pageLines, pageTables, ::ruling)
                 page = cur.page
                 y = cur.y
                 ordinal = 0
@@ -570,10 +605,11 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                     // The title keeps with the first line under it, as a heading would.
                     val font = FontSpec(flow.defaultSizePt, flow.defaultFace, bold = true)
                     val m = measurer.metrics(font)
-                    val titleH = m.height + TITLE_GAP
+                    fun titleBaseline() = ruling(page)?.baseline(y, m.ascent) ?: y + m.ascent
+                    fun titleBottom() = titleBaseline() + m.descent + TITLE_GAP
                     var here = contentRects.getOrElse(page) { spare }
                     val first = breakLines(flow, para, (here.w - indentOf(para)).coerceAtLeast(MIN_LINE_WIDTH)).first()
-                    if (y + titleH + first.height > here.bottom + EPS && y > here.top + EPS) {
+                    if (lineBaseline(ruling(page), titleBottom(), first) + first.descent > here.bottom + EPS && y > here.top + EPS) {
                         page++
                         here = contentRects.getOrElse(page) { spare }
                         y = here.top
@@ -584,11 +620,11 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                     val label = calloutLabel(kind)
                     pageCallouts.getOrNull(page)?.add(
                         CalloutTitle(
-                            quoteId, kind, paraIndex, y, y + titleH, x, y + m.ascent, icon,
+                            quoteId, kind, paraIndex, y, titleBottom(), x, titleBaseline(), icon,
                             label, x + icon + ICON_GAP, font,
                         ),
                     )
-                    y += titleH
+                    y = titleBottom()
                 }
             }
             val level = para.indent.coerceIn(0, Paragraph.MAX_INDENT)
@@ -608,7 +644,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             var firstLine = true
             while (li < lines.size) {
                 val bl = lines[li]
-                if (y + bl.height > rect.bottom + EPS && y > rect.top + EPS) {
+                if (lineBaseline(ruling(page), y, bl) + bl.descent > rect.bottom + EPS && y > rect.top + EPS) {
                     page++
                     rect = contentRects.getOrElse(page) { spare }
                     y = rect.top
@@ -626,19 +662,24 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                     firstLineOfPara = firstLine && bl.startChar == 0,
                     ordinal = ordinal,
                     quoteId = if (quote != null) quoteId else -1,
+                    baseline = lineBaseline(ruling(page), y, bl),
                 )
                 pageLines.getOrNull(page)?.add(placed)
-                y += bl.height
+                y = placed.bottom
                 firstLine = false
                 li++
             }
         }
         val extra = (page - (pageBoxes.size - 1)).coerceAtLeast(0)
         val pages = pageBoxes.indices.map {
-            PageFlow(contentRects[it], pageLines[it], pageTables[it], pageBreaks[it], pageCallouts[it])
+            PageFlow(contentRects[it], pageLines[it], pageTables[it], pageBreaks[it], pageCallouts[it], ruling(it))
         }
-        return FlowFrame(pages, flow.rev, extra, defColor, codeBackground(), cells, firstPage.coerceIn(0, pageBoxes.lastIndex))
+        val emptyMetrics = if (pages.any { it.ruling != null }) measurer.metrics(FontSpec(flow.defaultSizePt, flow.defaultFace)) else null
+        return FlowFrame(pages, flow.rev, extra, defColor, codeBackground(), cells, firstPage.coerceIn(0, pageBoxes.lastIndex), emptyMetrics)
     }
+
+    private fun lineBaseline(ruling: RuledSnap?, top: Double, line: BrokenLine): Double =
+        ruling?.baseline(top, line.ascent) ?: top + line.ascent
 
     /** How far [para]'s text stands in from the column: its quote's bar, its indent and its marker. */
     private fun indentOf(para: Paragraph): Double =
@@ -675,6 +716,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         cur: Cursor,
         pageLines: List<MutableList<PlacedLine>>,
         pageTables: List<MutableList<TableFrag>>,
+        rulingAt: (Int) -> RuledSnap?,
     ) {
         val table = block.table
         val style = table.style
@@ -686,6 +728,10 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         val tint = style.tint ?: accentColor() ?: DEFAULT_TINT
         fun rectAt(p: Int) = contentRects.getOrElse(p) { spare }
         var rect = rectAt(cur.page)
+        var ruling = rulingAt(cur.page)
+        fun rowTop(y: Double) = ruling?.atOrAfter(y) ?: y
+        fun rowHeight(height: Double) = ruling?.roundHeight(height) ?: height
+        fun nextY(line: CellLine, y: Double) = lineBaseline(ruling, y, line.bl) + line.bl.descent
         var colXs = colEdges(rect, widths, frac)
         val rowsHere = mutableListOf<RowFrag>()
 
@@ -708,7 +754,8 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             flush()
             cur.page++
             rect = rectAt(cur.page)
-            cur.y = rect.top
+            ruling = rulingAt(cur.page)
+            cur.y = rowTop(rect.top)
             colXs = colEdges(rect, widths, frac)
         }
 
@@ -735,34 +782,38 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                 placeLine(
                     flow, para, line.para, shapeOf(flow, para, bold), line.bl, box, 0.0, box.w, y,
                     lastLineOfPara = line.lastOfPara, firstLineOfPara = line.firstOfPara, ordinal = 0,
+                    baseline = lineBaseline(ruling, y, line.bl),
                 ),
             )
         }
 
         // Half the rule above and below keeps the border off the neighbouring lines.
-        cur.y += lineW / 2.0
+        cur.y = if (ruling == null) cur.y + lineW / 2.0 else rowTop(cur.y)
         for (row in 0 until block.rows) {
             val bold = style.headerRow && row == 0
             val minH = table.minHeightPt(row) * TableStyle.PX_PER_PT
             fun contents() = List(cols) { c -> cellLines(row, c, bold, -1, 0) }
-            fun heightOf(content: List<List<CellLine>>) =
-                maxOf(minH, content.maxOf { cell -> cell.sumOf { it.bl.height } } + 2 * pad)
+            fun heightOf(content: List<List<CellLine>>): Double {
+                val top = cur.y + pad
+                val used = content.maxOf { cell -> cell.fold(top) { y, line -> nextY(line, y) } - top }
+                return rowHeight(maxOf(minH, used + 2 * pad))
+            }
             var content = contents()
             var rowH = heightOf(content)
-            if (cur.y + rowH > rect.bottom + EPS && cur.y > rect.top + lineW + EPS) {
+            if (cur.y + rowH > rect.bottom + EPS && cur.y > rowTop(rect.top) + lineW + EPS) {
                 val oldW = rect.w
                 newPage()
                 if (rect.w != oldW) {
                     content = contents()
-                    rowH = heightOf(content)
                 }
+                rowH = heightOf(content)
             }
             if (cur.y + rowH <= rect.bottom + EPS) {
                 for (c in 0 until cols) {
                     var y = cur.y + pad
                     for (line in content[c]) {
                         place(line, c, y, bold)
-                        y += line.bl.height
+                        y = nextY(line, y)
                     }
                 }
                 rowsHere.add(RowFrag(row, cur.y, cur.y + rowH))
@@ -777,22 +828,22 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                     var y = cur.y + pad
                     val lines = content[c]
                     while (next[c] < lines.size) {
-                        val h = lines[next[c]].bl.height
-                        if (y + h > rect.bottom - pad + EPS && y > cur.y + pad + EPS) break
+                        val bottom = nextY(lines[next[c]], y)
+                        if (bottom > rect.bottom - pad + EPS && y > cur.y + pad + EPS) break
                         place(lines[next[c]], c, y, bold)
-                        y += h
+                        y = bottom
                         next[c]++
                     }
                     used = maxOf(used, y - cur.y + pad)
                 }
                 val done = (0 until cols).all { next[it] >= content[it].size }
                 if (done) {
-                    val bottom = cur.y + maxOf(used, minOf(minH, rect.bottom - cur.y))
+                    val bottom = cur.y + rowHeight(maxOf(used, minOf(minH, rect.bottom - cur.y)))
                     rowsHere.add(RowFrag(row, cur.y, bottom))
                     cur.y = bottom
                     break
                 }
-                rowsHere.add(RowFrag(row, cur.y, rect.bottom))
+                rowsHere.add(RowFrag(row, cur.y, if (ruling == null) rect.bottom else cur.y + rowHeight(used)))
                 val oldW = rect.w
                 newPage()
                 if (rect.w != oldW) {
@@ -805,7 +856,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             }
         }
         flush()
-        cur.y += lineW / 2.0
+        if (ruling == null) cur.y += lineW / 2.0
     }
 
     private fun colEdges(rect: Rect, widths: List<Double>, frac: Double): DoubleArray {
@@ -835,6 +886,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         firstLineOfPara: Boolean,
         ordinal: Int,
         quoteId: Int = -1,
+        baseline: Double = y + bl.ascent,
     ): PlacedLine {
         val n = bl.endChar - bl.startChar
         // A display equation with nothing beside it sits centred, which is where
@@ -851,12 +903,17 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             else -> 0.0
         }
         val left = contentRect.left + indentPx + alignOffset
+        val card = shape.videos[bl.startChar]
         val xs = DoubleArray(n + 1)
         xs[0] = left
         var stretched = 0
         for (k in 0 until n) {
             val ci = bl.startChar + k
-            var a = shape.adv[ci]
+            var a = when {
+                card != null -> bl.width / n
+                ci in shape.images -> bl.width
+                else -> shape.adv[ci]
+            }
             if (extraPerSpace > 0.0 && shape.text[ci] == ' ' && stretched < bl.spaceCount) {
                 a += extraPerSpace
                 stretched++
@@ -867,26 +924,31 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         val decos = mutableListOf<Deco>()
         val mathStarts = mutableListOf<Int>()
         val spans = if (para.codeLang != null) codeSpans(para) else null
+        if (card != null) {
+            val style = CharStyle(link = card.link.uri)
+            segs.add(Seg(shape.text.substring(bl.startChar, bl.endChar), left, shape.emptyFont, style, start = bl.startChar, cardTitle = card.title))
+        }
         var runStart = 0
-        for (r in para.runs.indices) {
+        for (r in if (card == null) para.runs.indices else IntRange.EMPTY) {
             val runEnd = shape.runEnds[r]
             val from = maxOf(bl.startChar, runStart)
             val to = minOf(bl.endChar, runEnd)
             if (to > from) {
                 val font = shape.runFonts[r]
                 val style = para.runs[r].style
-                val image = com.xnotes.core.md.MarkdownLinks.imageDestination(style.link)?.let(markdownImages::get)
-                if (image == null && (style.underline || style.strike || style.highlight != null || style.code || style.link != null)) {
+                val image = shape.images[from]
+                if (image != null) {
+                    val captionHeight = if (image.caption.isEmpty()) 0.0 else shape.emptyMetrics.height
+                    val box = image.rect(xs[from - bl.startChar], baseline, bl.width, captionHeight)
+                    segs.add(Seg(shape.text.substring(from, to), box.x, font, style, start = from, imageRect = box))
+                    runStart = runEnd
+                    continue
+                }
+                if (style.underline || style.strike || style.highlight != null || style.code || style.link != null) {
                     decos.add(Deco(xs[from - bl.startChar], xs[to - bl.startChar], font, style))
                 }
                 // A formula is one segment whatever is inside it: splitting at its
                 // spaces would hand the painter pieces of LaTeX to set separately.
-                if (image != null && shape.mathBox[r] != null) {
-                    segs.add(Seg(shape.text.substring(from, to), xs[from - bl.startChar], font, style,
-                        start = from, box = shape.mathBox[r], image = image))
-                    runStart = runEnd
-                    continue
-                }
                 val show = shape.mathShow[r]
                 if (show == MathShow.FORMULA || show == MathShow.PENDING) {
                     segs.add(
@@ -910,10 +972,15 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                         s++
                         continue
                     }
-                    var e = s
-                    while (e < to && shape.text[e] != ' ') e++
+                    val link = shape.links.firstOrNull { s in it.start until it.end }
+                    val nextLink = shape.links.firstOrNull { it.start > s }?.start ?: to
+                    val limit = minOf(to, link?.end ?: nextLink)
+                    var e = s + 1
+                    while (e < limit && shape.text[e] != ' ') e++
                     if (spans == null) {
-                        segs.add(Seg(shape.text.substring(s, e), xs[s - bl.startChar], font, style, start = s))
+                        val linked = if (style.link == null && link != null) style.copy(link = link.uri) else style
+                        if (linked !== style) decos.add(Deco(xs[s - bl.startChar], xs[e - bl.startChar], font, linked))
+                        segs.add(Seg(shape.text.substring(s, e), xs[s - bl.startChar], font, linked, start = s))
                     } else {
                         emitHighlighted(shape, spans, s, e, xs, bl.startChar, font, style, segs)
                     }
@@ -924,7 +991,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         }
         val marker = if (firstLineOfPara && para.list != ListKind.NONE) {
             val gutterLeft = contentRect.left + (if (para.quote != null) QUOTE_INSET_PX else 0.0) + para.indent * INDENT_STEP_PX
-            val gutter = Rect(gutterLeft, y, MARKER_GUTTER_PX, bl.height)
+            val gutter = Rect(gutterLeft, baseline - bl.ascent, MARKER_GUTTER_PX, bl.height)
             val font = FontSpec(flow.defaultSizePt, flow.defaultFace)
             if (para.list == ListKind.ORDERED) {
                 val label = "$ordinal."
@@ -938,7 +1005,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         }
         return PlacedLine(
             paraIndex, bl.startChar, bl.endChar,
-            top = y, baseline = y + bl.ascent, bottom = y + bl.height,
+            top = y, baseline = baseline, bottom = baseline + bl.descent,
             xs = xs, segs = segs, decos = decos, marker = marker,
             codeLine = para.codeLang != null,
             codeLeft = contentRect.left + indentPx,
@@ -1036,6 +1103,8 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
     }
 
     companion object {
+        internal const val LINK_CARD_INSET = 18.0
+        private const val LINK_CARD_PAD = 6.0
         /** Indent step per level, content px at 150 dpi (~8 mm). */
         const val INDENT_STEP_PX = 48.0
 

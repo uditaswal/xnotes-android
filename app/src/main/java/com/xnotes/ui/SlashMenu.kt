@@ -49,6 +49,8 @@ private const val VISIBLE_ROWS = 6
  */
 @Composable
 fun SlashMenu(editor: Editor) {
+    FlowImageChrome(editor)
+    WikiLinkMenu(editor)
     editor.flowSelTick // recompose as the caret moves and the query grows
     editor.contentVersion
     val query = editor.slashQuery() ?: return
@@ -227,11 +229,13 @@ private fun slashLabel(entry: SlashCommands.Entry): String = when (entry.kind) {
     SlashCommands.Kind.BODY -> stringResource(R.string.body_text)
     SlashCommands.Kind.BULLET -> stringResource(R.string.bullet_list)
     SlashCommands.Kind.ORDERED -> stringResource(R.string.ordered_list)
-    SlashCommands.Kind.TODO -> stringResource(R.string.checkbox_item)
+    SlashCommands.Kind.TODO -> stringResource(R.string.task_singular)
     SlashCommands.Kind.QUOTE -> stringResource(R.string.quote)
     SlashCommands.Kind.CALLOUT -> calloutLabel(CalloutKind.entries[entry.level])
     SlashCommands.Kind.CODE -> stringResource(R.string.code_block)
     SlashCommands.Kind.TABLE -> stringResource(R.string.insert_table)
+    SlashCommands.Kind.IMAGE -> stringResource(R.string.md_insert_image)
+    SlashCommands.Kind.DIVIDER -> stringResource(R.string.md_divider)
     SlashCommands.Kind.PAGE_BREAK -> stringResource(R.string.page_break)
     SlashCommands.Kind.SIZE -> stringResource(R.string.size_pt)
     SlashCommands.Kind.COLOR -> stringResource(R.string.colour)

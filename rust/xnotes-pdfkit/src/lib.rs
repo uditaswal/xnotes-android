@@ -15,6 +15,7 @@ use pdfcraft_cos::{Document, SaveOptions, write_full, write_incremental};
 use serde::{Deserialize, Serialize};
 
 mod jni;
+mod ocr;
 
 /// How many earlier states [`Session::undo`] can return to. Documents share unchanged objects,
 /// so a snapshot costs only what the edit touched.

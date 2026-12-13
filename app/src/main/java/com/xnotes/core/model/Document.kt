@@ -54,7 +54,6 @@ class Document(
     var newPageSize: PageSizeChoice? = null,
     var markdownPaperEdited: Boolean = false,
     var markdownSource: com.xnotes.core.md.MarkdownSource? = null,
-    var markdownImages: Map<String, ImageData> = emptyMap(),
 ) {
     /** Transient: set by the codec when legacy ink was compacted at load (debug overlay readout). */
     var compactedOnLoad = false

@@ -12,11 +12,13 @@ import com.xnotes.core.md.MarkdownSource
 import com.xnotes.core.md.MarkdownWriter
 import com.xnotes.core.md.NoteIndex
 import com.xnotes.core.model.Document
-import com.xnotes.core.model.ImageData
 import com.xnotes.core.model.ImageItem
 import com.xnotes.core.model.Rgba
 import com.xnotes.core.model.Stroke
 import com.xnotes.core.model.TextItem
+import com.xnotes.core.text.FlowImage
+import com.xnotes.core.text.Paragraph
+import com.xnotes.core.text.Run
 import com.xnotes.core.util.DocumentKind
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +31,7 @@ import kotlin.math.ceil
 /** Reads and writes Markdown and its sibling assets through the granted document tree. */
 internal class MarkdownNoteStore(private val context: Context, private val imageDir: File) {
     private val resolver = context.contentResolver
+    private val imageCodec = AndroidImageCodec()
     private val metadata = android.util.LruCache<String, MarkdownMetadata>(512)
 
     data class MarkdownMetadata(val colour: Rgba? = null, val pinned: Boolean = false)
@@ -139,26 +142,43 @@ internal class MarkdownNoteStore(private val context: Context, private val image
         null
     }.getOrNull()
 
-    fun images(noteUri: String, document: Document, skip: Set<String> = emptySet()): Map<String, ImageData> {
-        val paths = document.flow.paragraphs.asSequence().flatMap { it.runs.asSequence() }
-            .mapNotNull { MarkdownLinks.imageDestination(it.style.link) }.filterNot { it in skip }.distinct().take(128)
-        return paths.mapNotNull { path ->
-            val uri = relativeUri(noteUri, path) ?: return@mapNotNull null
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            runCatching {
-                val file = File.createTempFile("md-image", ".bin", imageDir)
-                try {
-                    resolver.openInputStream(uri)?.use { input -> file.outputStream().use { copyLimited(input, it) } }
-                        ?: error("Attachment is unavailable")
-                    BitmapFactory.decodeFile(file.path, options)
-                    if (options.outWidth < 1 || options.outHeight < 1) error("Image cannot be decoded")
-                    path to ImageData(file, options.outWidth, options.outHeight)
-                } catch (e: Exception) {
-                    file.delete()
-                    throw e
+    /** Resolves image runs before their paragraphs enter the editor. */
+    fun loadFlowImages(noteUri: String, paragraphs: List<Paragraph>) {
+        val images = mutableMapOf<String, FlowImage?>()
+        val marker = FlowImage.CHARACTER
+        for (paragraph in paragraphs) {
+            val runs = paragraph.runs.listIterator()
+            while (runs.hasNext()) {
+                val run = runs.next()
+                val path = MarkdownLinks.imageDestination(run.style.link) ?: continue
+                if (run.style.image != null || !run.text.startsWith(marker)) continue
+                if (path !in images && images.size < MAX_FLOW_IMAGES) {
+                    images[path] = relativeUri(noteUri, path)?.let { uri ->
+                        readFlowImage(imageDir, imageCodec, ::copyLimited) { resolver.openInputStream(uri) }
+                    }
                 }
-            }.getOrNull()
-        }.toMap()
+                val image = images[path] ?: continue
+                runs.remove()
+                for (alt in run.text.removePrefix(marker.toString()).split(marker)) {
+                    runs.add(Run(marker.toString(), run.style.copy(image = image.copy(caption = alt))))
+                }
+            }
+        }
+    }
+
+    /** Stages an image for the renderer and saves its portable copy beside the note. */
+    fun attachFlowImage(noteUri: String, open: () -> InputStream?): Pair<FlowImage, String>? {
+        val image = readFlowImage(imageDir, imageCodec, ::copyLimited, open) ?: return null
+        val path = runCatching {
+            val file = image.source.file
+            val mime = imageMime(file) ?: return@runCatching null
+            attach(noteUri, "image.${extension(mime, "png")}", mime) { output ->
+                file.inputStream().use { copyLimited(it, output) }
+            }
+        }.getOrNull()
+        if (path != null) return image to path
+        image.source.file.delete()
+        return null
     }
 
     fun imageMime(file: File): String? = BitmapFactory.Options().apply {
@@ -387,6 +407,7 @@ internal class MarkdownNoteStore(private val context: Context, private val image
 
     companion object {
         const val MIME = "text/markdown"
+        private const val MAX_FLOW_IMAGES = 128
         private const val MAX_NOTE_BYTES = 2 * 1024 * 1024
         private const val MAX_HEADER_CHARS = 64 * 1024
         private const val MAX_ASSET_BYTES = 48L * 1024 * 1024

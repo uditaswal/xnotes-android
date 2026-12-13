@@ -1,5 +1,7 @@
 package com.xnotes.canvas
 
+import com.xnotes.platform.flowRuling
+
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -11,6 +13,7 @@ import com.xnotes.core.geometry.Geometry
 import com.xnotes.core.geometry.Obb
 import com.xnotes.core.geometry.Pt
 import com.xnotes.core.geometry.Rect
+import com.xnotes.core.infinite.removeRef
 import com.xnotes.core.history.AddItem
 import com.xnotes.core.history.AddItems
 import com.xnotes.core.history.Command
@@ -3176,6 +3179,7 @@ class InteractionController(
         editingText = item
         editingIsNew = isNew
         editingPageIndex = pi
+        item.ruling = page.flowRuling(state.document)
         editingWas = item.paintBounds()
         editingAdd = null
         if (isNew) {
@@ -3977,6 +3981,9 @@ class InteractionController(
         if (transfers.isEmpty()) return null
         val cmd = TransferItems(transfers)
         cmd.redo()
+        for (sel in rehomed) {
+            (sel.item as? TextItem)?.ruling = state.document.pages.getOrNull(sel.pageIndex)?.flowRuling(state.document)
+        }
         // The items stay lifted, so no cache is out of date: the old page never held them, and the
         // new one bakes them in when the selection clears (dirtyRegions now names the new page).
         selection.clear()
@@ -4280,6 +4287,32 @@ class InteractionController(
         maybeSwitchBackAfterSelect()
     }
 
+    /** The selected pen strokes as plain ink, for handwriting recognition; empty if none. */
+    fun selectedInk(): List<com.xnotes.core.handwriting.InkStroke> =
+        selection.mapNotNull { it.item as? com.xnotes.core.model.Stroke }.filter { it.sampleCount > 0 }.map { st ->
+            com.xnotes.core.handwriting.InkStroke(
+                (0 until st.sampleCount).map { com.xnotes.core.handwriting.InkPoint(st.xAt(it), st.yAt(it), st.tAt(it).toLong()) },
+            )
+        }
+
+    /** Swap the selected pen strokes for a text box holding [text], as one undo step. */
+    fun replaceInkWithText(text: String) {
+        val strokes = selection.filter { it.item is com.xnotes.core.model.Stroke }
+        if (strokes.isEmpty() || text.isBlank()) return
+        val page = state.document.pages.getOrNull(strokes.first().pageIndex) ?: return
+        val box = selectionBoundsContent() ?: return
+        val item = TextItem(Pt(box.x, box.y), width = maxOf(box.w, 240.0), text = text, measurer = textMeasurer)
+        item.ruling = page.flowRuling(state.document)
+        val removals = strokes.map { page to it.item }
+        for ((_, it) in removals) page.items.removeRef(it)
+        page.items.add(item)
+        history.push(com.xnotes.core.history.CompositeCommand(listOf(com.xnotes.core.history.EraseItems(removals), AddItem(page, item))))
+        state.document.dirty = true
+        setSelection(listOf(Selected(strokes.first().pageIndex, item)))
+        refreshSelectionMenu()
+        onContentChanged()
+    }
+
     /** Paste the clipboard items so their top-left lands at the given content point. */
     fun pasteItemsAt(content: Pt) {
         val pageIndex = state.pageIndexAtContent(content) ?: state.currentPageIndex()
@@ -4318,6 +4351,8 @@ class InteractionController(
         val existing = state.document.pages.flatMap { it.items }
         com.xnotes.core.model.Groups.refresh(clones, existing)
         com.xnotes.core.audio.RecordingIds.adopt(clones, existing, moves = moves)
+        val ruling = page.flowRuling(state.document)
+        clones.filterIsInstance<TextItem>().forEach { it.ruling = ruling }
         page.items.addAll(clones)
         history.push(AddItems(page, clones))
         state.document.dirty = true

@@ -54,6 +54,10 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -242,6 +246,7 @@ internal fun DialogField(
     autoFocus: Boolean = false,
     onDone: (() -> Unit)? = null,
     onEscape: (() -> Unit)? = null,
+    password: Boolean = false,
 ) {
     val palette = LocalPalette.current
     val focus = remember { FocusRequester() }
@@ -270,7 +275,15 @@ internal fun DialogField(
             singleLine = lines == 1,
             minLines = lines,
             maxLines = if (lines == 1) 1 else 10,
-            keyboardOptions = if (lines == 1) KeyboardOptions(imeAction = ImeAction.Done) else KeyboardOptions.Default,
+            keyboardOptions = when {
+                password -> KeyboardOptions(
+                    keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
+                    capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
+                )
+                lines == 1 -> KeyboardOptions(imeAction = ImeAction.Done)
+                else -> KeyboardOptions.Default
+            },
+            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             cursorBrush = SolidColor(palette.accent.toComposeColor()),
             decorationBox = { inner ->
@@ -315,6 +328,7 @@ internal fun DialogField(
     autoFocus: Boolean = false,
     onDone: (() -> Unit)? = null,
     onEscape: (() -> Unit)? = null,
+    password: Boolean = false,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     DialogField(
@@ -330,6 +344,7 @@ internal fun DialogField(
         autoFocus = autoFocus,
         onDone = onDone,
         onEscape = onEscape,
+        password = password,
     )
 }
 

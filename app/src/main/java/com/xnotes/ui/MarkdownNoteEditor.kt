@@ -11,11 +11,12 @@ import com.xnotes.core.model.snapshot
 import com.xnotes.core.text.CellIndex
 import com.xnotes.core.text.FlowEditor
 import com.xnotes.core.text.FlowPos
-import com.xnotes.core.text.PageBox
 import com.xnotes.core.text.Paragraph
 import com.xnotes.core.util.DocumentKind
 import com.xnotes.platform.MarkdownNoteStore
 import com.xnotes.platform.TemplateLibrary
+import com.xnotes.platform.flowBox
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
@@ -26,7 +27,7 @@ internal fun Editor.createPlainMarkdown(tree: String, parent: String, title: Str
     return createNoteFile(tree, parent, name, MarkdownNoteStore.MIME) { it.write(text.toByteArray(Charsets.UTF_8)) }
 }
 
-internal fun Editor.readMarkdownDocument(uri: String, name: String, withImages: Boolean): Document? {
+internal fun Editor.readMarkdownDocument(uri: String, name: String): Document? {
     val source = markdownNotes.read(uri) ?: return null
     val doc = blankDocument()
     doc.path = uri
@@ -36,9 +37,9 @@ internal fun Editor.readMarkdownDocument(uri: String, name: String, withImages: 
     doc.style = markdownPaper(source)
     TemplateLibrary.embed(doc, doc.style.template, recordingDir)
     doc.flow.paragraphs.addAll(source.flow().paragraphs)
-    if (withImages) doc.markdownImages = markdownNotes.images(uri, doc)
-    val layout = themedFlowLayout(doc.flow).also { it.markdownImages = doc.markdownImages }
-    fun frame() = layout.layout(doc.flow, doc.pages.map { PageBox(it.width, it.height) }, doc.dpi)
+    markdownNotes.loadFlowImages(uri, doc.flow.paragraphs)
+    val layout = themedFlowLayout(doc.flow)
+    fun frame() = layout.layout(doc.flow, doc.pages.map { it.flowBox(doc) }, doc.dpi)
     frame().pages.firstOrNull()?.contentRect?.w?.let { width ->
         for (table in CellIndex(doc.flow.paragraphs).tables) table.table.widths = layout.fitColumns(doc.flow, table.table, width)
     }
@@ -159,7 +160,8 @@ internal fun Editor.followMarkdownLink(link: String): Boolean {
             }
             if (currentUri != origin) return@launch
             if (target != null) openMarkdownNote(target, address.substringAfter('#', ""))
-            else say(string(R.string.markdown_link_unavailable))
+            else resolveWikiNote(address)?.let { openMarkdownNote(it.destination, address.substringAfter('#', "")) }
+                ?: say(string(R.string.markdown_link_unavailable))
         } else if (relative != null) {
             if (relative.startsWith('#')) {
                 jumpToMarkdownHeading(Uri.decode(relative.removePrefix("#")))
@@ -183,22 +185,22 @@ internal fun Editor.attachMarkdownFile(uri: Uri) = insertMarkdownAttachment { no
     val resolver = appContext.contentResolver
     val label = markdownNotes.displayName(uri) ?: string(R.string.markdown_attachment)
     val mime = resolver.getType(uri) ?: "application/octet-stream"
+    if (mime.startsWith("image/")) {
+        return@insertMarkdownAttachment markdownImageParagraph(note, label) { resolver.openInputStream(uri) }
+    }
     val path = markdownNotes.attach(note, label, mime) { out ->
         requireNotNull(resolver.openInputStream(uri)).use { markdownNotes.copyLimited(it, out) }
     } ?: return@insertMarkdownAttachment null
-    markdownAttachmentParagraph(label, path, mime.startsWith("image/"))
+    markdownAttachmentParagraph(label, path)
 }
 
-internal fun Editor.attachMarkdownBytes(bytes: ByteArray) = insertMarkdownAttachment { note ->
-    val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    val mime = options.outMimeType ?: return@insertMarkdownAttachment null
-    val path = markdownNotes.attach(note, "image.${MarkdownNoteStore.extension(mime, "png")}", mime) { output ->
-        bytes.inputStream().use { markdownNotes.copyLimited(it, output) }
+internal fun Editor.attachMarkdownImage(open: () -> InputStream?) =
+    insertMarkdownAttachment { note -> markdownImageParagraph(note, "", open) }
+
+private fun Editor.markdownImageParagraph(note: String, label: String, open: () -> InputStream?): Paragraph? =
+    markdownNotes.attachFlowImage(note, open)?.let { (image, path) ->
+        markdownAttachmentParagraph(label, path, image)
     }
-        ?: return@insertMarkdownAttachment null
-    markdownAttachmentParagraph("", path, image = true)
-}
 
 private fun Editor.insertMarkdownAttachment(copy: (String) -> Paragraph?) {
     if (!openIsMarkdown || readOnly) return
@@ -211,9 +213,12 @@ private fun Editor.insertMarkdownAttachment(copy: (String) -> Paragraph?) {
             return@launch
         }
         if (state.document !== doc || doc.path != uri || readOnly) {
-            val link = paragraph.runs.singleOrNull()?.style?.link
-            val path = MarkdownLinks.imageDestination(link) ?: MarkdownLinks.relativeDestination(link)
-            if (path != null) withContext(Dispatchers.IO) { markdownNotes.discardAttachment(uri, path) }
+            val style = paragraph.runs.single().style
+            val path = MarkdownLinks.imageDestination(style.link) ?: MarkdownLinks.relativeDestination(style.link)
+            withContext(Dispatchers.IO) {
+                style.image?.source?.file?.delete()
+                if (path != null) markdownNotes.discardAttachment(uri, path)
+            }
             return@launch
         }
         flowText.flushBurst()
@@ -221,21 +226,6 @@ private fun Editor.insertMarkdownAttachment(copy: (String) -> Paragraph?) {
         val at = CellIndex(doc.flow.paragraphs).blockAt(anchor - 1)?.let { it.last + 1 } ?: anchor
         val command = FlowEditor(doc.flow).insertParagraphs(at.coerceIn(0, doc.flow.paragraphs.size), listOf(paragraph))
         flowText.commitEdit(command, null)
-        refreshMarkdownImages()
-    }
-}
-
-internal fun Editor.refreshMarkdownImages() {
-    val doc = state.document
-    val uri = doc.path ?: return
-    val snapshot = doc.snapshot()
-    autosaveScope.launch {
-        val loaded = withContext(Dispatchers.IO) { markdownNotes.images(uri, snapshot, skip = snapshot.markdownImages.keys) }
-        if (state.document === doc && doc.path == uri) {
-            doc.markdownImages = doc.markdownImages + loaded
-            republishFlow(invalidate = true)
-            onRender()
-        } else loaded.values.forEach { it.file.delete() }
     }
 }
 

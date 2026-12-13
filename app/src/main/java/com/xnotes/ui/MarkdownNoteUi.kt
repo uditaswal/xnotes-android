@@ -207,10 +207,10 @@ internal fun openMarkdownAttachment(context: Context, uri: Uri): Boolean = runCa
     context.startActivity(intent)
 }.isSuccess
 
-internal fun markdownAttachmentParagraph(label: String, path: String, image: Boolean): Paragraph {
-    val text = if (image) "\uFFFC" + label else label
-    val link = if (image) MarkdownLinks.image(path) else MarkdownLinks.relative(path)
-    return Paragraph(mutableListOf(Run(text, CharStyle(link = link))))
+internal fun markdownAttachmentParagraph(label: String, path: String, image: com.xnotes.core.text.FlowImage? = null): Paragraph {
+    val text = if (image == null) label else com.xnotes.core.text.FlowImage.CHARACTER.toString()
+    val link = if (image == null) MarkdownLinks.relative(path) else MarkdownLinks.image(path)
+    return Paragraph(mutableListOf(Run(text, CharStyle(link = link, image = image?.copy(caption = label)))))
 }
 
 internal fun markdownPaper(source: MarkdownSource): PageStyle {

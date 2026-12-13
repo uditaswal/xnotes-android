@@ -111,12 +111,15 @@ import kotlinx.coroutines.launch
 internal val SIDE_PANEL_WIDTH = 224.dp
 
 /** The side panel's tabs; [SEARCH] is not a tab but the panel taken over by search, from the toolbar. */
-enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, SEARCH }
+enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, TASKS, SEARCH }
 
 /** The tabs along the panel's top: Annotations only on a note with a PDF. */
 private fun shownTabs(editor: Editor): List<SidePanelTab> =
-    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS) else
-        listOfNotNull(SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.ANNOTATIONS.takeIf { editor.hasPdf })
+    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.TASKS)
+    else listOfNotNull(
+        SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS,
+        SidePanelTab.ANNOTATIONS.takeIf { editor.hasPdf }, SidePanelTab.TASKS,
+    )
 
 /**
  * The side panel. The Pages tab shows page thumbnails with a per-page three-dot menu (add / copy /
@@ -180,6 +183,7 @@ fun SidePanel(
                 SidePanelTab.CONTENTS -> ContentsTab(editor)
                 SidePanelTab.BOOKMARKS -> BookmarksTab(editor)
                 SidePanelTab.ANNOTATIONS -> AnnotationsTab(editor)
+                SidePanelTab.TASKS -> TasksPanel(editor)
                 SidePanelTab.SEARCH -> SearchTab(editor)
             }
             if (tab == SidePanelTab.PAGES && editor.inPageSelectionMode) {
@@ -246,6 +250,7 @@ private fun PanelTabs(editor: Editor, current: SidePanelTab) {
         PanelTab(editor, SidePanelTab.CONTENTS, XnotesIcons.contents, stringResource(R.string.contents))
         if (SidePanelTab.BOOKMARKS in tabs) PanelTab(editor, SidePanelTab.BOOKMARKS, XnotesIcons.bookmark, stringResource(R.string.bookmarks))
         if (SidePanelTab.ANNOTATIONS in tabs) PanelTab(editor, SidePanelTab.ANNOTATIONS, XnotesIcons.markup, stringResource(R.string.annotations))
+        PanelTab(editor, SidePanelTab.TASKS, XnotesIcons.checkboxItem, stringResource(R.string.tasks_title))
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border.toComposeColor()))
 }

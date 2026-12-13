@@ -2,6 +2,9 @@ package com.xnotes.core.pdf
 
 import com.xnotes.core.geometry.Rect
 import com.xnotes.core.text.FlowFrame
+import com.xnotes.core.text.FlowImage
+import com.xnotes.core.text.Paragraph
+import com.xnotes.core.text.WikiLinks
 import com.xnotes.core.text.TextFlow
 
 /**
@@ -23,18 +26,25 @@ object FlowLinks {
     fun find(flow: TextFlow): Map<Int, List<TextLink>> {
         val found = HashMap<Int, List<TextLink>>()
         for ((i, para) in flow.paragraphs.withIndex()) {
-            val linked = linkedRuns(para.runs)
-            val written = if (para.codeLang != null) {
-                emptyList()
-            } else {
-                LinkFinder.find(para.plainText()).filter { link ->
-                    !touchesCodeOrMath(para.runs, link) && linked.none { it.start < link.end && link.start < it.end }
-                }
-            }
-            val kept = (linked + written).sortedBy { it.start }
+            val kept = find(para)
             if (kept.isNotEmpty()) found[i] = kept
         }
         return found
+    }
+
+    /** Link spans for one paragraph. Wikilinks are resolved only by the editor. */
+    fun find(para: Paragraph, includeWiki: Boolean = false): List<TextLink> {
+        val linked = linkedRuns(para.runs)
+        if (para.codeLang != null) return linked
+        val text = para.plainText().replace(FlowImage.CHARACTER, ' ')
+        fun overlaps(a: TextLink, b: TextLink) = a.start < b.end && b.start < a.end
+        val wiki = if (includeWiki) WikiLinks.find(text).filter { link ->
+            !touchesCodeOrMath(para.runs, link) && linked.none { overlaps(it, link) }
+        } else emptyList()
+        val bare = LinkFinder.find(text).filter { link ->
+            !touchesCodeOrMath(para.runs, link) && linked.none { overlaps(it, link) } && wiki.none { overlaps(it, link) }
+        }
+        return (linked + wiki + bare).sortedBy { it.start }
     }
 
     /** The stretches of [runs] linked to an address, neighbouring runs with the same one joined. */

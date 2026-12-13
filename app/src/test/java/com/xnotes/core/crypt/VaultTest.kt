@@ -116,4 +116,37 @@ class VaultTest {
             assertEquals("The vault is locked.", e.message)
         }
     }
+
+    @Test
+    fun aLargeNoteStreamsThroughManyChunks() {
+        val vault = Vault.create("p".toCharArray(), words, fast).vault
+        val note = ByteArray(VaultStreams.CHUNK * 3 + 123) { (it * 31).toByte() }
+        val locked = java.io.ByteArrayOutputStream()
+        vault.lockingStream(locked).use { out -> note.toList().chunked(10_000).forEach { out.write(it.toByteArray()) } }
+        assertArrayEquals(note, vault.unlockingStream(java.io.ByteArrayInputStream(locked.toByteArray())).use { it.readBytes() })
+    }
+
+    @Test
+    fun aNoteExactlyOneChunkLongAndAnEmptyOneBothOpen() {
+        val vault = Vault.create("p".toCharArray(), words, fast).vault
+        for (size in listOf(0, VaultStreams.CHUNK, VaultStreams.CHUNK * 2)) {
+            val note = ByteArray(size) { 7 }
+            assertArrayEquals("size $size", note, vault.unlock(vault.lock(note)))
+        }
+    }
+
+    @Test
+    fun aNoteCutShortOrMissingAChunkIsRefused() {
+        val vault = Vault.create("p".toCharArray(), words, fast).vault
+        val note = ByteArray(VaultStreams.CHUNK * 2 + 5) { 1 }
+        val locked = vault.lock(note)
+        for (cut in listOf(locked.size - 1, locked.size - 40, locked.size / 2)) {
+            try {
+                vault.unlock(locked.copyOf(cut))
+                fail("a note cut to $cut bytes opened")
+            } catch (e: Exception) {
+                assertTrue(e is VaultException || e is java.io.EOFException)
+            }
+        }
+    }
 }
