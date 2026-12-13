@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="explorer_items_moved">
+        <item quantity="one">Moved %d item</item>
+        <item quantity="other">Moved %d items</item>
+    </plurals>
+    <string name="explorer_undo_move_failed">Some items could not be moved back</string>
+    <string name="explorer_show_tree">Show file tree</string>
+    <string name="explorer_hide_tree">Hide file tree</string>
+    <string name="explorer_collapse_all">Collapse all folders</string>
+    <string name="explorer_collapse_folder">Collapse folder</string>
+    <string name="explorer_rename_failed">Couldn’t rename that item</string>
+    <string name="explorer_resize_tree">Resize file tree</string>
+    <string name="explorer_narrow_tree">Make file tree narrower</string>
+    <string name="explorer_widen_tree">Make file tree wider</string>
+    <string name="explorer_root_notes">Notes</string>
+</resources>

@@ -5874,19 +5874,31 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return copied
     }
 
+    /** Keeps explorer moves and their undo alive when the user switches panes. */
+    internal fun launchExplorerMove(block: suspend () -> Unit) {
+        autosaveScope.launch { block() }
+    }
+
     /**
      * Moves [entries] into [targetParentDocId], each from the folder it was listed in, carrying their colour
      * codes from the old folder's sidecar to the new one's. A folder never moves into itself. Returns how many
      * ended up in the target. IO.
      */
-    fun moveEntriesInto(treeUri: String, entries: List<BrowseEntry>, targetParentDocId: String): Int {
+    fun moveEntriesInto(
+        treeUri: String,
+        entries: List<BrowseEntry>,
+        targetParentDocId: String,
+        onMoved: (before: BrowseEntry, after: BrowseEntry) -> Unit = { _, _ -> },
+    ): Int {
         val carried = HashMap<String, Rgba?>()
         val cleared = HashMap<String, HashMap<String, Rgba?>>()
         var moved = 0
         for (e in entries) {
             if (e.parentDocId == targetParentDocId) { moved++; continue }
             if (e.isDir && com.xnotes.core.util.DocKeys.within(targetParentDocId, browseDocId(e.documentUri))) continue
-            val name = moveDocumentAs(treeUri, e.documentUri, e.name, e.isDir, e.parentDocId, targetParentDocId) ?: continue
+            val name = moveDocumentAs(treeUri, e.documentUri, e.name, e.isDir, e.parentDocId, targetParentDocId) { uri, landed ->
+                onMoved(e, e.copy(documentUri = uri, name = landed, parentDocId = targetParentDocId))
+            } ?: continue
             moved++
             val c = e.color ?: continue
             carried[name] = c
@@ -5895,6 +5907,21 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         for ((parent, changes) in cleared) setItemColors(treeUri, parent, changes)
         setItemColors(treeUri, targetParentDocId, carried)
         return moved
+    }
+
+    /** Restores one explorer move, keeping a newer file with the original name intact. IO. */
+    internal fun restoreMovedEntry(treeUri: String, before: BrowseEntry, after: BrowseEntry): Int {
+        val current = browseChildren(treeUri, after.parentDocId)
+            .firstOrNull { it.documentUri == after.documentUri && it.name == after.name } ?: return 0
+        val name = moveDocumentAs(
+            treeUri, current.documentUri, current.name, current.isDir, current.parentDocId, before.parentDocId,
+            restoreName = before.name,
+        ) ?: return 0
+        current.color?.let { color ->
+            setItemColors(treeUri, current.parentDocId, mapOf(current.name to null))
+            setItemColors(treeUri, before.parentDocId, mapOf(name to color))
+        }
+        return if (name == before.name) 1 else 0
     }
 
     /**
@@ -5961,6 +5988,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Moves [sourceUri] into [targetParentDocId], as "Name (2)" when its [name] is taken there; returns the name it landed under. IO. */
     private fun moveDocumentAs(
         treeUri: String, sourceUri: String, name: String, isDir: Boolean, sourceParentDocId: String, targetParentDocId: String,
+        restoreName: String? = null,
+        onMoved: (uri: String, name: String) -> Unit = { _, _ -> },
     ): String? = runCatching {
         if (sourceParentDocId == targetParentDocId) return@runCatching name
         val tree = android.net.Uri.parse(treeUri)
@@ -5969,26 +5998,38 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val target = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, targetParentDocId)
         var uri = android.net.Uri.parse(sourceUri)
         val taken = childRows(tree, targetParentDocId).mapTo(HashSet()) { it.second.lowercase() }
-        // The rename happens where the file is now, so the new name has to be free in both folders.
+        if (restoreName != null && restoreName.lowercase() in taken) return@runCatching null
+        // On the way back, keep the current name in the source folder so an item that caused the
+        // original clash can stay there. Restore the old name after the move.
         val free = if (name.lowercase() in taken) {
             freeName(name, taken + childRows(tree, sourceParentDocId).map { it.second.lowercase() }, splitExtension = !isDir)
         } else {
             name
         }
         if (free != name) uri = android.provider.DocumentsContract.renameDocument(resolver, uri, free) ?: return@runCatching null
-        val newUri = runCatching { android.provider.DocumentsContract.moveDocument(resolver, uri, sourceParent, target) }.getOrNull()
-        if (newUri == null) {
+        val movedUri = runCatching { android.provider.DocumentsContract.moveDocument(resolver, uri, sourceParent, target) }.getOrNull()
+        if (movedUri == null) {
             if (free != name) runCatching { android.provider.DocumentsContract.renameDocument(resolver, uri, name) }
             return@runCatching null
         }
-        // A provider may still have picked a name of its own, so the one it gave is the one kept.
-        val landed = if (free != name) queryDisplayName(newUri) ?: free else name
+        var newUri = movedUri
+        var landed = queryDisplayName(movedUri) ?: free
+        if (restoreName != null && landed != restoreName) {
+            val renamed = runCatching {
+                android.provider.DocumentsContract.renameDocument(resolver, movedUri, restoreName)
+            }.getOrNull()
+            if (renamed != null) {
+                newUri = renamed
+                landed = queryDisplayName(renamed) ?: restoreName
+            }
+        }
         if (state.document.path == sourceUri) {
             state.document.path = newUri.toString()
             if (autosaveUri == sourceUri) autosaveUri = newUri.toString()
             if (landed != name) { state.document.displayName = landed; title = state.document.title }
         }
         onDocumentMoved(sourceUri, newUri.toString(), landed.takeIf { it != name })
+        onMoved(newUri.toString(), landed)
         landed
     }.getOrNull()
 
