@@ -31,3 +31,6 @@ keystore.properties
 # Local tooling output
 graphify-out/
 rust/target/
+
+# Private planning notes (kept local, not published)
+docs/fork/

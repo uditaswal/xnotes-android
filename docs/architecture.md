@@ -1,0 +1,88 @@
+# Architecture of the added features
+
+This describes what was added on top of the original app, how it fits the existing layers, and
+where its code lives. It is meant for reviewers and for anyone extending these features.
+
+## Principles
+
+1. **Offline by default.** The `foss` flavour has no INTERNET permission. The `full` flavour adds
+   it (in `app/src/full/AndroidManifest.xml` only) to download a handwriting model once.
+2. **Files stay portable.** Notes are ordinary files in the user's folder. Typed notes are plain
+   `.md` that Obsidian and other editors open; images sit in `attachments/` beside them, linked by
+   relative paths.
+3. **Nothing heavy runs in the background.** Recognition, OCR and indexing run on demand, off the
+   UI thread, with bounded memory, and release their models afterwards.
+4. **Rust only where it earns its place.** The PDF engine work (text editing, redaction, OCR) uses
+   pdfcraft's proven Rust code. Everything else is Kotlin.
+
+## Layers
+
+```
+ui (Compose)        explorer tree and drag and drop, editor, tasks, lock dialogs, PDF tools
+canvas              CanvasView, interaction, flow text on ruled paper
+platform (Android)  storage, PDFium (C++/JNI), PdfKit (Rust/JNI), Keystore + biometrics,
+                    ML Kit ink (full flavour), OCR
+core (pure Kotlin)  model, text, pdf, history, md, tasks, crypt, legal, handwriting
+rust/xnotes-pdfkit  cdylib over pdfcraft crates: edit, redact, organize, ocr
+```
+
+`core` has no Android imports and is covered by JVM unit tests under `app/src/test`; `platform`
+adapts Android; `canvas` and `ui` sit on top. New code goes in new files, with only small hooks
+into the large existing ones (`ui/Editor.kt`, `EditorActivity.kt`, `canvas/CanvasState.kt`). New
+strings live in `res/values/strings_<feature>.xml`.
+
+## Features
+
+### PDF text editing and redaction (`rust/xnotes-pdfkit`, `platform/PdfKit*.kt`, `ui/PdfEdit*.kt`)
+The crate wraps pdfcraft behind a JSON-answering JNI surface (`PdfKitNative`). A session holds the
+document with a 32-step undo. Text edits rewrite the page's own glyph operators, so untouched rows
+keep their kerning. A subset font is completed from a full face when it lacks a letter, else the
+glyph is drawn as an outline from a fallback; pages do not reflow as a whole. True redaction
+removes text, image pixels and vector paths under the marked area and forces a full (not
+incremental) save so nothing recoverable remains. The crate builds with cargo-ndk through the
+`buildRustPdfKit` Gradle task; when cargo-ndk is missing, `PdfKit.available` is false and the
+menu items hide.
+
+### PDF pages, signatures, stamps (`core/legal/`, `ui/PdfPages*.kt`, `ui/Signature*.kt`)
+Insert blank or template sheets, reusable signatures, Bates numbering, page and date stamps,
+exhibit labels, and splitting a PDF.
+
+### Explorer tree and drag and drop (`ui/ExplorerTree*.kt`, `ui/ExplorerDrag*.kt`, `core/util/ExplorerTree.kt`)
+An Obsidian-style folder tree, breadcrumbs, and long-press drag and drop of notes and folders
+across the explorer layouts, tree nodes and breadcrumbs.
+
+### Markdown notes and editing (`core/md/`, flow-text additions)
+A `.md` document kind on the existing flow engine, with YAML frontmatter, `attachments/`, wikilinks
+and backlinks, and Markdown export of `.xnote` files. Editing adds table handles (Enter adds a
+row, Tab a column), slash-menu items, embedded images, link and video cards, and text that snaps to
+the rules of a ruled sheet.
+
+### Tasks (`core/tasks/`)
+Tasks are Markdown (`- [ ]`) with a due-date chip, nested subtasks and `[[links]]`, a Tasks view,
+a date picker and optional reminders.
+
+### Locks (`core/crypt/`, `platform/Vault*.kt`, `ui/Vault*.kt`)
+A random 256-bit vault key is stored only wrapped, in `.xnotes-vault/keys.bin`, in the notes
+folder. It is wrapped three ways: by a password (PBKDF2-HMAC-SHA256, 600k iterations), by a
+24-word BIP-39 recovery phrase, and, per device, by an Android Keystore key that needs biometrics.
+Each locked note has its own random key wrapped by the vault key; content is AES-256-GCM in 64 KiB
+chunks whose authentication detects truncation and reordering. Locked notes keep their names and
+are recognised by a 7-byte magic. Decryption and sealing hook only at the note read and write
+paths. A locked folder is a marker file plus its sealed notes. PDFs are not lockable. Synced
+copies are ciphertext.
+
+### Handwriting to text (`core/handwriting/`, `platform/Handwriting*.kt`, `src/full`)
+`InkLines` groups strokes into text lines so a recogniser reads one line at a time.
+`HandwritingProvider` is declared once per flavour: `foss` returns no engine; `full` returns an ML
+Kit Digital Ink engine whose English model downloads once over Wi-Fi. "Convert to text" appears in
+the selection menu and swaps the strokes for a text box as one undo step.
+
+### OCR (`rust/xnotes-pdfkit/src/ocr.rs`, `platform/PdfOcr.kt`)
+Scanned PDFs are drawn with the framework `PdfRenderer`, read by pdfcraft's `ocrs` engine, and the
+words are kept in a sidecar keyed by the PDF's content hash, leaving the PDF untouched. The two
+models (about 12 MB) are fetched into the app's assets by `tools/fetch-ocr-models.sh`, loaded for
+a run and dropped after it.
+
+## Sync
+The app stays offline. A sync app mirrors the notes folder; the app's part is to notice external
+changes, recognise conflict copies and explain the setup.

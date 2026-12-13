@@ -1,6 +1,6 @@
 # Agent rules for this fork
 
-Read `docs/fork/PLAN.md` first: it holds the goal, the architecture and the task list. These
+Read `docs/architecture.md` first for the architecture of the added features (a local `docs/fork/PLAN.md` may also hold the task list). These
 rules bind every coding agent working on this repository (Codex and Claude alike).
 
 ## 1. This machine has 4 GB of RAM
