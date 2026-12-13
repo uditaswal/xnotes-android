@@ -111,14 +111,14 @@ import kotlinx.coroutines.launch
 internal val SIDE_PANEL_WIDTH = 224.dp
 
 /** The side panel's tabs; [SEARCH] is not a tab but the panel taken over by search, from the toolbar. */
-enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, TASKS, NOTES, SEARCH }
+enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, TASKS, NOTES, TIME, SEARCH }
 
 /** The tabs along the panel's top: Annotations only on a note with a PDF. */
 private fun shownTabs(editor: Editor): List<SidePanelTab> =
-    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.TASKS, SidePanelTab.NOTES)
+    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
     else listOfNotNull(
         SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS,
-        SidePanelTab.ANNOTATIONS.takeIf { editor.hasPdf }, SidePanelTab.TASKS, SidePanelTab.NOTES,
+        SidePanelTab.ANNOTATIONS.takeIf { editor.hasPdf }, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME,
     )
 
 /**
@@ -185,6 +185,7 @@ fun SidePanel(
                 SidePanelTab.ANNOTATIONS -> AnnotationsTab(editor)
                 SidePanelTab.TASKS -> TasksPanel(editor)
                 SidePanelTab.NOTES -> NoteSearchPanel(editor)
+                SidePanelTab.TIME -> TimeLogPanel(editor)
                 SidePanelTab.SEARCH -> SearchTab(editor)
             }
             if (tab == SidePanelTab.PAGES && editor.inPageSelectionMode) {
@@ -253,6 +254,7 @@ private fun PanelTabs(editor: Editor, current: SidePanelTab) {
         if (SidePanelTab.ANNOTATIONS in tabs) PanelTab(editor, SidePanelTab.ANNOTATIONS, XnotesIcons.markup, stringResource(R.string.annotations))
         PanelTab(editor, SidePanelTab.TASKS, XnotesIcons.checkboxItem, stringResource(R.string.tasks_title))
         PanelTab(editor, SidePanelTab.NOTES, XnotesIcons.search, stringResource(R.string.note_search_title))
+        PanelTab(editor, SidePanelTab.TIME, XnotesIcons.clock, stringResource(R.string.time_log_title))
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border.toComposeColor()))
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="time_log_title">Time</string>
+    <string name="time_log_matter">Matter</string>
+    <string name="time_log_what">What for</string>
+    <string name="time_log_start">Start timer</string>
+    <string name="time_log_stop">Stop</string>
+    <string name="time_log_empty">No time logged yet</string>
+    <string name="time_log_copy">Copy time sheet</string>
+    <string name="time_log_copied">Time sheet copied as Markdown</string>
+    <string name="time_log_hours">%1$s h</string>
+</resources>
