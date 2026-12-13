@@ -4287,6 +4287,22 @@ class InteractionController(
         maybeSwitchBackAfterSelect()
     }
 
+    /** Put a sticky note, a small coloured text box, down at [content] and open it for typing. */
+    fun addStickyNoteAt(content: Pt) {
+        val pageIndex = state.pageIndexAtContent(content) ?: state.currentPageIndex()
+        val page = state.document.pages.getOrNull(pageIndex) ?: return
+        val item = TextItem(Pt(content.x, content.y), width = STICKY_WIDTH, text = "", rgba = STICKY_INK, pointSize = 15.0, measurer = textMeasurer)
+        item.box = com.xnotes.core.model.BoxStyle(fill = STICKY_FILL, border = STICKY_EDGE, borderWidth = 1.0, corner = 6.0)
+        item.ruling = page.flowRuling(state.document)
+        page.items.add(item)
+        history.push(AddItem(page, item))
+        state.document.dirty = true
+        setSelection(listOf(Selected(pageIndex, item)))
+        refreshSelectionMenu()
+        onContentChanged()
+        editSelectedText()
+    }
+
     /** The selected pen strokes as plain ink, for handwriting recognition; empty if none. */
     fun selectedInk(): List<com.xnotes.core.handwriting.InkStroke> =
         selection.mapNotNull { it.item as? com.xnotes.core.model.Stroke }.filter { it.sampleCount > 0 }.map { st ->
@@ -5389,6 +5405,10 @@ class InteractionController(
 
         /** Content px a duplicate lands from its original, so the copy is visibly a copy. */
         const val DUPLICATE_NUDGE = 24.0
+        const val STICKY_WIDTH = 220.0
+        val STICKY_FILL = com.xnotes.core.model.Rgba(255, 236, 139)
+        val STICKY_EDGE = com.xnotes.core.model.Rgba(214, 190, 74)
+        val STICKY_INK = com.xnotes.core.model.Rgba(48, 42, 12)
 
         /** Pen-up reduction tolerance, viewport px at the draw zoom (see [simplifyForCommit]). */
         const val SIMPLIFY_EPS = 0.2
