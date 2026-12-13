@@ -28,4 +28,9 @@
     <string name="pdf_pages_bottom_left">Bottom left</string>
     <string name="pdf_pages_bottom_center">Bottom center</string>
     <string name="pdf_pages_bottom_right">Bottom right</string>
+    <string name="pdf_pages_exhibit">Exhibit label</string>
+    <string name="pdf_pages_exhibit_prefix">Exhibit</string>
+    <string name="pdf_pages_exhibit_letters">Letters</string>
+    <string name="pdf_pages_exhibit_numbers">Numbers</string>
+    <string name="pdf_pages_exhibit_suffix">Exhibit identifier</string>
 </resources>
