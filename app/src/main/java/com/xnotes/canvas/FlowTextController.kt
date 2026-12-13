@@ -112,6 +112,9 @@ class FlowTextController(
     /** Whether typed markdown markers convert (the text tool's Markdown shortcuts toggle). */
     var markdownInput = true
 
+    var portableMarkdown: () -> Boolean = { false }
+    var openLinkAt: (Pt) -> Boolean = { false }
+
     /** Whether "/" opens the command menu (the text tool's Slash commands toggle). */
     var slashCommands = true
 
@@ -386,6 +389,7 @@ class FlowTextController(
                 commitEdit(FlowEditor(surface.flow).toggleChecked(hit.paraIndex), null)
             }
             is FlowHit.Caret -> {
+                if (viewport.distanceTo(pressViewport) < DOUBLE_TAP_SLOP && openLinkAt(content)) return
                 val isDouble = timeMs - lastTapAtMs < DOUBLE_TAP_MS &&
                     viewport.distanceTo(lastTapViewport) < DOUBLE_TAP_SLOP
                 lastTapAtMs = timeMs
@@ -521,7 +525,22 @@ class FlowTextController(
                 burstPara = para
                 burstBefore = ParaSnapshot.of(para)
             }
-            val (_, caret) = FlowEditor(flow).replaceRange(r, text, effStyle)
+            val editor = FlowEditor(flow)
+            var (_, caret) = editor.replaceRange(r, text, effStyle)
+            if (box == null && portableMarkdown() && text.endsWith(']') && para.codeLang == null) {
+                val wiki = com.xnotes.core.md.MarkdownLinks.endingAt(para.plainText(), caret.offset)
+                if (wiki != null) {
+                    val start = FlowPos(caret.para, wiki.range.first)
+                    val base = editor.styleAtRangeStart(FlowRange(start, caret))
+                    if (!base.code && !base.math && base.link == null) {
+                        val source = wiki.groupValues[1]
+                        val label = com.xnotes.core.md.MarkdownLinks.wikiLabel(source)
+                        val linked = base.copy(link = com.xnotes.core.md.MarkdownLinks.wiki(source))
+                        caret = editor.replaceRange(FlowRange(start, caret), label, linked).second
+                        mirrorStale = true
+                    }
+                }
+            }
             surface.changed(active)
             burstExtras += surface.grow()
             selection = FlowRange.caret(caret)

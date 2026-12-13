@@ -688,7 +688,11 @@ private fun EditorScreen(
     /** Open the "Save as" picker for [target], remembering which pane its result belongs to. */
     fun launchSaveAs(target: Editor) {
         savePane = target
-        if (target.openIsPdf) createPdfLauncher.launch("${target.title}.pdf") else createLauncher.launch("${target.title}.xnote")
+        when {
+            target.openIsPdf -> createPdfLauncher.launch("${target.title}.pdf")
+            target.openIsMarkdown -> createLauncher.launch("${target.title}.md")
+            else -> createLauncher.launch("${target.title}.xnote")
+        }
     }
 
     fun saveOrPrompt() {

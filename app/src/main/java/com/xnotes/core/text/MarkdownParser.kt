@@ -1,5 +1,7 @@
 package com.xnotes.core.text
 
+import com.xnotes.core.md.MarkdownLinks
+
 import com.xnotes.core.model.Rgba
 import com.xnotes.core.pdf.LinkFinder
 import org.commonmark.ext.footnotes.FootnoteDefinition
@@ -106,12 +108,17 @@ object MarkdownParser {
         }
     }
 
+    private val HTML_BREAK = Regex("<br\\s*/?>", RegexOption.IGNORE_CASE)
+
     private val FENCE_LANG = Regex("^[A-Za-z0-9+#-]*")
 
     /** LaTeX's page breaks, which is how markdown headed for print writes one. */
     private val PAGE_BREAK = Regex("\\s*\\\\(pagebreak|newpage)\\s*")
 
-    private val parser: Parser by lazy {
+    private val parser by lazy { parserFor(portable = false) }
+    private val portableParser by lazy { parserFor(portable = true) }
+
+    private fun parserFor(portable: Boolean): Parser =
         Parser.builder()
             .extensions(
                 listOf(
@@ -128,9 +135,9 @@ object MarkdownParser {
             .customBlockParserFactory(MathBlockFactory())
             .customInlineContentParserFactory(DollarMathFactory())
             .customInlineContentParserFactory(BracketMathFactory())
+            .apply { if (portable) customInlineContentParserFactory(WikiLinkFactory()) }
             .includeSourceSpans(IncludeSourceSpans.BLOCKS)
             .build()
-    }
 
     /**
      * Parse [text] into flow paragraphs; pipe tables take [tableStyle] (with its header row on),
@@ -140,10 +147,13 @@ object MarkdownParser {
         text: String,
         tableStyle: TableStyle = TableStyle(),
         highlight: Rgba = CharStyle.DEFAULT_HIGHLIGHT,
+        portable: Boolean = false,
     ): List<Paragraph> =
-        Emitter(tableStyle, highlight).apply { blocks(parser.parse(text), indent = 0, gaps = true) }.finish()
+        Emitter(tableStyle, highlight, portable).apply {
+            blocks((if (portable) portableParser else parser).parse(text), indent = 0, gaps = true)
+        }.finish()
 
-    private class Emitter(private val tableStyle: TableStyle, private val highlight: Rgba) {
+    private class Emitter(private val tableStyle: TableStyle, private val highlight: Rgba, private val portable: Boolean) {
         private val paras = mutableListOf<Paragraph>()
 
         /** Set by a `\pagebreak` or `\newpage` line: the next paragraph starts a page. */
@@ -176,7 +186,9 @@ object MarkdownParser {
         private fun quoted(node: Node, kind: CalloutKind?, indent: Int) {
             val outer = quote
             if (outer == null || kind != null) quote = FlowQuote(kind ?: outer?.kind)
+            val before = paras.size
             blocks(node, indent, gaps = true)
+            if (portable && kind != null && paras.size == before) emit(Paragraph(indent = indent))
             quote = outer?.let { if (kind != null) FlowQuote(it.kind) else quote }
         }
 
@@ -224,7 +236,7 @@ object MarkdownParser {
                 is IndentedCodeBlock -> code(node.literal, "", indent)
                 is MathBlock -> emit(displayParagraph(node.latex, indent))
                 is BulletList, is OrderedList -> list(node as ListBlock, indent)
-                is BlockQuote -> quoted(node, null, indent)
+                is BlockQuote -> quoted(node, if (portable) portableCallout(node) else null, indent)
                 is Alert -> quoted(node, CalloutKind.fromId(node.type), indent)
                 is ThematicBreak -> emit(Paragraph(indent = indent, rule = true))
                 is HtmlBlock -> for (line in node.literal.trimEnd('\n').split('\n')) {
@@ -235,6 +247,21 @@ object MarkdownParser {
                 is YamlFrontMatterBlock, is LinkReferenceDefinition -> Unit
                 else -> blocks(node, indent, gaps = false)
             }
+        }
+
+        /** Obsidian also accepts the lowercase spelling of an alert marker. */
+        private fun portableCallout(node: BlockQuote): CalloutKind? {
+            val paragraph = node.firstChild as? MdParagraph ?: return null
+            val marker = paragraph.firstChild as? Text ?: return null
+            val raw = marker.literal
+            if (!raw.startsWith("[!") || !raw.endsWith(']')) return null
+            val kind = CalloutKind.fromId(raw.substring(2, raw.length - 1)) ?: return null
+            when (val next = marker.next) {
+                null -> paragraph.unlink()
+                is SoftLineBreak, is HardLineBreak -> { marker.unlink(); next.unlink() }
+                else -> return null
+            }
+            return kind
         }
 
         /** [node]'s text with no styling, for recognising a line by what it says. */
@@ -376,12 +403,18 @@ object MarkdownParser {
                 for (c in 0 until cols) {
                     val runs = mutableListOf(mutableListOf<Run>())
                     row.getOrNull(c)?.let { inlines(it, CharStyle.DEFAULT, runs) }
-                    val flat = mutableListOf<Run>()
-                    for ((i, line) in runs.withIndex()) {
-                        if (i > 0) appendRun(flat, " ", CharStyle.DEFAULT)
-                        line.forEach { appendRun(flat, it.text, it.style) }
+                    if (portable) {
+                        runs.forEachIndexed { index, line ->
+                            emit(Paragraph(asTyped(line), align = aligns[c], table = table, cellStart = index == 0))
+                        }
+                    } else {
+                        val flat = mutableListOf<Run>()
+                        for ((i, line) in runs.withIndex()) {
+                            if (i > 0) appendRun(flat, " ", CharStyle.DEFAULT)
+                            line.forEach { appendRun(flat, it.text, it.style) }
+                        }
+                        emit(Paragraph(asTyped(flat), align = aligns[c], table = table, cellStart = true))
                     }
-                    emit(Paragraph(asTyped(flat), align = aligns[c], table = table, cellStart = true))
                 }
             }
         }
@@ -399,11 +432,21 @@ object MarkdownParser {
                     is StrongEmphasis -> inlines(node, style.copy(bold = true), lines)
                     is Strikethrough -> inlines(node, style.copy(strike = true), lines)
                     is Marked -> inlines(node, style.copy(highlight = highlight), lines)
-                    is Link -> inlines(node, linkTarget(node.destination.orEmpty())?.let { style.copy(link = it) } ?: style, lines)
-                    is Image -> inlines(node, style, lines)
+                    is Link -> {
+                        val destination = node.destination.orEmpty()
+                        val address = if (portable && linkTarget(destination) != destination) MarkdownLinks.relative(destination)
+                            else linkTarget(destination)
+                        inlines(node, if (address != null) style.copy(link = address) else style, lines)
+                    }
+                    is WikiLink -> runs.add(Run(MarkdownLinks.wikiLabel(node.source), style.copy(link = MarkdownLinks.wiki(node.source))))
+                    is Image -> if (portable) {
+                        runs.add(Run("\uFFFC" + plain(node), style.copy(link = MarkdownLinks.image(node.destination.orEmpty()))))
+                    } else inlines(node, style, lines)
                     is SoftLineBreak -> appendRun(runs, " ", style)
                     is HardLineBreak -> lines += mutableListOf<Run>()
-                    is HtmlInline -> appendRun(runs, node.literal, style)
+                    is HtmlInline -> if (portable && HTML_BREAK.matches(node.literal)) {
+                        lines += mutableListOf<Run>()
+                    } else appendRun(runs, node.literal, style)
                     is FootnoteReference -> appendRun(runs, "[^${node.label}]", style)
                     is TaskListItemMarker -> Unit
                     else -> inlines(node, style, lines)
@@ -498,6 +541,29 @@ object MarkdownParser {
     // --- maths ---
 
     /** A formula met inline: its LaTeX, and whether it was written in display form. */
+    private class WikiLink(val source: String) : CustomNode()
+
+    private class WikiLinkFactory : InlineContentParserFactory {
+        override fun getTriggerCharacters() = setOf('[')
+
+        override fun create(): InlineContentParser = InlineContentParser { state ->
+            val scanner = state.scanner()
+            if (!scanner.next("[[")) return@InlineContentParser ParsedInline.none()
+            val body = StringBuilder()
+            while (!scanner.next("]]")) {
+                val ch = scanner.peek()
+                if (ch == Scanner.END || ch == '\n' || ch == '[' || ch == ']') {
+                    return@InlineContentParser ParsedInline.none()
+                }
+                body.append(ch)
+                scanner.next()
+            }
+            val source = body.toString()
+            if (MarkdownLinks.wikiAddress(source).isBlank()) ParsedInline.none()
+            else ParsedInline.of(WikiLink(source), scanner.position())
+        }
+    }
+
     private class MathInline(val latex: String, val display: Boolean) : CustomNode()
 
     /** A display equation written as a block: `$$` or `\[` on a line of its own, closed the same way. */

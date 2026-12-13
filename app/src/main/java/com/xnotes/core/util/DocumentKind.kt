@@ -17,6 +17,9 @@ enum class DocumentKind(val extension: String) {
 
     /** A PDF: a paged notebook too, one that keeps its note inside it once it has been written on. */
     PDF("pdf"),
+
+    /** A portable plain-text note. */
+    MARKDOWN("md"),
     ;
 
     /** The extension with its dot, as it appears at the end of a file name. */

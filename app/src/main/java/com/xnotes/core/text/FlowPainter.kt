@@ -272,10 +272,16 @@ object FlowPainter {
                 }
                 if (tag) r.beginMark(Mark.FlowText(para, seg.start, seg.end))
             }
-            if (seg.math) {
+            val image = seg.image
+            val box = seg.box
+            if (image != null && box != null) {
+                r.drawImage(image, Rect(seg.x, line.baseline - box.ascent, box.width, box.height))
+            } else if (seg.math) {
                 if (math) drawFormula(r, line, seg, color)
             } else {
-                r.drawTextRun(seg.text, seg.x, line.baseline, seg.font, color)
+                val text = if (com.xnotes.core.md.MarkdownLinks.imageDestination(seg.style.link) == null) seg.text
+                    else seg.text.removePrefix("\uFFFC").ifEmpty { "▧" }
+                r.drawTextRun(text, seg.x, line.baseline, seg.font, color)
             }
             if (tag) r.endMark()
         }

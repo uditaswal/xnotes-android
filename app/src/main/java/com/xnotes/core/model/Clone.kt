@@ -83,6 +83,9 @@ fun Document.deepCopy(measurer: TextMeasurer): Document = Document(
     templates = templates,
     templatePackages = templatePackages,
     newPageSize = newPageSize,
+    markdownSource = markdownSource,
+    markdownPaperEdited = markdownPaperEdited,
+    markdownImages = markdownImages,
 )
 
 /**
@@ -116,4 +119,7 @@ fun Document.snapshot(): Document = Document(
     templates = templates,
     templatePackages = templatePackages,
     newPageSize = newPageSize,
+    markdownSource = markdownSource,
+    markdownPaperEdited = markdownPaperEdited,
+    markdownImages = markdownImages,
 )

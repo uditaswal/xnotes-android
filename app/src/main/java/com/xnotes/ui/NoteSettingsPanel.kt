@@ -83,7 +83,7 @@ import kotlin.math.roundToInt
  * control their popups had.
  */
 
-private enum class NotePage(val depth: Int) { HOME(0), STYLES(1), MARGINS(1), VIEW(1), LIMITS(1), CUSTOMIZE(2), FILTERS(2) }
+private enum class NotePage(val depth: Int) { HOME(0), STYLES(1), MARGINS(1), VIEW(1), LIMITS(1), MARKDOWN_INFO(1), CUSTOMIZE(2), FILTERS(2) }
 
 /** The gear and its panel; [onOpenChange] hears it open and shut, as the reading islands must to stay up meanwhile. */
 @Composable
@@ -140,6 +140,7 @@ private fun NotePanel(
             NotePage.VIEW -> ViewPage(editor, view, onBack = { page = NotePage.HOME }, onFilters = { page = NotePage.FILTERS })
             NotePage.FILTERS -> FiltersPage(editor, view) { page = NotePage.VIEW }
             NotePage.LIMITS -> LimitsPage(editor) { page = NotePage.HOME }
+            NotePage.MARKDOWN_INFO -> MarkdownNoteInfo(editor) { page = NotePage.HOME }
         }
     }
 }
@@ -201,6 +202,17 @@ private fun ColumnScope.HomePage(editor: Editor, fullscreen: Boolean, onToggleFu
     }
     PanelGap()
     PanelCard(padding = PaddingValues(0.dp)) {
+        if (editor.openIsMarkdown) {
+            NavRow(stringResource(R.string.markdown_note_info), "", onClick = { go(NotePage.MARKDOWN_INFO) }) {
+                Icon(XnotesIcons.info, null)
+            }
+            CardDivider(60.dp)
+        } else if (editor.canExportMarkdown) {
+            NavRow(stringResource(R.string.markdown_export), "", onClick = { close(); editor.exportAsMarkdown() }) {
+                Icon(XnotesIcons.markdownFile, null)
+            }
+            CardDivider(60.dp)
+        }
         // Styles and Margins change the pages, which a read-only note leaves as they are.
         if (!editor.readOnly) {
             NavRow(stringResource(R.string.title_styles), stylesSubtitle(editor), onClick = { go(NotePage.STYLES) }) { StylesPreview(editor) }
@@ -514,7 +526,7 @@ private fun StylesPage(editor: Editor, s: StylesState, onImportTemplate: () -> U
     }
 
     PanelHeader(stringResource(R.string.title_styles), onBack, onReset = if (s.tab == 0) ({ editor.resetDocumentStyle(s.memory); s.synced(editor) }) else null)
-    PanelSegmented(listOf(stringResource(R.string.all_pages), stringResource(R.string.current_page)), s.tab, { s.tab = it })
+    if (!editor.openIsMarkdown) PanelSegmented(listOf(stringResource(R.string.all_pages), stringResource(R.string.current_page)), s.tab, { s.tab = it })
 
     Spacer(Modifier.height(12.dp))
     MenuCard(listOf {

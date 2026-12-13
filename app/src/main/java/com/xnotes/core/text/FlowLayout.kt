@@ -48,6 +48,16 @@ class BrokenLine(
  */
 class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypesetter? = null) {
 
+    /** Local Markdown images available to this layout pass. */
+    var markdownImages: Map<String, com.xnotes.core.model.ImageData> = emptyMap()
+        set(value) {
+            if (field !== value) {
+                field = value
+                shapes.clear()
+                breaks.clear()
+            }
+        }
+
     /**
      * Derived syntax-highlight colours for a code paragraph (start-sorted char
      * spans), or null for none. Installed by the host; read at placement time so
@@ -166,7 +176,11 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             // Shown as source (revealed, or refused) it is its own text again. One
             // still being set holds a guess at its box until the real one lands.
             var box: MathBox? = null
-            if (run.style.math) {
+            val image = com.xnotes.core.md.MarkdownLinks.imageDestination(run.style.link)?.let(markdownImages::get)
+            if (image != null && run.text.isNotEmpty()) {
+                val scale = minOf(1.0, 360.0 / image.width, 280.0 / image.height)
+                box = MathBox(image.width * scale, image.height * scale, 0.0)
+            } else if (run.style.math) {
                 val ts = math
                 mathShow[i] = when {
                     offset == reveal -> MathShow.SOURCE
@@ -861,11 +875,18 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             if (to > from) {
                 val font = shape.runFonts[r]
                 val style = para.runs[r].style
-                if (style.underline || style.strike || style.highlight != null || style.code || style.link != null) {
+                val image = com.xnotes.core.md.MarkdownLinks.imageDestination(style.link)?.let(markdownImages::get)
+                if (image == null && (style.underline || style.strike || style.highlight != null || style.code || style.link != null)) {
                     decos.add(Deco(xs[from - bl.startChar], xs[to - bl.startChar], font, style))
                 }
                 // A formula is one segment whatever is inside it: splitting at its
                 // spaces would hand the painter pieces of LaTeX to set separately.
+                if (image != null && shape.mathBox[r] != null) {
+                    segs.add(Seg(shape.text.substring(from, to), xs[from - bl.startChar], font, style,
+                        start = from, box = shape.mathBox[r], image = image))
+                    runStart = runEnd
+                    continue
+                }
                 val show = shape.mathShow[r]
                 if (show == MathShow.FORMULA || show == MathShow.PENDING) {
                     segs.add(

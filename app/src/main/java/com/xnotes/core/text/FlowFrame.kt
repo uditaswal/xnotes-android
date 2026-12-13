@@ -35,6 +35,7 @@ class Seg(
     val start: Int = 0,
     val box: MathBox? = null,
     val pending: Boolean = false,
+    val image: com.xnotes.core.model.ImageData? = null,
 ) {
     /** The paragraph-local character just past this fragment. */
     val end: Int get() = start + text.length
