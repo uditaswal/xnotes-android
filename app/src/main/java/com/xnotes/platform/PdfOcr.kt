@@ -28,7 +28,7 @@ class PdfOcr(private val context: Context) {
     fun available(): Boolean = PdfKit.available && modelsPacked()
 
     private fun modelsPacked() = runCatching {
-        context.assets.list("ocr")?.containsAll(listOf("text-detection.rten", "text-recognition.rten")) == true
+        context.assets.list("ocr")?.toList()?.containsAll(listOf("text-detection.rten", "text-recognition.rten")) == true
     }.getOrDefault(false)
 
     /** Words per page already read for [key], or null when the PDF has not been read yet. */

@@ -160,7 +160,7 @@ internal fun Editor.followMarkdownLink(link: String): Boolean {
             }
             if (currentUri != origin) return@launch
             if (target != null) openMarkdownNote(target, address.substringAfter('#', ""))
-            else resolveWikiNote(address)?.let { openMarkdownNote(it.destination, address.substringAfter('#', "")) }
+            else browseRoot?.let { taskWikiNote(appContext.contentResolver, it, address.substringBefore('#')) }?.let { openMarkdownNote(it.destination, address.substringAfter('#', "")) }
                 ?: say(string(R.string.markdown_link_unavailable))
         } else if (relative != null) {
             if (relative.startsWith('#')) {

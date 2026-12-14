@@ -19,7 +19,7 @@ fun Page.flowRuling(doc: Document): RuledSnap? {
     return step.takeIf { it.isFinite() && it > 0.0 }?.let { RuledSnap(it) }
 }
 
-fun Page.flowBox(doc: Document): PageBox = PageBox(sourceWidth, sourceHeight, flowRuling(doc))
+fun Page.flowBox(doc: Document): PageBox = PageBox(width, height, flowRuling(doc))
 
 /** Refresh the boxes when the page is loaded or its ruling changes. */
 fun Page.syncTextRuling(doc: Document) {

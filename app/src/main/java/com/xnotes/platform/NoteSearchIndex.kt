@@ -4,7 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
-import com.xnotes.core.search.SearchQuery
+import com.xnotes.core.search.NoteSearchQuery
 
 /** One search hit: the note, which page of it matched, and a short excerpt with the match marked. */
 data class SearchHit(val uri: String, val title: String, val page: Int, val snippet: String)
@@ -57,7 +57,7 @@ class NoteSearchIndex(context: Context) : SQLiteOpenHelper(context.applicationCo
     }
 
     fun search(input: String, limit: Int = 50): List<SearchHit> {
-        val match = SearchQuery.toMatch(input) ?: return emptyList()
+        val match = NoteSearchQuery.toMatch(input) ?: return emptyList()
         return readableDatabase.rawQuery(
             "SELECT p.uri, n.title, p.page, snippet(pages, '[', ']', '…', 2, 12) " +
                 "FROM pages p JOIN notes n ON n.uri = p.uri WHERE pages MATCH ? LIMIT ?",

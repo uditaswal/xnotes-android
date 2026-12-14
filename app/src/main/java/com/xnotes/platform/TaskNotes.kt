@@ -73,9 +73,14 @@ internal fun readTaskMarkdown(resolver: ContentResolver, source: String, name: S
         when {
             name.endsWith(".md", true) && size <= MAX_NOTE_BYTES ->
                 resolver.openInputStream(uri)?.use { readTaskBytes(it)?.toString(Charsets.UTF_8)?.removePrefix("\uFEFF") }
-            name.endsWith(".xnote", true) && size <= MAX_ARCHIVE_BYTES ->
-                val bytes = readTaskFlow(resolver, uri) ?: return null
-                if (bytes.isEmpty()) "" else TaskFlow.markdown(TextFlow().also { FlowXml.readInto(it, bytes) })
+            name.endsWith(".xnote", true) && size <= MAX_ARCHIVE_BYTES -> {
+                val bytes = readTaskFlow(resolver, uri)
+                when {
+                    bytes == null -> null
+                    bytes.isEmpty() -> ""
+                    else -> TaskFlow.markdown(TextFlow().also { FlowXml.readInto(it, bytes) })
+                }
+            }
             else -> null
         }
     }.getOrNull()

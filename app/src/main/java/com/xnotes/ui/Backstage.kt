@@ -1147,6 +1147,9 @@ private fun ExplorerSection(
     val galleryState = rememberLazyGridState()
     val listState = rememberLazyListState()
     val timelineState = rememberLazyListState()
+    val scrollNow = rememberUpdatedState<androidx.compose.foundation.gestures.ScrollableState>(
+        when (layout) { ExplorerLayout.LIST -> listState; ExplorerLayout.GALLERY -> galleryState; ExplorerLayout.TIMELINE -> timelineState; else -> gridState },
+    )
     fun toggleSelect(e: BrowseEntry) {
         val i = selection.indexOfFirst { it.documentUri == e.documentUri }
         if (i >= 0) selection.removeAt(i) else selection.add(e)

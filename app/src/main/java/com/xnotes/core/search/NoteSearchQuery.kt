@@ -7,7 +7,7 @@ package com.xnotes.core.search
  * as syntax and may reject. Each word is quoted and the last one gets a prefix star, so results
  * appear while typing. Quoted phrases stay phrases. Returns null when nothing searchable remains.
  */
-object SearchQuery {
+object NoteSearchQuery {
     fun toMatch(input: String): String? {
         val parts = ArrayList<String>()
         val phrase = Regex("\"([^\"]+)\"|(\\S+)")

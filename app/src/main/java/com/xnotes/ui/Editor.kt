@@ -824,7 +824,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Bumped when files change behind the explorer's back (an undone trash, say), so it lists again. */
     var treeVersion by mutableStateOf(0)
-        private set
+        internal set
 
     internal fun invalidateExplorerTree() { treeVersion++ }
 
@@ -1702,7 +1702,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
         }
         insertFlowParagraphs(paras)
-        if (openIsMarkdown) refreshMarkdownImages()
     }
 
     /** Paste the clipboard's text as a code block, at the caret's font size. */
@@ -2804,7 +2803,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun importFlowImage(request: FlowImageRequest, open: () -> InputStream?) {
         autosaveScope.launch {
             val image = withContext(Dispatchers.IO) {
-                com.xnotes.platform.readFlowImage(imageDir, imageCodec, open)
+                com.xnotes.platform.readFlowImage(imageDir, imageCodec, open = open)
             }
             if (image == null) {
                 message = appContext.getString(R.string.err_read_image)
@@ -2830,7 +2829,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     private fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?, target: Page?, fraction: Double) {
         if (openIsMarkdown) {
-            attachMarkdownBytes(bytes)
+            attachMarkdownImage { java.io.ByteArrayInputStream(bytes) }
             return
         }
         val file = runCatching {
@@ -9381,7 +9380,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     android.widget.Toast.makeText(appContext, R.string.hw_downloading, android.widget.Toast.LENGTH_LONG).show()
                     engine.prepare()
                 }
-                com.xnotes.core.handwriting.InkLines.group(ink).joinToString("\n") { engine.recognizeLine(it) }
+                val lines = ArrayList<String>()
+                for (line in com.xnotes.core.handwriting.InkLines.group(ink)) lines.add(engine.recognizeLine(line))
+                lines.joinToString("\n")
             } catch (e: Exception) {
                 android.widget.Toast.makeText(appContext, R.string.hw_failed, android.widget.Toast.LENGTH_SHORT).show()
                 return@launch

@@ -47,7 +47,7 @@ object OfficeCsv {
             if (inQuote) {
                 if (char == '"') {
                     val after = reader.read()
-                    if (after == '"') {
+                    if (after == '"'.code) {
                         text.append('"')
                         length++
                     } else {
