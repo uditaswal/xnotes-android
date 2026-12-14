@@ -42,11 +42,16 @@ class Tray internal constructor(private val store: JsonStore) {
     /** The Preferences sheet is open over the note. */
     var preferencesOpen by mutableStateOf(false)
 
+    /** The Files drawer is open over the note. */
+    var filesOpen by mutableStateOf(false)
+
     /** The wall clock as the tray last read it, so its cells move on as it does. */
     var now by mutableLongStateOf(System.currentTimeMillis())
         private set
 
     init {
+        // A fresh install starts with the Files entry in the tray, so the drawer is reachable at once.
+        items = listOf(TrayItem.FILES)
         restore()
     }
 
@@ -63,6 +68,7 @@ class Tray internal constructor(private val store: JsonStore) {
             TrayItem.STOPWATCH -> stopwatch = stopwatch.reset()
             TrayItem.HIDE_TOOLBAR -> toolbarHidden = false
             TrayItem.PREFERENCES -> preferencesOpen = false
+            TrayItem.FILES -> filesOpen = false
             TrayItem.CLOCK -> Unit
         }
     }

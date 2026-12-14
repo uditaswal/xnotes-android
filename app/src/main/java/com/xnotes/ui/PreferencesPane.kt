@@ -266,6 +266,7 @@ fun PreferencesPane(
                     Chip(stringResource(label), prefs.cornerStyle == style) { updateHome(prefs.copy(cornerStyle = style)) }
                 }
             }
+            NavPanelPreference(prefs) { updateHome(it) }
             // Below Android 12 nothing can blur behind the chrome, so glass is not offered there.
             if (Build.VERSION.SDK_INT >= 31) {
                 CheckRow(stringResource(R.string.pref_liquid_glass), prefs.liquidGlass) { updateHome(prefs.copy(liquidGlass = it)) }

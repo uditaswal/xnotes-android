@@ -1279,7 +1279,7 @@ private fun EditorScreen(
                             CompositionLocalProvider(
                                 com.xnotes.ui.LocalClosePaneLabel provides if (tabs.enabled) R.string.tab_out_of_split else R.string.close_pane,
                             ) {
-                                com.xnotes.ui.EditorExplorerTree(editor, ::openTreeFile) {
+                                com.xnotes.ui.EditorExplorerTree(editor, ::openTreeFile, ::closeTabs) {
                                     SplitHost(editor, actions)
                                 }
                             }

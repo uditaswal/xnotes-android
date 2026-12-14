@@ -2,6 +2,7 @@ package com.xnotes.core.tray
 
 /** What the top bar's tray can hold, in the order its + menu lists them. */
 enum class TrayItem(val id: String) {
+    FILES("files"),
     TIMER("timer"),
     POMODORO("pomodoro"),
     STOPWATCH("stopwatch"),
