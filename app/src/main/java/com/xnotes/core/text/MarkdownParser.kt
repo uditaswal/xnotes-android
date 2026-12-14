@@ -226,6 +226,8 @@ object MarkdownParser {
             when (node) {
                 is MdParagraph -> if (PAGE_BREAK.matches(plain(node))) {
                     pendingBreak = true
+                } else if (portable && embed(node, indent)) {
+                    Unit
                 } else {
                     lines(node, CharStyle.DEFAULT) { runs, _ -> prose(runs, indent) }
                 }
@@ -247,6 +249,24 @@ object MarkdownParser {
                 is YamlFrontMatterBlock, is LinkReferenceDefinition -> Unit
                 else -> blocks(node, indent, gaps = false)
             }
+        }
+
+        /** `![[note#heading]]` alone in a paragraph stays one plain run of its source, which the flow shows as an embed. */
+        private fun embed(node: MdParagraph, indent: Int): Boolean {
+            val raw = StringBuilder()
+            var child = node.firstChild
+            while (child != null) {
+                when (child) {
+                    is Text -> raw.append(child.literal)
+                    is WikiLink -> raw.append("[[").append(child.source).append("]]")
+                    else -> return false
+                }
+                child = child.next
+            }
+            val source = raw.toString()
+            if (com.xnotes.core.md.Embeds.parse(source) == null) return false
+            emit(Paragraph(mutableListOf(Run(source.trim())), indent = indent))
+            return true
         }
 
         /** Obsidian also accepts the lowercase spelling of an alert marker. */

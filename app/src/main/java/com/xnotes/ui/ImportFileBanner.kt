@@ -78,7 +78,7 @@ internal fun ImportedFileBanner(editor: Editor, onOpen: (String) -> Unit) {
             working = true
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
-                    runCatching { OfficeFiles(context).exportWordText(text, uri, OfficeImport(context).pictures(noteUri)) }.isSuccess
+                    runCatching { OfficeFiles(context).exportWordText(editor.embeds.expandForExport(text), uri, OfficeImport(context).pictures(noteUri)) }.isSuccess
                 }
                 finish(ok, R.string.imported_exported_word, R.string.imported_export_failed)
             }

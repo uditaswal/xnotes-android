@@ -1897,6 +1897,7 @@ private fun EditorPane(
     val chrome = remember(editor) { com.xnotes.ui.ReadingChrome() }
     val barAway = com.xnotes.ui.toolbarAway(app)
     SideEffect { editor.openInPane = { uri -> actions.onOpenFile(editor, uri) } }
+    SideEffect { editor.embeds.openBeside = { uri -> if (app.tabs.enabled) app.tabs.openBeside(uri) else actions.onOpenFile(editor, uri) } }
     // This pane owns the keyboard while it is the focused one; (re)grab it as that changes.
     LaunchedEffect(focused, editor.noteOpen) {
         if (focused && editor.noteOpen) runCatching { focusRequester.requestFocus() }

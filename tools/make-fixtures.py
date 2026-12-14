@@ -77,3 +77,7 @@ def _png(w, h, rgb):
 
 # A note with a dated property and a task due on the same day; the calendar device test replaces {{tomorrow}}.
 (out / "calendar-dates.md").write_text("---\nhearing: {{tomorrow}} 09:30\n---\n# Calendar fixture\n\n- [ ] File the reply 📅 {{tomorrow}}\n")
+
+# Two notes for the embed device test: B embeds the Plan section of A.
+(out / "embed-source.md").write_text("# Source\n\nIntro line.\n\n## Plan\n\nFirst step of the plan.\n\n## Other\n\nNot embedded.\n")
+(out / "embed-host.md").write_text("# Host\n\n![[embed-source#Plan]]\n")

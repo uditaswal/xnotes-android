@@ -398,6 +398,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      *  reclaimable cacheDir). */
     private val imageDir = tempDir("noteimg")
     internal val markdownNotes = MarkdownNoteStore(appContext, imageDir)
+    internal val embeds = EmbedHost(this)
 
     /** Scratch dir for [writeNoteSafely]: a note is encoded here in full before any SAF file is
      *  touched, so a failed encode can never truncate a good note. Lives under filesDir (not the
@@ -1232,7 +1233,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     box.item.reflow()
                     onRender()
                 }
-            } else if (revealedMathKey() != revealedMath) {
+            } else if (revealedMathKey() != revealedMath || embeds.stale()) {
                 republishFlow(invalidate = true)
                 onRender()
             }
@@ -2645,6 +2646,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         flowLayout.accentColor = { palette.accent }
         flowLayout.ruleColor = { tableRuleColor() }
         flowLayout.revealedMath = { revealedMathIn(it) }
+        embeds.install(flowLayout)
         flowLayout.pageBreakLabel = appContext.getString(R.string.page_break)
         val callouts = com.xnotes.core.text.CalloutKind.entries.associateWith { appContext.getString(calloutLabelRes(it)) }
         flowLayout.calloutLabel = { callouts.getValue(it) }
@@ -2745,6 +2747,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // a caret the edit has already invalidated. Recording the intent instead
         // let that stale frame stand, because the next check saw nothing new.
         revealedMath = revealedMathKey()
+        embeds.published()
         val index = HashMap<Page, Int>(doc.pages.size * 2)
         doc.pages.forEachIndexed { i, p -> index[p] = i }
         publishedFlow = PublishedFlow(frame, index)
@@ -2811,7 +2814,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun activateFlowLink(link: String) {
-        val note = com.xnotes.core.text.WikiLinks.target(link)
+        val note = com.xnotes.core.text.WikiLinks.target(link)?.let { com.xnotes.core.md.Embeds.parseTarget(it)?.name ?: it }
         if (note == null) openUrl(link) else openWikiNote(note)
     }
 
@@ -3128,7 +3131,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // A private PdfSource, not the live [pdfSource], which a note switch mid-export would
         // close. A plain note has no PDF and renders identically.
         val doc = state.document.let {
-            if (it.markdownSource != null) it.snapshot().also(::paginateTypedNoteForPaper) else it
+            if (it.markdownSource != null) it.snapshot().also { d -> embeds.expandFlow(d.flow) }.also(::paginateTypedNoteForPaper) else it
         }
         val src = doc.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
         try {

@@ -51,6 +51,7 @@ private const val VISIBLE_ROWS = 6
 fun SlashMenu(editor: Editor) {
     FlowImageChrome(editor)
     WikiLinkMenu(editor)
+    EmbedChrome(editor)
     editor.flowSelTick // recompose as the caret moves and the query grows
     editor.contentVersion
     val query = editor.slashQuery() ?: return
