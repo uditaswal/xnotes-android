@@ -346,6 +346,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         set(value) { LiveSettings.set(value) }
     private var pdfSource: com.xnotes.platform.PdfSource? = null
 
+    /** The open PDF's reader, for the OCR feature (PdfOcrLive.kt). */
+    internal val ocrSource get() = pdfSource
+
+    /** Set when the "make it searchable" chip is tapped; the PDF tools overlay opens Recognise text for all pages. */
+    var pdfOcrRequested by mutableStateOf(false)
+
     /** Whether the open note has a PDF, which the text markup tool needs. Set by the init block, so declared before it. */
     var hasPdf by mutableStateOf(false)
         private set
@@ -2399,6 +2405,18 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             closeSearchSession()
             openSearchSession()
         }
+        ocrOnOpen()
+    }
+
+    /** Hands the words an OCR run read to the open PDF, so its pages can be selected and searched. Main thread. */
+    internal fun applyOcrWords(pages: List<List<com.xnotes.platform.OcrWord>>) {
+        pdfSource?.applyOcr(pages)
+        pdfText.clear()
+        if (search != null) {
+            closeSearchSession()
+            openSearchSession()
+        }
+        view.requestRender()
     }
 
     /** Read the open PDF's outline off-thread, publishing it to the Contents tab when it lands. Clears

@@ -11,6 +11,9 @@ import com.xnotes.canvas.PdfPageFilter
 import com.xnotes.core.model.PdfKey
 import com.xnotes.core.model.TextMarkup
 import com.xnotes.core.pdf.MarkupPainter
+import com.xnotes.core.pdf.OcrBox
+import com.xnotes.core.pdf.OcrPageText
+import com.xnotes.core.pdf.PageText
 import com.xnotes.core.pdf.PdfPageGeometry
 import com.xnotes.core.search.SearchText
 import java.io.File
@@ -54,14 +57,34 @@ class PdfSource private constructor(
     /** Why the PDF did not open, null when it did. Waits for the open. */
     val openError: PdfOpenError? get() = pdf.error
 
+    /** Words an OCR run read, by source page; the text of a page with no text layer of its own. */
+    @Volatile private var ocrWords: Map<Int, List<OcrWord>> = emptyMap()
+
+    /** Sets the words OCR read per source page and drops the held text, so scanned pages answer with them. */
+    fun applyOcr(pages: List<List<OcrWord>>) {
+        ocrWords = pages.withIndex().filter { it.value.isNotEmpty() }.associate { it.index to it.value }
+        text.clear()
+    }
+
+    private fun ocrText(key: Int): PageText? {
+        if (PdfKey.turn(key) != 0) return null
+        val words = ocrWords[PdfKey.index(key)] ?: return null
+        return OcrPageText.of(words.map { OcrBox(it.text, it.left, it.top, it.right, it.bottom) })
+    }
+
     /** The text of the pages last touched, for selecting and copying. */
-    val text = PageTextCache { pdf.pageText(it, PdfPriority.INTERACTIVE) }
+    val text = PageTextCache {
+        val own = pdf.pageText(it, PdfPriority.INTERACTIVE)
+        if (own != null && own.length > 0) own else ocrText(it) ?: own
+    }
 
     /** Page [index]'s text to search, from the held text when there is one; null once closed. Waits, so not on the main thread. */
     fun searchText(index: Int): SearchText? {
         if (closed) return null
         text.peek(index)?.let { return SearchText.of(it) }
-        return pdf.searchText(index, PdfPriority.SEARCH)
+        val own = pdf.searchText(index, PdfPriority.SEARCH)
+        if (own != null && own.length > 0) return own
+        return ocrText(index)?.let { SearchText.of(it) } ?: own
     }
 
     /** Page sizes in points already read, by page. */

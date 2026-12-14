@@ -47,10 +47,11 @@ class PdfToolsReachabilityTest {
         for (route in routes) assertTrue(route, Reachability.mentions("PdfToolsHub.kt", route))
 
         Reachability.assertAllUsed("PdfToolsPages.kt", "PdfToolsEditEntry", "PdfToolsRotateDialog", "PdfToolsDeleteDialog")
-        Reachability.assertAllUsed("PdfToolsDocument.kt", "PdfToolsOcrDialog", "PdfToolsPasswordDialog")
+        Reachability.assertAllUsed("PdfToolsDocument.kt", "PdfToolsPasswordDialog")
+        Reachability.assertAllUsed("PdfOcrLive.kt", "PdfToolsOcrDialog")
         assertTrue(Reachability.mentions("PdfToolsPages.kt", "editor.openPdfToolsEditor(index, redact)"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "com.xnotes.ui.PdfEditScreen(editor)"))
-        assertTrue(Reachability.mentions("PdfToolsDocument.kt", "ocr.run(target.first, key)"))
+        assertTrue(Reachability.mentions("PdfOcrLive.kt", "ocr.run(file, PdfPageOps.contentHash(file)"))
         assertTrue(Reachability.mentions("PdfToolsDocument.kt", "PdfPasswordTool("))
     }
 

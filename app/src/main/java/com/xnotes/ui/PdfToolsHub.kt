@@ -129,6 +129,13 @@ internal fun PdfToolsOverlay(
     val closeHub = { editor.pdfToolsDocument = null }
     var detail by remember(editor, document) { mutableStateOf<Pair<PdfTool, Page>?>(null) }
     var pendingImage by remember(editor, document) { mutableStateOf<Page?>(null) }
+    var ocrAll by remember(editor, document) { mutableStateOf(false) }
+    LaunchedEffect(editor.pdfOcrRequested) {
+        if (editor.pdfOcrRequested) {
+            editor.pdfOcrRequested = false
+            editor.currentPage?.let { ocrAll = true; detail = PdfTool.OCR to it }
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         val page = pendingImage
         pendingImage = null
@@ -146,6 +153,7 @@ internal fun PdfToolsOverlay(
         BackHandler(onBack = closeHub)
         PdfToolsSheet(canSplit = editor.pageCount > 1, onDismiss = closeHub) { tool ->
             val page = editor.currentPage ?: return@PdfToolsSheet
+            ocrAll = false
             val index = editor.pageIndexOf(page)
             if (index < 0) return@PdfToolsSheet
             closeHub()
@@ -175,7 +183,7 @@ internal fun PdfToolsOverlay(
     }
     when (tool) {
         PdfTool.EDIT, PdfTool.REDACT -> PdfToolsEditEntry(editor, index, tool == PdfTool.REDACT, dismiss)
-        PdfTool.OCR -> PdfToolsOcrDialog(editor, index, dismiss)
+        PdfTool.OCR -> PdfToolsOcrDialog(editor, index, ocrAll, dismiss)
         PdfTool.BLANK -> PdfPagesInsertDialog(editor, page, before = false, kind = PdfInsertKind.BLANK, onDismiss = dismiss)
         PdfTool.TEMPLATE -> PdfPagesInsertDialog(editor, page, before = false, kind = PdfInsertKind.TEMPLATE, onDismiss = dismiss)
         PdfTool.SPLIT -> PdfPagesSplitDialog(editor, onDismiss = dismiss)

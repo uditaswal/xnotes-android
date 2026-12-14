@@ -31,32 +31,65 @@ class PdfOcr(private val context: Context) {
         context.assets.list("ocr")?.toList()?.containsAll(listOf("text-detection.rten", "text-recognition.rten")) == true
     }.getOrDefault(false)
 
-    /** Words per page already read for [key], or null when the PDF has not been read yet. */
-    fun cached(key: String): List<List<OcrWord>>? {
+    /** Words per page already read for [key], or null when no page has been read yet. Unread pages are empty. */
+    fun cached(key: String): List<List<OcrWord>>? = load(key)?.first
+
+    /** The pages (0-based) already read for [key]. */
+    fun readPages(key: String): Set<Int> = load(key)?.second.orEmpty()
+
+    private fun load(key: String): Pair<List<List<OcrWord>>, Set<Int>>? {
         val f = File(dir, "$key.json").takeIf { it.isFile } ?: return null
-        return runCatching { parse(JSONArray(f.readText())) }.getOrNull()
+        return runCatching {
+            val all = JSONArray(f.readText())
+            val done = HashSet<Int>()
+            val pages = (0 until all.length()).map { i ->
+                val a = all.optJSONArray(i) ?: return@map emptyList<OcrWord>()
+                done += i
+                (0 until a.length()).map { k ->
+                    val w = a.getJSONArray(k)
+                    OcrWord(w.getString(0), w.getDouble(1).toFloat(), w.getDouble(2).toFloat(), w.getDouble(3).toFloat(), w.getDouble(4).toFloat())
+                }
+            }
+            pages to done
+        }.getOrNull()
     }
 
     /**
-     * Read every page of [pdf], reporting progress as pages done of total. Runs on the caller's
-     * thread, so call it from a background dispatcher. Returns the words per page.
+     * Read the pages of [pdf] named by [only] (every page when null) that are not read yet,
+     * reporting progress as pages done of pages to do. Runs on the caller's thread, so call it from
+     * a background dispatcher. Stops after the current page once [isCancelled] says so; what was
+     * read is kept. Returns the words of every page, empty for those not read.
      */
-    fun run(pdf: File, key: String, progress: (Int, Int) -> Unit = { _, _ -> }): List<List<OcrWord>> {
-        cached(key)?.let { return it }
+    fun run(
+        pdf: File,
+        key: String,
+        only: Set<Int>? = null,
+        isCancelled: () -> Boolean = { false },
+        progress: (Int, Int) -> Unit = { _, _ -> },
+    ): List<List<OcrWord>> {
+        val before = load(key)
+        val done = before?.second.orEmpty()
         val det = context.assets.open("ocr/text-detection.rten").use { it.readBytes() }
         val rec = context.assets.open("ocr/text-recognition.rten").use { it.readBytes() }
         check(JSONObject(PdfKitNative.nativeOcrLoad(det, rec)).has("ok")) { "OCR models would not load" }
         try {
             ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 PdfRenderer(fd).use { renderer ->
-                    val pages = ArrayList<List<OcrWord>>()
-                    for (i in 0 until renderer.pageCount) {
-                        progress(i, renderer.pageCount)
-                        pages.add(readPage(renderer, i))
+                    val count = renderer.pageCount
+                    val pages = ArrayList<List<OcrWord>?>(count)
+                    for (i in 0 until count) pages.add(if (i in done) before?.first?.getOrNull(i) else null)
+                    val todo = (0 until count).filter { (only == null || it in only) && it !in done }
+                    try {
+                        for ((n, i) in todo.withIndex()) {
+                            if (isCancelled()) break
+                            progress(n, todo.size)
+                            pages[i] = readPage(renderer, i)
+                        }
+                        if (!isCancelled()) progress(todo.size, todo.size)
+                    } finally {
+                        if (todo.isNotEmpty()) File(dir, "$key.json").writeText(toJson(pages).toString())
                     }
-                    progress(renderer.pageCount, renderer.pageCount)
-                    File(dir, "$key.json").writeText(toJson(pages).toString())
-                    return pages
+                    return pages.map { it.orEmpty() }
                 }
             }
         } finally {
@@ -89,18 +122,10 @@ class PdfOcr(private val context: Context) {
         out
     }
 
-    private fun toJson(pages: List<List<OcrWord>>) = JSONArray().also { all ->
-        for (p in pages) all.put(JSONArray().also { a ->
+    private fun toJson(pages: List<List<OcrWord>?>) = JSONArray().also { all ->
+        for (p in pages) all.put(if (p == null) JSONObject.NULL else JSONArray().also { a ->
             for (w in p) a.put(JSONArray(listOf(w.text, w.left, w.top, w.right, w.bottom)))
         })
-    }
-
-    private fun parse(all: JSONArray): List<List<OcrWord>> = (0 until all.length()).map { i ->
-        val a = all.getJSONArray(i)
-        (0 until a.length()).map { k ->
-            val w = a.getJSONArray(k)
-            OcrWord(w.getString(0), w.getDouble(1).toFloat(), w.getDouble(2).toFloat(), w.getDouble(3).toFloat(), w.getDouble(4).toFloat())
-        }
     }
 
     /** The plain text of every page, one string per page, for the search index. */
