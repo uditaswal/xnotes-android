@@ -19,7 +19,7 @@ class PdfToolsReachabilityTest {
             "PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SPLIT",
             "PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE",
             "PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT",
-            "R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.SAVE_AS, PdfTool.EXPORT)",
+            "R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.COMPRESS, PdfTool.SAVE_AS, PdfTool.EXPORT)",
         )
         for (group in groups) assertTrue(group, Reachability.mentions("PdfToolsHub.kt", group))
 

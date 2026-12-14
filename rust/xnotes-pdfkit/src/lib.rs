@@ -18,6 +18,7 @@ mod fontx;
 mod forms;
 mod jni;
 mod ocr;
+mod optimize;
 mod preview;
 mod protect;
 

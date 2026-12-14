@@ -20,6 +20,8 @@ pdfcraft-annot = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af
 pdfcraft-organize = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
 pdfcraft-model = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
 pdfcraft-ocr = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
+# Compress PDF (src/optimize.rs): picture resampling and clean-up, Acrobat's Reduce File Size.
+pdfcraft-optimize = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
 jni = { version = "0.21", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
