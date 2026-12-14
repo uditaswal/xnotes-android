@@ -420,6 +420,8 @@ private fun headLabel(head: Head): Int = when (head) {
     Head.HOLLOW_TRIANGLE -> R.string.head_hollow_triangle
     Head.FILLED_DIAMOND -> R.string.head_filled_diamond
     Head.HOLLOW_DIAMOND -> R.string.head_hollow_diamond
+    Head.DOT -> R.string.head_dot
+    Head.BAR -> R.string.head_bar
 }
 
 /** The menu, and how far its chip cards sit their chips in from its edge. */

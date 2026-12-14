@@ -40,6 +40,9 @@ enum class ToolbarItem(val id: String) {
     /** Notes only: opens and closes room on a page. Kept late, so a stored bar missing older items too still gets it right after the lasso. */
     INSERT_SPACE("insert_space"),
 
+    /** Notes only: the diagram tool, with its one-row bar. Sits right after Shape. */
+    DIAGRAM("diagram"),
+
     /** Notes only: opens the side panel to search the note. */
     SEARCH("search");
 
@@ -146,6 +149,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             ToolbarItem.TAPE to ToolbarItem.WAND,
             ToolbarItem.INSERT_SPACE to ToolbarItem.LASSO,
             ToolbarItem.MARKUP to ToolbarItem.TEXT_BOX,
+            ToolbarItem.DIAGRAM to ToolbarItem.SHAPE,
         )
 
         /** Later-added items that join a stored bar as a section of their own at its end. */
@@ -177,7 +181,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
                 ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
             ),
             listOf(ToolbarItem.PAN, ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.INSERT_SPACE, ToolbarItem.SCREENSHOT),
-            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.RULER, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.MARKUP),
+            listOf(ToolbarItem.WAND, ToolbarItem.TAPE, ToolbarItem.SHAPE, ToolbarItem.DIAGRAM, ToolbarItem.RULER, ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.MARKUP),
             listOf(ToolbarItem.IMAGE),
             listOf(ToolbarItem.COLORS),
             listOf(ToolbarItem.UNDO, ToolbarItem.REDO),

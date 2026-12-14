@@ -15,6 +15,7 @@ import com.xnotes.core.shapes.FreePath
 import com.xnotes.core.shapes.Head
 import com.xnotes.core.shapes.PathRole
 import com.xnotes.core.shapes.PathSpot
+import com.xnotes.core.shapes.Rough
 import com.xnotes.core.shapes.ShapeGeometry
 import com.xnotes.core.shapes.ShapeKind
 import com.xnotes.core.shapes.ShapePainter
@@ -92,6 +93,15 @@ class ShapeItem(
 
     /** Where along an open shape's line its label sits, as a share of the line's length. */
     var labelAt: Double = 0.5
+
+    /** How hand-drawn the outline looks: 0 clean (architect), 1 artist, 2 cartoonist. Paint only; hits use the clean outline. */
+    var sloppiness: Int = 0
+
+    /** Seeds the wobble, so a rough shape looks the same wherever it is moved to and every time it is drawn. */
+    var roughSeed: Int = 0
+
+    /** Fill with parallel hatch strokes in the fill colour instead of a solid wash. */
+    var hatched: Boolean = false
 
     /** Normalized AABB of the two drag points: the shape's frame before [rotation] turns it. */
     val box: Rect get() = Rect.fromPoints(start, end)
@@ -201,10 +211,21 @@ class ShapeItem(
 
     /** Everything but the label: fills, then the outline, glowing when neon. */
     fun paintBody(r: Renderer) {
-        val paths = paths()
+        val clean = paths()
+        val paths = if (sloppiness > 0) Rough.apply(clean, sloppiness, roughSeed, strokeWidth) else clean
         if (neon) return Outline.paintNeon(r, paths, fillRgba, pen(), neonStrength, paintBounds())
-        ShapePainter.fill(r, paths, fillRgba, strokeRgba)
+        val wash = if (hatched) null else fillRgba
+        ShapePainter.fill(r, paths, wash, strokeRgba)
+        if (hatched) paintHatch(r, paths)
         ShapePainter.stroke(r, paths, pen())
+    }
+
+    /** The hatch strokes of a [hatched] fill, cut to the closed outlines among [paths]. */
+    private fun paintHatch(r: Renderer, paths: List<ShapePath>) {
+        val fill = fillRgba ?: return
+        val outline = paths.filter { it.role == PathRole.OUTLINE }.flatMap { it.contours }
+        val lines = Rough.hatch(outline, max(HATCH_GAP, strokeWidth * 3.0), HATCH_ANGLE, sloppiness, roughSeed, strokeWidth)
+        if (lines.isNotEmpty()) r.strokePath(lines, Pen(color = fill.withAlpha(255), width = max(1.0, strokeWidth * 0.5), cosmetic = false))
     }
 
     /** The label set in [labelRect] and turned with the shape, as text a PDF reader can select. */
@@ -774,6 +795,10 @@ class ShapeItem(
     companion object {
         const val KIND = "shape"
         const val HIT_TOLERANCE = 6.0
+
+        /** The hatch's spacing and slope: a quiet diagonal, as a pencil would shade. */
+        private const val HATCH_GAP = 9.0
+        private const val HATCH_ANGLE = -0.7853981633974483
 
         /** A turn this close to a whole number of quarters counts as one, so upright stays upright. */
         private const val TURN_SNAP = 1e-9

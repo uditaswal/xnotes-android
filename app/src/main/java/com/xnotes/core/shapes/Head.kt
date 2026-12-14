@@ -12,12 +12,20 @@ enum class Head(val id: String) {
     FILLED("filled"),
     HOLLOW_TRIANGLE("hollow_triangle"),
     FILLED_DIAMOND("filled_diamond"),
-    HOLLOW_DIAMOND("hollow_diamond");
+    HOLLOW_DIAMOND("hollow_diamond"),
+
+    /** A solid dot on the end, as a diagram's origin or terminal marker. */
+    DOT("dot"),
+
+    /** A short bar square across the end, as a diagram's "exactly one" mark. */
+    BAR("bar");
 
     /** How far short of the end the line stops, so it never shows through a head with a body. */
     fun inset(width: Double): Double = when (this) {
         NONE, OPEN -> 0.0
         FILLED, HOLLOW_TRIANGLE -> length(width)
+        DOT -> length(width) * DOT_SHARE
+        BAR -> 0.0
         FILLED_DIAMOND, HOLLOW_DIAMOND -> length(width) * DIAMOND_STRETCH
     }
 
@@ -42,6 +50,19 @@ enum class Head(val id: String) {
                 val tri = listOf(end, back + perp * (len * 0.5), back - perp * (len * 0.5))
                 listOf(ShapePath.polygon(tri, if (this == FILLED) PathRole.HEAD_FILLED else PathRole.HEAD))
             }
+            DOT -> {
+                val r = len * DOT_SHARE / 2.0
+                val c = end - dir * r
+                val ring = (0 until DOT_SIDES).map { k ->
+                    val a = 2.0 * Math.PI * k / DOT_SIDES
+                    c + dir * (r * Math.cos(a)) + perp * (r * Math.sin(a))
+                }
+                listOf(ShapePath.polygon(ring, PathRole.HEAD_FILLED))
+            }
+            BAR -> {
+                val half = perp * (len * 0.45)
+                listOf(ShapePath.polyline(listOf(end - half, end + half), PathRole.HEAD))
+            }
             FILLED_DIAMOND, HOLLOW_DIAMOND -> {
                 val d = len * DIAMOND_STRETCH
                 val mid = end - dir * (d / 2.0)
@@ -59,6 +80,8 @@ enum class Head(val id: String) {
         fun length(width: Double): Double = max(12.0, width * 3.5)
 
         private const val DIAMOND_STRETCH = 1.3
+        private const val DOT_SHARE = 0.7
+        private const val DOT_SIDES = 16
 
         /**
          * [body]'s open ends with [start] and [end] heads: the line pulled back by each head's

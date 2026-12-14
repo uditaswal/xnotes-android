@@ -103,6 +103,7 @@ fun Toolbar(
         Tool.LASSO to XnotesIcons.lasso,
         Tool.SCREENSHOT to XnotesIcons.scissors,
         Tool.SHAPE to XnotesIcons.shape,
+        Tool.DIAGRAM to XnotesIcons.diagram,
         Tool.TEXT to XnotesIcons.text,
         Tool.TEXT_BOX to XnotesIcons.textBox,
         Tool.MARKUP to XnotesIcons.markup,
@@ -176,7 +177,7 @@ private fun ToolbarItemView(
         ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
         ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER, ToolbarItem.PAN,
         ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.SCREENSHOT, ToolbarItem.SHAPE,
-        ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.TAPE, ToolbarItem.INSERT_SPACE -> {
+        ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.TAPE, ToolbarItem.INSERT_SPACE, ToolbarItem.DIAGRAM -> {
             val tool = Tool.fromId(item.id)
             // On a PDF the Text tool edits the page's text and adds boxes, so a Text box button would be a second T.
             if (tool != null && !(tool == Tool.TEXT_BOX && editor.hasPdf)) ToolButton(editor, tool, toolIcons[tool], configForTool, setConfigForTool)
@@ -241,6 +242,8 @@ private fun ToolButton(
                 setConfigForTool(null)
             }
         }
+        // The diagram bar stays up while the tool is armed: it is the tool's whole interface.
+        if (tool == Tool.DIAGRAM && armed) DiagramBar(editor)
         if (configForTool == tool) {
             when {
                 tool == Tool.SHAPE -> ShapeConfigPopup(editor) { setConfigForTool(null) }

@@ -44,6 +44,10 @@ data class ShapeConfig(
     val shapePage: Int = 0,
     /** The connector picker page last shown. */
     val connectorPage: Int = 0,
+    /** How hand-drawn new shapes and connectors look: 0 clean, 1 artist, 2 cartoonist (the diagram tool's chip). */
+    val sloppiness: Int = 0,
+    /** Fill with hatch strokes instead of a wash (the diagram tool's chip); used only when [fill]. */
+    val hatched: Boolean = false,
 ) {
     /** The chosen connector chip, when the choice is a connector rather than a shape. */
     val connector: ConnectorPreset? get() = ConnectorPresets.byKey(preset)
@@ -68,6 +72,10 @@ data class ShapeConfig(
     fun startConnector(from: ConnectorEnd, outline: Rgba, width: Double): ConnectorItem? {
         val chip = connector ?: return null
         return ConnectorItem(chip.routing, from, ConnectorEnd(from.at), outline, width, headStart, headEnd, dashed, dashLength, dashGap, neon, neonStrength)
+            .also {
+                it.sloppiness = sloppiness
+                it.roughSeed = seedAt(from.at)
+            }
     }
 
     /** The fill a [kind] outlined in [outline] gets, drawn or snapped; null when unfilled or open. */
@@ -83,7 +91,11 @@ data class ShapeConfig(
             adj = chip.adj.copyOf(), n = count,
             headStart = if (kind.isOpen) headStart else Head.NONE,
             headEnd = if (kind.isOpen) headEnd else Head.NONE,
-        )
+        ).also {
+            it.sloppiness = sloppiness
+            it.roughSeed = seedAt(at)
+            it.hatched = hatched && fill
+        }
     }
 
     /**
@@ -111,6 +123,9 @@ data class ShapeConfig(
     }
 
     companion object {
+        /** A repeatable seed for the hand-drawn wobble of a thing started at [at]: its place, so two shapes differ and a redraw agrees. */
+        fun seedAt(at: Pt): Int = (at.x.toBits() * 31 + at.y.toBits()).hashCode()
+
         /** Default reduced opacity applied to the ink colour when a closed shape is filled. */
         const val FILL_ALPHA = 0.25
 

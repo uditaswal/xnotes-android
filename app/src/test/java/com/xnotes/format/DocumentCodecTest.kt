@@ -125,6 +125,28 @@ class DocumentCodecTest {
         assertFalse(MarkupsXfdf.ENTRY_NAME in entryNames(plain.toByteArray()))
     }
 
+    @Test fun handDrawnLookSurvivesARoundTrip() {
+        val doc = Document(dpi = 150)
+        val page = Page(1240.0, 1754.0)
+        page.items.add(
+            ShapeItem(ShapeKind.RECTANGLE, Pt(0.0, 0.0), Pt(90.0, 50.0), Rgba(1, 2, 3, 255), 3.0, Rgba(1, 2, 3, 200)).apply {
+                sloppiness = 2
+                roughSeed = 12345
+                hatched = true
+            },
+        )
+        page.items.add(ShapeItem(ShapeKind.RECTANGLE, Pt(0.0, 0.0), Pt(9.0, 9.0), Rgba(1, 2, 3, 255)))
+        doc.pages.add(page)
+        val back = roundTrip(doc).pages[0].items
+        val rough = back[0] as ShapeItem
+        assertEquals(2, rough.sloppiness)
+        assertEquals(12345, rough.roughSeed)
+        assertTrue(rough.hatched)
+        val clean = back[1] as ShapeItem
+        assertEquals(0, clean.sloppiness)
+        assertFalse(clean.hatched)
+    }
+
     @Test fun lockedItemsSurviveARoundTripAndOnlyThoseLockedComeBackLocked() {
         val doc = Document(dpi = 150)
         val page = Page(1240.0, 1754.0)

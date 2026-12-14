@@ -142,6 +142,12 @@ interface SelectionMenuHost : SwatchHost {
     /** Set that count, as one undo step. */
     fun setSelectionCount(n: Int)
 
+    /** True when the selection holds two or more shapes or boxes on one page that can line up. */
+    fun canAlignSelection(): Boolean = false
+
+    /** Line them up (or spread them evenly) as [how] says, glued connectors kept joined, as one undo step. */
+    fun alignSelection(how: com.xnotes.canvas.AlignHow) {}
+
     /** True when the lone selection is a shape that can take a typed label. */
     fun canLabelSelection(): Boolean
 
@@ -284,6 +290,12 @@ fun SelectionMenu(
                     MenuItem(stringResource(R.string.change_style), XnotesIcons.palette, enabled = styles.isNotEmpty() || host.selectionFills().isNotEmpty()) {
                         overflowOpen = false; styleOpen = true
                     }
+                    if (host.canAlignSelection()) {
+                        for ((how, label) in ALIGN_ROWS) {
+                            MenuItem(stringResource(label), XnotesIcons.alignLeft) { overflowOpen = false; host.alignSelection(how) }
+                        }
+                        MenuDivider()
+                    }
                     if (host.canLabelSelection()) {
                         MenuItem(stringResource(R.string.shape_label), XnotesIcons.text) { overflowOpen = false; host.labelSelection() }
                     }
@@ -324,6 +336,18 @@ fun SelectionMenu(
         }
     }
 }
+
+/** The align and spread rows a multi-selection of shapes offers (ui/strings_diagram.xml). */
+private val ALIGN_ROWS = listOf(
+    com.xnotes.canvas.AlignHow.LEFT to R.string.diagram_align_left,
+    com.xnotes.canvas.AlignHow.CENTER to R.string.diagram_align_center,
+    com.xnotes.canvas.AlignHow.RIGHT to R.string.diagram_align_right,
+    com.xnotes.canvas.AlignHow.TOP to R.string.diagram_align_top,
+    com.xnotes.canvas.AlignHow.MIDDLE to R.string.diagram_align_middle,
+    com.xnotes.canvas.AlignHow.BOTTOM to R.string.diagram_align_bottom,
+    com.xnotes.canvas.AlignHow.SPREAD_ACROSS to R.string.diagram_spread_across,
+    com.xnotes.canvas.AlignHow.SPREAD_DOWN to R.string.diagram_spread_down,
+)
 
 /** The Arrange menu's rows, top of the stack first. */
 private val ARRANGE_ROWS = listOf(

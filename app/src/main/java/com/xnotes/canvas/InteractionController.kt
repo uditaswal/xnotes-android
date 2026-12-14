@@ -43,6 +43,7 @@ import com.xnotes.core.model.ConnectorItem
 import com.xnotes.core.model.Document
 import com.xnotes.core.model.DrawStyle
 import com.xnotes.core.model.EraseRule
+import com.xnotes.core.model.deepCopy
 import com.xnotes.core.model.deepCopyAll
 import com.xnotes.core.model.GeoHandle
 import com.xnotes.core.model.AudioItem
@@ -489,7 +490,7 @@ class InteractionController(
     private var connectHot: List<Pair<Int, Pt>> = emptyList()
 
     /** True when the shape tool has a connector chip armed, so the points connectors glue to show. */
-    val connecting: Boolean get() = tool == Tool.SHAPE && shapeConfig.connector != null
+    val connecting: Boolean get() = tool.shapeLike && shapeConfig.connector != null
 
     /** True while the points connectors glue to show: a connector armed, or an end being dragged to glue again. */
     private val marking: Boolean
@@ -895,7 +896,7 @@ class InteractionController(
             // While something is selected, the stylus grabs that selection (resize on a handle,
             // move on the body) instead of inking through it, matching the finger. Off the
             // selection a pen or tape draws and dismisses it (see beginDraw); the Shape tool only dismisses.
-            hasSelection && drawingIsStylus && (tool.isStroke || tool == Tool.SHAPE || tool == Tool.TAPE) &&
+            hasSelection && drawingIsStylus && (tool.isStroke || tool.shapeLike || tool == Tool.TAPE) &&
                 drawingGrabsSelection(content) -> Tool.SELECT
             // A finger may grab/resize the ACTIVE selection even when finger-draw is off;
             // off the selection it still pans.
@@ -987,6 +988,12 @@ class InteractionController(
             }
         }
 
+        // The Diagram tool's "+" handles take a press before anything else acts on the selection.
+        if (tool == Tool.DIAGRAM && !buttonHeld && toolType != MotionEvent.TOOL_TYPE_ERASER && diagramPlusPress(content)) {
+            cancelLongPress()
+            return
+        }
+
         // Taken before a draft is finished below, since that selects its polygon.
         val selected = hasSelection
 
@@ -1020,7 +1027,7 @@ class InteractionController(
         }
 
         // A draft only lives through Free polygon presses; anything else that draws or edits ends it.
-        if (polygonDraft != null && effectiveTool != Tool.PAN && !(effectiveTool == Tool.SHAPE && shapeConfig.placesCorners)) {
+        if (polygonDraft != null && effectiveTool != Tool.PAN && !(effectiveTool.shapeLike && shapeConfig.placesCorners)) {
             finishPolygonDraft()
         }
         when {
@@ -1034,10 +1041,13 @@ class InteractionController(
             effectiveTool == Tool.SELECT -> beginSelect(content)
             effectiveTool == Tool.LASSO -> beginLasso(content)
             effectiveTool == Tool.SCREENSHOT -> beginScreenshotGesture(content)
-            effectiveTool == Tool.SHAPE && selected -> dismissFirst(content)
-            effectiveTool == Tool.SHAPE && shapeConfig.placesCorners -> beginPolygonTap(content)
-            effectiveTool == Tool.SHAPE && shapeConfig.connector != null -> beginConnector(content)
-            effectiveTool == Tool.SHAPE -> beginShape(content)
+            // The Diagram tool's own Select and Text picks act as those tools; its others draw like Shape.
+            effectiveTool == Tool.DIAGRAM && diagram.pick == DiagramPick.SELECT -> beginSelect(content)
+            effectiveTool == Tool.DIAGRAM && diagram.pick == DiagramPick.TEXT -> beginTextBoxGesture(content)
+            effectiveTool.shapeLike && selected -> dismissFirst(content)
+            effectiveTool.shapeLike && shapeConfig.placesCorners -> beginPolygonTap(content)
+            effectiveTool.shapeLike && shapeConfig.connector != null -> beginConnector(content)
+            effectiveTool.shapeLike -> beginShape(content)
             effectiveTool == Tool.TEXT -> beginTextGesture(content, Pt(vx, vy))
             effectiveTool == Tool.TEXT_BOX -> beginTextBoxGesture(content)
             effectiveTool == Tool.MARKUP -> beginMarkup(content)
@@ -2777,7 +2787,7 @@ class InteractionController(
         val shape = pendingShape ?: return
         val pi = shapePageIndex ?: return
         if (state.pageRects.getOrNull(pi) == null) return
-        val (start, end) = ResizeMath.drawnFrame(shape, shapeAnchor, state.toPageSpace(pi, content), shapeConfig.perfect, shapeConfig.fromCentre)
+        val (start, end) = ResizeMath.drawnFrame(shape, shapeAnchor, diagramSnap(pi, state.toPageSpace(pi, content)), shapeConfig.perfect, shapeConfig.fromCentre)
         shape.start = start
         shape.end = end
         shapeConfig.followDrag(shape)
@@ -2801,8 +2811,125 @@ class InteractionController(
             setSelection(listOf(Selected(pi, shape)))
             refreshSelectionMenu()
         } else if (shape != null && pi != null) {
-            shapeTap(pi, shapeAnchor)
+            if (!diagramTap(pi, shapeAnchor)) shapeTap(pi, shapeAnchor)
         }
+        requestRender()
+    }
+
+    // --- DIAGRAM (the tool's own behaviour lives in DiagramTool*.kt) ---
+
+    /** The Diagram bar's choice; the editor sets it together with [shapeConfig]. */
+    var diagram: DiagramStyle = DiagramStyle()
+
+    /** [p] pulled onto the middle lines and edges of the other items on page [pi] while the Diagram tool drags a corner. */
+    private fun diagramSnap(pi: Int, p: Pt): Pt {
+        if (tool != Tool.DIAGRAM) return p
+        val boxes = state.document.pages.getOrNull(pi)?.items.orEmpty().filter { it is ShapeItem || it is TextItem }.map { it.bounds() }
+        return DiagramGeometry.snap(p, boxes, pickReach() * DIAGRAM_SNAP_SHARE)
+    }
+
+    /** A tap on empty page with the Diagram tool places a default-size shape there; false when it is not that tap. */
+    private fun diagramTap(pi: Int, local: Pt): Boolean {
+        if (tool != Tool.DIAGRAM || readOnly) return false
+        val page = state.document.pages.getOrNull(pi) ?: return false
+        if (SelectionMath.pick(page.items, local, pickReach()) != null) return false
+        val shape = DiagramTool.tapShape(diagram, local, inkColor) ?: return false
+        page.items.add(shape)
+        state.appendToCache(page, shape)
+        history.push(AddItem(page, shape))
+        state.document.dirty = true
+        onContentChanged()
+        setSelection(listOf(Selected(pi, shape)))
+        refreshSelectionMenu()
+        return true
+    }
+
+    /** The lone selected closed shape, which the Diagram tool offers "+" handles on; null otherwise. */
+    private fun plusTarget(): Selected? {
+        if (tool != Tool.DIAGRAM || readOnly) return null
+        val sel = selection.singleOrNull() ?: return null
+        val shape = sel.item as? ShapeItem ?: return null
+        return if (shape.shape.isClosed && !shape.locked && Glue.accepts(shape)) sel else null
+    }
+
+    /** Where side [side]'s "+" handle sits, in page space: just off the middle of that edge of [box]. */
+    private fun plusHandle(box: Rect, side: DiagramSide): Pt {
+        val off = DIAGRAM_PLUS_OFFSET / state.zoom
+        return Pt(box.centerX + side.dx * (box.w / 2.0 + off), box.centerY + side.dy * (box.h / 2.0 + off))
+    }
+
+    /** A press on a "+" handle grows a connected copy out of that side; true when the press was one. */
+    private fun diagramPlusPress(content: Pt): Boolean {
+        val sel = plusTarget() ?: return false
+        val src = sel.item as ShapeItem
+        val pi = sel.pageIndex
+        val page = state.document.pages.getOrNull(pi) ?: return false
+        val local = state.toPageSpace(pi, content)
+        val box = src.bounds()
+        val hit = DiagramSide.entries.firstOrNull { plusHandle(box, it).distanceTo(local) <= DIAGRAM_PLUS_HIT / state.zoom } ?: return false
+        val copy = (src.deepCopy(textMeasurer) as ShapeItem).also { it.label = null }
+        val link = DiagramGeometry.connectedCopy(src, copy, hit, DIAGRAM_COPY_GAP)
+        Glue.reroute(link, page.items + copy, routeMargin())
+        val added = listOf(copy, link)
+        page.items.addAll(added)
+        for (item in added) state.appendToCache(page, item)
+        history.push(AddItems(page, added))
+        state.document.dirty = true
+        onContentChanged()
+        setSelection(listOf(Selected(pi, copy)))
+        refreshSelectionMenu()
+        mode = PointerMode.IDLE
+        return true
+    }
+
+    /** A "+" off the middle of each side of the lone selected shape, as a flowchart app shows them. */
+    private fun drawDiagramPlus(r: Renderer) {
+        val sel = plusTarget() ?: return
+        if (mode == PointerMode.MOVE || mode == PointerMode.TRANSFORM) return
+        if (state.pageRects.getOrNull(sel.pageIndex) == null) return
+        val box = sel.item.bounds()
+        val z = state.zoom
+        val radius = DIAGRAM_PLUS_RADIUS / z
+        val arm = radius * 0.5
+        val bar = 1.6 / z
+        for (side in DiagramSide.entries) {
+            val c = state.fromPageSpace(sel.pageIndex, plusHandle(box, side))
+            r.fillCircle(c, radius, state.palette.paper)
+            r.fillCircle(c, radius, chrome.withAlpha(60))
+            r.fillRect(Rect(c.x - arm, c.y - bar / 2.0, arm * 2.0, bar), chrome)
+            r.fillRect(Rect(c.x - bar / 2.0, c.y - arm, bar, arm * 2.0), chrome)
+        }
+    }
+
+    /** True when the selection holds two or more shapes or text boxes on one page that can line up. */
+    fun canAlignSelection(): Boolean {
+        val movers = selection.filter { it.item !is ConnectorItem && !it.item.locked }
+        return movers.size >= 2 && movers.map { it.pageIndex }.distinct().size == 1
+    }
+
+    /** Line the selection up as [how] says, connectors glued to it kept joined; one undo step. */
+    fun alignSelection(how: AlignHow) {
+        if (!canAlignSelection()) return
+        val movers = selection.filter { it.item !is ConnectorItem && !it.item.locked }
+        val page = state.document.pages.getOrNull(movers[0].pageIndex) ?: return
+        val deltas = DiagramGeometry.deltas(movers.map { it.item.bounds() }, how)
+        if (deltas.all { it.length() < 0.01 }) return
+        val links = page.items.filterIsInstance<ConnectorItem>().filter { c -> movers.any { c.start.target === it.item || c.end.target === it.item } }
+        val items = movers.map { it.item } + links
+        val before = items.map { it.snapshotGeometry() }
+        val linkSpots = links.map { it.paintBounds() }
+        for ((i, m) in movers.withIndex()) m.item.translate(deltas[i].x, deltas[i].y)
+        for (c in links) {
+            c.start = DiagramGeometry.reglue(c.start)
+            c.end = DiagramGeometry.reglue(c.end)
+            Glue.reroute(c, page.items.filter { it !== c }, routeMargin())
+        }
+        for ((i, c) in links.withIndex()) repairRegion(page, linkSpots[i].union(c.paintBounds()))
+        history.push(TransformItems(items, before, items.map { it.snapshotGeometry() }))
+        state.document.dirty = true
+        selObb = selectionBox()
+        onContentChanged()
+        refreshSelectionMenu()
         requestRender()
     }
 
@@ -3783,9 +3910,9 @@ class InteractionController(
     private fun onDoubleTap(viewport: Pt, toolType: Int, selectedBefore: Set<CanvasItem>) {
         if (readOnly) return
         val fingerPans = toolType == MotionEvent.TOOL_TYPE_FINGER && !fingerDraws && tool.fingerPansWhenOff
-        if (tool != Tool.SHAPE && tool != Tool.SELECT && !fingerPans) return
+        if (!tool.shapeLike && tool != Tool.SELECT && !fingerPans) return
         // The free polygon's own double tap closes its outline.
-        if (tool == Tool.SHAPE && shapeConfig.placesCorners) return
+        if (tool.shapeLike && shapeConfig.placesCorners) return
         if (editingText != null || editingLabel != null) return
         val content = state.viewportToContent(viewport)
         val pi = state.pageIndexAtContent(content) ?: return
@@ -3805,7 +3932,7 @@ class InteractionController(
         // finger; otherwise it draws, so resting it never grabs or pops a menu.
         if (!isFinger && !free) return
         val grabEligible = !readOnly && (tool.isStroke || tool == Tool.PAN || tool == Tool.SELECT ||
-            tool == Tool.LASSO || tool == Tool.SHAPE || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.TAPE)
+            tool == Tool.LASSO || tool.shapeLike || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.TAPE)
         val pageIndex = state.pageIndexAtContent(content)
         val hit = if (pageIndex != null) {
             SelectionMath.pick(state.document.pages[pageIndex].items, state.toPageSpace(pageIndex, content), pickReach())
@@ -5110,6 +5237,7 @@ class InteractionController(
                 }
                 drawEditDots(r)
                 drawConnectorChrome(r)
+                drawDiagramPlus(r)
             }
 
             // Where a connector can glue, while one is armed or an end is being dragged.
@@ -5489,6 +5617,17 @@ class InteractionController(
         /** Gap (viewport px) from the selection's top edge up to the rotate grip. */
         const val ROTATE_ARM = 28.0
         const val SHAPE_MIN_DRAG = 3.0
+
+        /** The Diagram tool's "+" handle: how far off the edge it sits, how big it draws and how far a press counts (all screen px). */
+        const val DIAGRAM_PLUS_OFFSET = 26.0
+        const val DIAGRAM_PLUS_RADIUS = 12.0
+        const val DIAGRAM_PLUS_HIT = 24.0
+
+        /** The gap, in page px, between a shape and the copy a "+" grows. */
+        const val DIAGRAM_COPY_GAP = 70.0
+
+        /** How much of the pick reach a dragged corner snaps over to another item's middle or edge. */
+        const val DIAGRAM_SNAP_SHARE = 0.6
 
         /** How far a drawn connector's route keeps clear of what it goes round, in dp. */
         const val ROUTE_MARGIN_DP = 12.0

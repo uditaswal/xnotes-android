@@ -1130,6 +1130,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onSelectionChanged = { selected -> hasSelection = selected; flowSelTick++; refreshTextBar() },
         onToolChanged = { t ->
             tool = t
+            armDiagram(t)
             if (t != Tool.TEXT) {
                 endTableEdit()
                 tableMenu = null
@@ -8570,6 +8571,29 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         afterHistory(state.document.pages, null, regions = touchedRegions(command))
     }
 
+    /** The Diagram tool's pointer and style, edited by its bar (ui/DiagramBar.kt). */
+    var diagram by mutableStateOf(com.xnotes.canvas.DiagramStyle())
+        private set
+    private var diagramArmed = false
+
+    fun updateDiagram(next: com.xnotes.canvas.DiagramStyle) {
+        diagram = next
+        controller.diagram = next
+        if (tool == Tool.DIAGRAM) controller.shapeConfig = next.toConfig()
+    }
+
+    /** Arms the shape engine with the diagram style while that tool is up, and gives the Shape tool its own config back after. */
+    private fun armDiagram(t: Tool) {
+        val on = t == Tool.DIAGRAM
+        if (on) {
+            controller.diagram = diagram
+            controller.shapeConfig = diagram.toConfig()
+        } else if (diagramArmed) {
+            controller.shapeConfig = shapeConfig
+        }
+        diagramArmed = on
+    }
+
     fun setShapeKind(kind: com.xnotes.core.shapes.ShapeKind) {
         shapeConfig = shapeConfig.choose(com.xnotes.core.shapes.ShapePresets.forKind(kind))
         controller.shapeConfig = shapeConfig
@@ -9556,6 +9580,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     override fun selectionCount() = ShapeCount.of(controller.countedShape())
 
     override fun setSelectionCount(n: Int) = controller.setSelectionCount(n)
+
+    override fun canAlignSelection() = controller.canAlignSelection()
+
+    override fun alignSelection(how: com.xnotes.canvas.AlignHow) = controller.alignSelection(how)
 
     override fun canLabelSelection() = controller.canLabelSelection()
 

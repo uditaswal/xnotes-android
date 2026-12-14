@@ -11,6 +11,7 @@ import com.xnotes.core.shapes.ConnectorPaths
 import com.xnotes.core.shapes.Elbow
 import com.xnotes.core.shapes.Head
 import com.xnotes.core.shapes.PathRole
+import com.xnotes.core.shapes.Rough
 import com.xnotes.core.shapes.ShapePainter
 import com.xnotes.core.shapes.ShapePath
 import com.xnotes.core.vector.PathFlattener
@@ -106,6 +107,10 @@ class ConnectorItem(
     /** Where along the line the label sits, as a share of its length from the start. */
     var labelAt: Double = 0.5
 
+    /** How hand-drawn the line looks (0 clean, 1 artist, 2 cartoonist) and the seed of its wobble; paint only. */
+    var sloppiness: Int = 0
+    var roughSeed: Int = 0
+
     /** The points the line runs through: its two ends and every bend between, repeats dropped. */
     fun route(): List<Pt> {
         val out = if (routing.orthogonal) {
@@ -156,7 +161,8 @@ class ConnectorItem(
 
     /** Everything but the label, glowing when neon. */
     fun paintBody(r: Renderer) {
-        val paths = paths()
+        val clean = paths()
+        val paths = if (sloppiness > 0) Rough.apply(clean, sloppiness, roughSeed, strokeWidth) else clean
         if (neon) return Outline.paintNeon(r, paths, null, pen(), neonStrength, paintBounds())
         ShapePainter.fill(r, paths, null, strokeRgba)
         ShapePainter.stroke(r, paths, pen())

@@ -451,6 +451,7 @@ private fun itemIcon(item: ToolbarItem): ImageVector = when (item) {
     ToolbarItem.WAND -> XnotesIcons.magicWand
     ToolbarItem.TAPE -> XnotesIcons.tape
     ToolbarItem.SHAPE -> XnotesIcons.shape
+    ToolbarItem.DIAGRAM -> XnotesIcons.diagram
     ToolbarItem.RULER -> XnotesIcons.ruler
     ToolbarItem.TEXT -> XnotesIcons.text
     ToolbarItem.TEXT_BOX -> XnotesIcons.textBox

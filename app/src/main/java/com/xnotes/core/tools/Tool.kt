@@ -25,7 +25,13 @@ enum class Tool(val id: String) {
     TAPE("tape"),
 
     /** Notes only: a drag down opens room across the page under the pen, a drag up inside room closes it. */
-    INSERT_SPACE("insert_space");
+    INSERT_SPACE("insert_space"),
+
+    /** Draws boxes, arrows that stay glued to them, and sticky notes, with a bar of its own ([DiagramStyle]). */
+    DIAGRAM("diagram");
+
+    /** True for the tools that drag out shapes and connectors: Shape, and Diagram which borrows its engine. */
+    val shapeLike: Boolean get() = this == SHAPE || this == DIAGRAM
 
     /** Tools that produce ink via the stroke engine. */
     val isStroke: Boolean get() = this == PEN || this == DASHED || this == CALLIGRAPHY ||
@@ -38,7 +44,7 @@ enum class Tool(val id: String) {
      * usable by finger either way.
      */
     val fingerPansWhenOff: Boolean get() = isStroke ||
-        this == SELECT || this == LASSO || this == SCREENSHOT || this == SHAPE || this == ERASER || this == MARKUP || this == TAPE ||
+        this == SELECT || this == LASSO || this == SCREENSHOT || this == SHAPE || this == DIAGRAM || this == ERASER || this == MARKUP || this == TAPE ||
         this == INSERT_SPACE
 
     companion object {

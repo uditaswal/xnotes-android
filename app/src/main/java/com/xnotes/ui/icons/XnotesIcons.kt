@@ -88,6 +88,14 @@ object XnotesIcons {
         rect(3.0, 14.0, 7.0, 7.0),
         circle(17.5, 17.5, 3.5),
     )
+    // The diagram tool: two boxes joined by an elbow arrow.
+    val diagram = icon(
+        roundRect(2.0, 3.0, 8.0, 7.0, 1.5),
+        roundRect(14.0, 14.0, 8.0, 7.0, 1.5),
+        "M6 10v4a2 2 0 0 0 2 2h6",
+        "M12 14l2 2-2 2",
+    )
+    val elbowArrow = icon("M4 19V9a3 3 0 0 1 3-3h13", "M16 2l4 4-4 4")
     // The inline text tool: a caret (I-beam, Lucide "text-cursor"), not the old text-box "T".
     val text = icon(
         "M17 21h-1a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h1",

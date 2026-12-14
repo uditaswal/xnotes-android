@@ -23,6 +23,9 @@ fun CanvasItem.deepCopy(measurer: TextMeasurer): CanvasItem = when (this) {
             it.flip = flip
             it.label = label
             it.labelAt = labelAt
+            it.sloppiness = sloppiness
+            it.roughSeed = roughSeed
+            it.hatched = hatched
         }
     is ConnectorItem ->
         ConnectorItem(routing, start, end, strokeRgba, strokeWidth, headStart, headEnd, dashed, dashLength, dashGap, neon, neonStrength).also {
@@ -30,6 +33,8 @@ fun CanvasItem.deepCopy(measurer: TextMeasurer): CanvasItem = when (this) {
             it.elbow = elbow
             it.label = label
             it.labelAt = labelAt
+            it.sloppiness = sloppiness
+            it.roughSeed = roughSeed
         }
     else -> this
     // Carried, not reset: autosave snapshots the document through this, so dropping the lock here

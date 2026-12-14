@@ -358,6 +358,11 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
         if (s.n != s.shape.defaultN) j.name("n").value(s.n)
         if (s.headStart != s.shape.defaultHeadStart) j.name("head_start").value(s.headStart.id)
         if (s.headEnd != s.shape.defaultHeadEnd) j.name("head_end").value(s.headEnd.id)
+        if (s.sloppiness > 0) {
+            j.name("rough").value(s.sloppiness)
+            j.name("rough_seed").value(s.roughSeed)
+        }
+        if (s.hatched) j.name("hatched").value(true)
         if (!s.adj.contentEquals(s.shape.defaultAdj)) {
             j.name("adj").beginArray()
             for (v in s.adj) j.value(v)
@@ -430,6 +435,10 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
         j.endArray()
         if (c.headStart != Head.NONE) j.name("head_start").value(c.headStart.id)
         if (c.headEnd != Head.NONE) j.name("head_end").value(c.headEnd.id)
+        if (c.sloppiness > 0) {
+            j.name("rough").value(c.sloppiness)
+            j.name("rough_seed").value(c.roughSeed)
+        }
         if (c.neon) {
             j.name("neon").value(true)
             j.name("neon_strength").value(c.neonStrength)
@@ -765,6 +774,9 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
         var n = 0
         var headStart: String? = null
         var headEnd: String? = null
+        var rough = 0
+        var roughSeed = 0
+        var hatched = false
         var label: LabelScratch? = null
         var start: Pt? = null
         var end: Pt? = null
@@ -842,6 +854,9 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
                 "n" -> s.n = intOr(p, 0)
                 "head_start" -> s.headStart = stringOrNull(p)
                 "head_end" -> s.headEnd = stringOrNull(p)
+                "rough" -> s.rough = intOr(p, 0)
+                "rough_seed" -> s.roughSeed = intOr(p, 0)
+                "hatched" -> s.hatched = boolOr(p, false)
                 "label" -> s.label = parseLabel(p)
                 "start" -> s.start = ptOrNull(p)
                 "end" -> s.end = ptOrNull(p)
@@ -966,6 +981,9 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
         s.adj?.let { shape.adj = it }
         s.headStart?.let { shape.headStart = Head.fromId(it) }
         s.headEnd?.let { shape.headEnd = Head.fromId(it) }
+        shape.sloppiness = s.rough.coerceIn(0, 2)
+        shape.roughSeed = s.roughSeed
+        shape.hatched = s.hatched
         s.label?.takeIf { it.text.isNotEmpty() }?.let { l ->
             shape.label = ShapeLabel(l.text, TextStyle(l.rgba ?: shape.strokeRgba, l.pointSize, FontFace.fromId(l.fontFace)), textMeasurer)
             l.at?.takeIf { it.isFinite() }?.let { shape.labelAt = it.coerceIn(0.0, 1.0) }
@@ -1091,6 +1109,8 @@ class CanvasCodec(private val imageCodec: ImageCodec, private val textMeasurer: 
             c.label = ShapeLabel(l.text, TextStyle(l.rgba ?: c.strokeRgba, l.pointSize, FontFace.fromId(l.fontFace)), textMeasurer)
             l.at?.takeIf { it.isFinite() }?.let { c.labelAt = it.coerceIn(0.0, 1.0) }
         }
+        c.sloppiness = s.rough.coerceIn(0, 2)
+        c.roughSeed = s.roughSeed
         glue.waiting(c, cs.from, cs.to)
         return c
     }

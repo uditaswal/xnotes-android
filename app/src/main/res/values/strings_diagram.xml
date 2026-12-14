@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tool_diagram">Diagram</string>
+    <string name="head_dot">Dot</string>
+    <string name="head_bar">Bar</string>
+
+    <string name="diagram_select">Select</string>
+    <string name="diagram_rectangle">Rectangle</string>
+    <string name="diagram_ellipse">Ellipse</string>
+    <string name="diagram_diamond">Diamond</string>
+    <string name="diagram_line">Line</string>
+    <string name="diagram_arrow">Arrow</string>
+    <string name="diagram_elbow_arrow">Elbow arrow</string>
+    <string name="diagram_text">Text</string>
+    <string name="diagram_sticky">Sticky note</string>
+    <string name="diagram_frame">Frame</string>
+
+    <string name="diagram_stroke_colour">Stroke colour</string>
+    <string name="diagram_fill_none">Fill: none</string>
+    <string name="diagram_fill_hatch">Fill: hatched</string>
+    <string name="diagram_fill_solid">Fill: solid</string>
+    <string name="diagram_width">Stroke width %1$d</string>
+    <string name="diagram_sloppy_architect">Sloppiness: architect</string>
+    <string name="diagram_sloppy_artist">Sloppiness: artist</string>
+    <string name="diagram_sloppy_cartoonist">Sloppiness: cartoonist</string>
+    <string name="diagram_head_none">Arrowhead: none</string>
+    <string name="diagram_head_arrow">Arrowhead: arrow</string>
+    <string name="diagram_head_triangle">Arrowhead: triangle</string>
+    <string name="diagram_head_dot">Arrowhead: dot</string>
+    <string name="diagram_head_bar">Arrowhead: bar</string>
+
+    <string name="diagram_align_left">Align left</string>
+    <string name="diagram_align_center">Align centres</string>
+    <string name="diagram_align_right">Align right</string>
+    <string name="diagram_align_top">Align top</string>
+    <string name="diagram_align_middle">Align middles</string>
+    <string name="diagram_align_bottom">Align bottom</string>
+    <string name="diagram_spread_across">Spread across</string>
+    <string name="diagram_spread_down">Spread down</string>
+</resources>
