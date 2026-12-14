@@ -148,7 +148,7 @@ import kotlinx.coroutines.withContext
 enum class BackstageView { HOME, PREFERENCES, ABOUT, TRASH }
 
 /** Whether the Home explorer is awaiting a new file/folder name. */
-private enum class CreateMode { NONE, FILE, CANVAS, FOLDER, SHEET, IMPORT }
+private enum class CreateMode { NONE, FILE, CANVAS, FOLDER, SHEET, IMPORT, SCAN }
 
 /** Entries copied or cut in the explorer; each remembers the folder it was listed in. */
 private data class ClipItem(val entries: List<BrowseEntry>, val isCut: Boolean)
@@ -812,6 +812,7 @@ private fun NewItemMenuItems(
     item(XnotesIcons.tableEdit, stringResource(R.string.new_sheet_menu)) { onCreateMode(CreateMode.SHEET) }
     item(XnotesIcons.importDoc, stringResource(R.string.import_pdf)) { onImportPdf() }
     item(XnotesIcons.importDoc, stringResource(R.string.import_file_menu)) { onCreateMode(CreateMode.IMPORT) }
+    item(XnotesIcons.camera, stringResource(R.string.scan_menu)) { onCreateMode(CreateMode.SCAN) }
     item(XnotesIcons.newFolder, stringResource(R.string.new_folder_menu)) { onCreateMode(CreateMode.FOLDER) }
 }
 
@@ -1824,6 +1825,13 @@ private fun ExplorerSection(
         picking = createMode == CreateMode.IMPORT,
         onPicked = { onCreateMode(CreateMode.NONE) },
         onImported = { refreshKey++ },
+        onOpen = { callsNow.value.openFile(it) },
+    )
+    ScanDocumentHost(
+        editor, root, currentDocId,
+        scanning = createMode == CreateMode.SCAN,
+        onClosed = { onCreateMode(CreateMode.NONE) },
+        onSaved = { refreshKey++ },
         onOpen = { callsNow.value.openFile(it) },
     )
     val pendingImport = editor.pendingImport

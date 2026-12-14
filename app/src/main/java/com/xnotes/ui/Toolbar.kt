@@ -479,12 +479,14 @@ internal fun Rule() {
 private fun NoteInsertMenu(editor: Editor, onInsertImage: () -> Unit, onTakePhoto: () -> Unit, onAddStickers: () -> Unit, onInsertAudio: () -> Unit, onRecordAudio: () -> Unit) {
     var stickersOpen by remember { mutableStateOf(false) }
     var signaturePage by remember(editor) { mutableStateOf<com.xnotes.core.model.Page?>(null) }
+    var scanPage by remember(editor) { mutableStateOf<com.xnotes.core.model.Page?>(null) }
     InsertButton(
         owner = editor,
-        imageRows = listOf(
+        imageRows = listOfNotNull(
             InsertRow(XnotesIcons.image, stringResource(R.string.insert_image_ellipsis)) { onInsertImage() },
             InsertRow(XnotesIcons.sticker, stringResource(R.string.pdf_signature_library), more = true) { signaturePage = editor.currentPage },
             InsertRow(XnotesIcons.camera, stringResource(R.string.take_photo)) { onTakePhoto() },
+            if (editor.hasPdf && !editor.readOnly) InsertRow(XnotesIcons.camera, stringResource(R.string.scan_pages_menu)) { scanPage = editor.currentPage } else null,
             InsertRow(XnotesIcons.paste, stringResource(R.string.paste_image)) { editor.pasteImage() },
             InsertRow(XnotesIcons.sticker, stringResource(R.string.stickers), more = true) { stickersOpen = true },
         ),
@@ -495,6 +497,7 @@ private fun NoteInsertMenu(editor: Editor, onInsertImage: () -> Unit, onTakePhot
         if (stickersOpen) StickersMenu(editor, onAddStickers) { stickersOpen = false }
     }
     signaturePage?.let { SignatureLibraryDialog(editor, it) { signaturePage = null } }
+    scanPage?.let { ScanPagesDialog(editor, it) { scanPage = null } }
 }
 
 /**
