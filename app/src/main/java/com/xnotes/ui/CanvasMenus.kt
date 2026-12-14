@@ -758,7 +758,7 @@ fun PdfSelectionMenu(editor: Editor) {
     val marks = if (editor.readOnly) emptyList() else PDF_MARKS
 
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { ((2 + marks.size + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx() }
+    val barWidthPx = with(density) { ((3 + marks.size + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     val margin = with(density) { 8.dp.toPx() }
     // When pushed below the selection, also clear the teardrop handles hanging there.
@@ -781,6 +781,7 @@ fun PdfSelectionMenu(editor: Editor) {
         ) {
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
             if (!editor.readOnly) ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) { editor.commentOnPdfSelection() }
+            ActionIcon(XnotesIcons.quote, stringResource(R.string.source_split_quote)) { editor.quoteSelectionToNote() }
             for ((type, icon, label) in marks) {
                 ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type) }
             }

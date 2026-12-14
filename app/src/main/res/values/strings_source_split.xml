@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="source_split_tile">Note beside</string>
+    <string name="source_split_title">Open a note beside</string>
+    <string name="source_split_hint">The PDF stays on one side and the note on the other, so you can quote the PDF as you write.</string>
+    <string name="source_split_new">New note for this PDF</string>
+    <string name="source_split_open">Open</string>
+    <string name="source_split_notes">Notes beside this PDF</string>
+    <string name="source_split_citation">Citation</string>
+    <string name="source_split_cite_none">Link only</string>
+    <string name="source_split_cite_page">Page (p. 12)</string>
+    <string name="source_split_cite_para">Page and paragraph (p. 12, para 4)</string>
+    <string name="source_split_quote">Quote to note</string>
+    <string name="source_split_quoted">Quoted into the note</string>
+    <string name="source_split_failed">The note could not be opened</string>
+</resources>
