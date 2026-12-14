@@ -128,6 +128,10 @@ import com.xnotes.format.FileWindow
 import com.xnotes.format.SvgColors
 import com.xnotes.format.XNoteFormatException
 import com.xnotes.format.XnotesPdf
+import com.xnotes.platform.PdfOpenError
+import com.xnotes.platform.PdfPassword
+import com.xnotes.platform.PdfPasswordStore
+import com.xnotes.platform.PdfProtection
 import com.xnotes.platform.AndroidImageCodec
 import com.xnotes.platform.AndroidSurfaceFactory
 import com.xnotes.platform.AndroidTextMeasurer
@@ -368,8 +372,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      *  rebuilt in a living process waits out the editor it replaces first ([RetiredEditors]). A
      *  secondary pane is built mid-session, with the primary's note already live in these dirs, so
      *  it only takes the handle. */
-    private fun tempDir(name: String): java.io.File =
-        java.io.File(appContext.filesDir, name).apply {
+    private fun tempDir(name: String, base: java.io.File = appContext.filesDir): java.io.File =
+        java.io.File(base, name).apply {
             mkdirs()
             if (pane == Pane.PRIMARY) listFiles()?.forEach { it.delete() }
         }
@@ -390,6 +394,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      *  touched, so a failed encode can never truncate a good note. Lives under filesDir (not the
      *  reclaimable cacheDir). */
     private val saveTmpDir = tempDir("savetmp")
+    private val pdfPasswordDir = tempDir("pdf-password", appContext.noBackupFilesDir)
 
     /** Where a batch export renders each document before it joins the zip; one file at a time. */
     private val batchDir = tempDir("batchpdf")
@@ -3445,7 +3450,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      *  reopens this note where the user left off, unsaved edits included. */
     private fun saveSession() {
         if (!sessionLoaded) return // don't overwrite the saved note before restore has applied
-        if (!noteOpen || canvasOpen) { session.clear(); return } // nothing paged on top: wipe any stale session
+        if (!noteOpen || canvasOpen || PdfPasswordSessions[state.document]?.protection != null) {
+            session.clear()
+            return
+        }
         val contentChanged = contentVersion != lastSessionContentVersion
         lastSessionContentVersion = contentVersion
         // Snapshot on the main thread, then write the session off-thread, so saving a big note's
@@ -4202,7 +4210,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private suspend fun openAsyncNote(uri: String, name: String?) =
-        openFrom(uri, name) { timing -> readStoredNote(uri, name, timing, ask = true) }
+        openFrom(uri, name, askPdfPassword = true) { timing -> readStoredNote(uri, name, timing, ask = true) }
 
     /**
      * [openAsync]'s work, with the note read by [read]. [unsaved] opens it as holding changes its
@@ -4212,6 +4220,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         uri: String,
         name: String?,
         unsaved: Boolean = false,
+        askPdfPassword: Boolean = false,
         read: (com.xnotes.format.DocumentCodec.ReadTiming) -> Document?,
     ) {
         if (opening) return
@@ -4230,13 +4239,18 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (pdf) com.xnotes.platform.PdfExports.hold(uri)
             opened = false
             holding = uri.takeIf { pdf }
-            val doc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                fileBytes = fileSizeOf(uri)
-                read(timing)?.also {
-                    it.created = settleCreated(uri, it.created)
-                    // Pages already behind their note, from another session or device, are drawn when this one closes.
-                    if (pdf && pagesBehind(uri)) com.xnotes.platform.PdfExports.stale(uri, name.orEmpty())
+            withContext(Dispatchers.IO) { fileBytes = fileSizeOf(uri) }
+            val doc = try {
+                withContext(Dispatchers.IO) {
+                    read(timing)?.also {
+                        it.created = settleCreated(uri, it.created)
+                        // Pages already behind their note are drawn when this session closes.
+                        if (pdf && pagesBehind(uri)) com.xnotes.platform.PdfExports.stale(uri, name.orEmpty())
+                    }
                 }
+            } catch (e: PdfUnreadable) {
+                if (!askPdfPassword || e.error != PdfOpenError.PASSWORD || !PdfPassword.available) throw e
+                openProtectedPdf(uri, timing) ?: run { openCancelled.set(true); return }
             }
             readMs = (System.nanoTime() - readStart) / 1_000_000
             state.lastOpenInflateMs = timing.inflateMs
@@ -4275,8 +4289,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         } catch (e: XNoteFormatException) {
             message = appContext.getString(R.string.err_not_xnotes)
         } catch (e: PdfUnreadable) {
-            val locked = e.error == com.xnotes.platform.PdfOpenError.PASSWORD
-            message = appContext.getString(if (locked) R.string.err_pdf_password else R.string.err_open_note)
+            message = appContext.getString(
+                if (e.error == PdfOpenError.PASSWORD && !PdfPassword.available) R.string.pdf_password_unavailable
+                else R.string.err_open_note,
+            )
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             message = appContext.getString(R.string.err_open_note)
         } finally {
@@ -4302,8 +4320,60 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** A vault dialog to show: unlock to open [uri] ([name]), or null. See [VaultDialogs]. */
     var vaultPrompt by mutableStateOf<VaultPrompt?>(null)
 
-    /** A stored PDF that PDFium would not open, and why. */
-    private class PdfUnreadable(val error: com.xnotes.platform.PdfOpenError?) : Exception()
+    internal var pdfPasswordRequest by mutableStateOf<PdfPasswordRequest?>(null)
+        private set
+    internal var pdfPasswordSaveRequest by mutableStateOf<PdfPasswordSaveRequest?>(null)
+        private set
+
+    private suspend fun openProtectedPdf(uri: String, timing: DocumentCodec.ReadTiming): Document? =
+        readPdfWithPassword(
+            uri, PdfPasswordStore(appContext, browseRoot), openCancelled::get,
+            show = { pdfPasswordRequest = it },
+            onRememberFailed = { message = appContext.getString(R.string.pdf_password_remember_failed) },
+        ) { attempt ->
+            com.xnotes.platform.PdfExports.locked(uri) {
+                pagesOfPdf(android.net.Uri.parse(uri), password = attempt, timing = timing)
+            }?.also { it.created = settleCreated(uri, it.created) }
+        }
+
+    internal val pdfSaveChoiceNeeded: Boolean
+        get() = !canvasOpen && state.document.dirty && PdfPasswordSessions[state.document]?.ask == true
+
+    internal fun finishPdfAutosave(onSaved: () -> Unit) {
+        val doc = state.document
+        flushThen(showOverlay = true) {
+            if (state.document === doc && !doc.dirty) onSaved()
+        }
+    }
+
+    private fun withPdfSaveChoice(doc: Document, save: () -> Unit) {
+        val session = PdfPasswordSessions[doc]
+        val protection = session?.protection
+        if (session == null || !session.ask || protection == null) {
+            save()
+            return
+        }
+        pdfPasswordSaveRequest = PdfPasswordSaveRequest(doc, protection, complete = { choice ->
+            pdfPasswordSaveRequest = null
+            if (state.document === doc) {
+                PdfPasswordSessions[doc] = PdfPasswordSessions.Session(choice, remember = session.remember)
+                doc.dirty = true
+                dirty = true
+                save()
+            }
+        }, cancel = { pdfPasswordSaveRequest = null })
+    }
+
+    internal fun changePdfProtection(protection: PdfProtection?) {
+        val uri = currentUri ?: return
+        val doc = state.document
+        val before = PdfPasswordSessions[doc]
+        PdfPasswordSessions[doc] = PdfPasswordSessions.Session(protection, remember = before?.remember == true)
+        saveToThen(uri) { ok ->
+            if (ok) message = appContext.getString(R.string.pdf_password_saved)
+            else PdfPasswordSessions[doc] = before
+        }
+    }
 
     /**
      * The note the stored file at [uri] holds; [name] is the file's, when the caller has it. A
@@ -4383,13 +4453,17 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * PDFium opens a path, not a provider's file, so the pages are read from a private copy, which
      * becomes the note's [Document.pdfFile]. The user's file is only read.
      */
-    private fun pagesOfPdf(uri: android.net.Uri, ask: Boolean = false): Document? {
+    private fun pagesOfPdf(
+        uri: android.net.Uri, ask: Boolean = false, password: PdfPasswordEntry? = null,
+        timing: DocumentCodec.ReadTiming? = null,
+    ): Document? {
         val staged = java.io.File.createTempFile("src", ".pdf", pdfDir)
         var kept = false
         try {
             appContext.contentResolver.openInputStream(uri)?.use { input ->
                 java.io.FileOutputStream(staged).use { input.copyTo(it, 64 * 1024) }
             } ?: return null
+            if (password != null) return readProtectedPdf(staged, password, timing)
             val source = com.xnotes.platform.PdfSource.open(staged)
             try {
                 if (source.pageCount == 0) throw PdfUnreadable(source.openError)
@@ -4406,6 +4480,40 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
         } finally {
             if (!kept) staged.delete()
+        }
+    }
+
+    private fun readProtectedPdf(
+        staged: java.io.File, entry: PdfPasswordEntry, timing: DocumentCodec.ReadTiming?,
+    ): Document {
+        PdfPassword.checkOpen(staged, entry.password)?.let { throw PdfUnreadable(it) }
+        val plain = java.io.File.createTempFile("pdf-unlocked", ".pdf", pdfPasswordDir)
+        var kept = false
+        try {
+            val protection = PdfPassword.unlock(staged, plain, entry.password)
+            val note = java.io.File.createTempFile("pdf-note", ".xnote", pdfPasswordDir)
+            val doc = try {
+                if (com.xnotes.platform.PdfNote.extract(
+                    plain, note, com.tom_roush.pdfbox.io.MemoryUsageSetting.setupTempFileOnly().setTempDir(pdfPasswordDir),
+                )) {
+                    java.io.FileInputStream(note).use { codec.read(it, pdfPasswordDir, pdfPasswordDir, timing) }
+                } else {
+                    val source = com.xnotes.platform.PdfSource.open(plain)
+                    try {
+                        if (source.pageCount == 0) throw PdfUnreadable(source.openError)
+                        stampNewNoteDefaults(com.xnotes.platform.PdfImporter.import(source))
+                    } finally {
+                        source.close()
+                    }
+                }
+            } finally {
+                note.delete()
+            }
+            kept = doc.pdfFile == plain
+            PdfPasswordSessions[doc] = PdfPasswordSessions.Session(protection, ask = true, remember = entry.remember)
+            return doc
+        } finally {
+            if (!kept) plain.delete()
         }
     }
 
@@ -4562,11 +4670,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * a cloud provider is an untimed binder call into that provider's process.
      */
     fun saveToThen(uri: String, onDone: (Boolean) -> Unit) {
+        withPdfSaveChoice(state.document) { saveToThenChosen(uri, onDone) }
+    }
+
+    private fun saveToThenChosen(uri: String, onDone: (Boolean) -> Unit) {
         noteDebounceJob?.cancel() // this write supersedes a pending debounce
         val doc = state.document
         val startNs = System.nanoTime()
         // Pointers, on the main thread: the writer gets its own page lists over the live items.
-        val snapshot = doc.snapshot()
+        val snapshot = PdfPasswordSessions.snapshot(doc, doc.snapshot())
         state.lastSaveSnapshotMs = msSince(startNs)
         // Clean from here, not once the bytes land; see [startNoteWrite] for why.
         val wasDirty = doc.dirty
@@ -4688,10 +4800,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * Save as, for a note whose file is a PDF: the copy at [uri], named [name], is an xnotes PDF
      * too, written whole, and the open note follows it there. [onDone] gets whether it landed.
      */
-    fun savePdfAs(uri: String, name: String?, onDone: (Boolean) -> Unit = {}) {
+    internal fun savePdfAs(uri: String, name: String?, protection: PdfProtection? = null, onDone: (Boolean) -> Unit = {}) {
         noteDebounceJob?.cancel()
         val doc = state.document
         val snapshot = doc.snapshot() // main thread: its own page lists over the live items
+        PdfPasswordSessions[snapshot] = protection?.let { PdfPasswordSessions.Session(it) }
         val wasDirty = doc.dirty
         doc.dirty = false
         dirty = false
@@ -4708,6 +4821,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (ok) {
                 com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
                 if (state.document === doc) {
+                    PdfPasswordSessions[doc] = PdfPasswordSessions[snapshot]
                     doc.path = uri
                     if (name != null) doc.displayName = name
                     maybeBindAutosave(uri)
@@ -5079,10 +5193,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** Drop a note's cached tile (memory + disk) so it re-renders with fresh content next time it's shown. */
-    private fun invalidateThumb(uri: String) {
-        synchronized(noteThumbs) { noteThumbs.remove(uri); noteThumbs.remove(pageThumbKey(uri)) }
-        thumbCache.remove(uri)
-        thumbCache.remove(pageThumbKey(uri))
+    private fun invalidateThumb(key: String) {
+        val pageKey = pageThumbKey(key)
+        synchronized(noteThumbs) {
+            noteThumbs.remove(key)
+            noteThumbs.remove(pageKey)
+        }
+        thumbCache.remove(key)
+        thumbCache.remove(pageKey)
     }
 
     /**
@@ -5094,6 +5212,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private suspend fun regenerateClosedNoteThumb(uri: String) {
         val generation = thumbnailGeneration
         val doc = state.document
+        if (PdfPasswordSessions[doc]?.protection != null) return
         // A PDF's tile is asked for by the file's modified time, which the save just made has set.
         val key = thumbKey(uri, doc.displayName, knownStamps[uri]?.modified ?: -1L)
         // The closing note's own filter + rotation, captured before any swap.
@@ -5559,7 +5678,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         lastImportError = source.openError
         val opens = source.pageCount > 0
         source.close()
-        if (!opens) return null
+        if (!opens && lastImportError != PdfOpenError.PASSWORD) return null
         val name = uniqueDocumentName(treeUri, parentDocId, rawName, DocumentKind.PDF)
         return createNoteFile(treeUri, parentDocId, name, PDF_MIME) { out ->
             java.io.FileInputStream(pdfFile).use { copyStream(it, out) { importCancelled.get() } }
@@ -6480,7 +6599,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** [forkNote] for an xnotes PDF. Its fork is one too, so it is written as an export with the note inside. */
     private fun forkPdf(root: String, parentId: String, doc: Document, title: String): Fork? {
         val name = forkName(root, parentId, title, DocumentKind.PDF)
-        val pdf = java.io.File.createTempFile("fork", ".pdf", saveTmpDir)
+        val pdf = java.io.File.createTempFile("fork", ".pdf", pdfScratch(doc))
         try {
             if (!writeXnotesPdf(doc, name, pdf)) return null
             val forked = createNoteFile(root, parentId, name, PDF_MIME) { out ->
@@ -6532,7 +6651,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
         fun save(): SaveResult? {
             // A PDF whose end does not read is not one to write into either: the save goes beside it.
-            if (changedUnderneath(target) || unreadablePdf(target)) {
+            if (changedUnderneath(target) || (PdfPasswordSessions[doc] == null && unreadablePdf(target))) {
                 val base = forks.base(target, DocumentKind.stripSuffix(title))
                 val fork = forkNote(target, doc, base) ?: return null
                 forks.record(target, fork.uri, owner, DocumentKind.stripSuffix(fork.name), base)
@@ -6867,6 +6986,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * has nothing to append to, so it is written whole, as an export with the note inside.
      */
     private fun writePdf(uri: String, doc: Document): Boolean = runCatching {
+        if (PdfPasswordSessions[doc] != null) return@runCatching writePdfWhole(uri, doc)
         val start = System.nanoTime()
         val timing = com.xnotes.format.DocumentCodec.WriteTiming()
         // A provider that will not open the file to be written in place still takes it whole,
@@ -6969,11 +7089,24 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Write the PDF at [uri], named [name] when the caller knows it, whole: [doc] exported with its note inside, copied over the file. */
     private fun writePdfWhole(uri: String, doc: Document, name: String? = null): Boolean {
         val pdfName = name ?: doc.displayName ?: queryDisplayName(android.net.Uri.parse(uri)) ?: return false
-        val pdf = java.io.File.createTempFile("save", ".pdf", saveTmpDir)
+        val pdf = java.io.File.createTempFile("save", ".pdf", pdfScratch(doc))
         try {
             if (!writeXnotesPdf(doc, pdfName, pdf)) return false
+            val session = PdfPasswordSessions[doc]
+            val protection = session?.protection
+            if (protection != null) invalidateThumb(thumbKey(uri, pdfName, stampOf(uri)?.modified ?: -1L))
             // Kept in app storage until the copy over the file is seen whole; see [PdfExports.replace].
             if (!com.xnotes.platform.PdfExports.replace(uri, pdfName, pdf)) return false
+            if (session != null) {
+                val store = PdfPasswordStore(appContext, browseRoot)
+                if (protection != null) invalidateThumb(thumbKey(uri, pdfName, stampOf(uri)?.modified ?: -1L))
+                if (session.remember && protection != null) {
+                    if (!store.remember(uri, protection.password)) {
+                        store.forget(uri)
+                        autosaveScope.launch { message = appContext.getString(R.string.pdf_password_remember_failed) }
+                    }
+                } else store.forget(uri)
+            }
             pdfTails.remove(uri) // whole again: the next save starts a tail of its own
             rememberStamp(uri)
             com.xnotes.platform.PdfExports.fresh(uri)
@@ -6983,12 +7116,17 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }
 
+    private fun pdfScratch(doc: Document) =
+        if (PdfPasswordSessions[doc]?.protection != null) pdfPasswordDir else saveTmpDir
+
     /** [doc] as an xnotes PDF named [pdfName] in [to]. False when it could not be written, with nothing left in [to]. */
     private fun writeXnotesPdf(doc: Document, pdfName: String, to: java.io.File): Boolean {
-        val note = java.io.File.createTempFile("note", ".xnote", saveTmpDir)
+        val protection = PdfPasswordSessions[doc]?.protection
+        val note = java.io.File.createTempFile("note", ".xnote", pdfScratch(doc))
         try {
             java.io.FileOutputStream(note).use { codec.write(doc, it) }
-            return exportNoteFile(note, pdfName, to)
+            if (!exportNoteFile(note, pdfName, to, temp = pdfPasswordDir.takeIf { protection != null })) return false
+            return protection == null || runCatching { PdfPassword.protect(to, protection) }.isSuccess
         } finally {
             note.delete()
         }
@@ -7054,9 +7192,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val startNs = System.nanoTime() // the debug overlay's save timings start once the debounce fires
             // Pointers, on the main thread: the writer gets its own page lists over the live items
             // (see [snapshot]), so it never iterates a list the pen is adding to.
-            val snapshot = state.document.snapshot()
-            state.lastSaveSnapshotMs = msSince(startNs)
-            startNoteWrite(uri, snapshot, state.document.displayName ?: state.document.title, startNs)
+            val doc = state.document
+            withPdfSaveChoice(doc) {
+                if (state.document === doc && doc.dirty) {
+                    val snapshot = doc.snapshot()
+                    state.lastSaveSnapshotMs = msSince(startNs)
+                    startNoteWrite(uri, snapshot, doc.displayName ?: doc.title, startNs)
+                }
+            }
         }
     }
 
@@ -7081,7 +7224,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         doc.dirty = false
         dirty = false
         state.autosaveStatus = "in progress"
+        PdfPasswordSessions.snapshot(doc, snapshot)
+        val pending = noteWriteJob
         noteWriteJob = autosaveScope.launch {
+            pending?.join()
             val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 saveNoteGuarded(uri, snapshot, title, doc)?.also { saved ->
                     if (saved.uri == uri) runCatching {
@@ -7099,7 +7245,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 doc.dirty = true // nothing was written; the edits are still unsaved, on screen or set aside
                 if (state.document === doc) {
                     dirty = true
-                    if (doc.markdownSource != null) message = appContext.getString(R.string.err_save_note)
+                    if (doc.markdownSource != null || PdfPasswordSessions[doc] != null) {
+                        message = appContext.getString(R.string.err_save_note)
+                    }
                 }
             }
             state.autosaveStatus = if (res != null) "done" else "failed"
@@ -7123,8 +7271,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * SAF; the bytes go out through [startNoteWrite]. That is safe for the swap callers because the
      * snapshot already holds every edit. Callers that must see the write *finish* use [flushThen].
      *
-     * No join on a write already going out: [saveLock] serializes the two, so this one cannot land
-     * before the earlier one has finished with the file.
+     * The snapshot joins any earlier write inside [startNoteWrite] so it lands in that order.
      */
     fun flushAutosave() {
         noteDebounceJob?.cancel() // only the debounce; a write already going out is left to finish
@@ -7146,6 +7293,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         noteDebounceJob?.cancel()
         val uri = autosaveUri
         if (uri == null || !state.document.dirty) { onDone(); return }
+        if (showOverlay && PdfPasswordSessions[state.document]?.ask == true) {
+            withPdfSaveChoice(state.document) { flushThen(showOverlay, onDone) }
+            return
+        }
         if (showOverlay) savingNote = true
         autosaveScope.launch {
             noteWriteJob?.join() // a write already going out finishes first; it may be all there was
@@ -8245,6 +8396,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         controller.clearSelection()
         controller.resetGestureState() // drop the outgoing note's fling/elastic so it can't bleed in
         clearPageSelection()
+        pdfPasswordSaveRequest?.cancel?.invoke()
         state.document = doc
         rebuildPdfSource()
         adoptOpenPdf(doc) // outgoing note's PDF source is now closed; delete its temp file
@@ -11641,7 +11793,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun saveParked(parked: ParkedNote, onDone: (Boolean) -> Unit) {
         val doc = parked.document
         val uri = doc.path ?: return onDone(false)
-        val snapshot = doc.snapshot()
+        val snapshot = PdfPasswordSessions.snapshot(doc, doc.snapshot())
         val wasDirty = doc.dirty
         doc.dirty = false
         val pending = noteWriteJob
@@ -11670,6 +11822,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Writes [parked], or with none the document on screen, as tab [id]'s session; the bytes go out off the main thread. */
     fun saveTabSession(id: Long, parked: Parked?) {
         val dir = tabSessionDir(id)
+        val paged = (parked as? ParkedNote)?.document ?: state.document
+        if ((parked is ParkedNote || parked == null && !canvasOpen) &&
+            PdfPasswordSessions[paged]?.protection != null
+        ) {
+            dropTabSession(id)
+            return
+        }
         val write: () -> Unit = when {
             parked is ParkedNote -> {
                 val doc = parked.document.snapshot()

@@ -955,7 +955,6 @@ private fun ExplorerSection(
             }
         }
     }
-    VaultHost(editor)
     var clipboard by remember(root) { mutableStateOf<ClipItem?>(null) }
     var pendingDelete by remember(root) { mutableStateOf<List<BrowseEntry>?>(null) }
     var moving by remember(root) { mutableStateOf<List<BrowseEntry>?>(null) }

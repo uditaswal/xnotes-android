@@ -22,6 +22,7 @@ class PdfiumDocument private constructor(
     /** The PDF read, owned by the caller: [close] never deletes it. */
     val file: File,
     private val pdfium: PdfiumThread,
+    private var password: ByteArray?,
 ) : AutoCloseable {
     private class Opened(val pageCount: Int, val error: PdfOpenError?)
 
@@ -47,10 +48,16 @@ class PdfiumDocument private constructor(
     private fun opened(): Opened = opening.await() ?: NOT_OPENED
 
     private fun openNative(): Opened {
-        if (!PdfiumNative.loaded) return NOT_OPENED
+        val secret = password
+        password = null
         val t0 = System.nanoTime()
         val out = IntArray(2)
-        val h = PdfiumNative.nativeOpen(file.path, out)
+        val h = try {
+            if (!PdfiumNative.loaded) return NOT_OPENED
+            PdfiumNative.nativeOpen(file.path, out, secret)
+        } finally {
+            secret?.fill(0)
+        }
         if (h == 0L) return Opened(0, errorOf(out[0]))
         handle = h
         openCount.incrementAndGet()
@@ -188,7 +195,11 @@ class PdfiumDocument private constructor(
         @Volatile private var lastTextMs = -1L
 
         /** Starts opening [file] on the shared PDFium thread. */
-        fun open(file: File): PdfiumDocument = PdfiumDocument(file, PdfiumThread.shared)
+        fun open(file: File, password: String? = null): PdfiumDocument =
+            openWithPasswordBytes(file, password?.toByteArray(Charsets.UTF_8))
+
+        internal fun openWithPasswordBytes(file: File, password: ByteArray?): PdfiumDocument =
+            PdfiumDocument(file, PdfiumThread.shared, password)
 
         /** Frees every open document's pages, fonts and glyphs, for when the app is hidden or short on memory. */
         fun trimAll() {

@@ -47,6 +47,7 @@ struct Doc {
     int fd = -1;
     unsigned long size = 0;
     FPDF_DOCUMENT pdf = nullptr;
+    bool password_supplied = false;
     // Only for documents with a form; PDFium keeps a pointer to form_info.
     FPDF_FORMFILLINFO form_info = {};
     FPDF_FORMHANDLE form = nullptr;
@@ -73,12 +74,12 @@ int ReadBlock(void* param, unsigned long pos, unsigned char* buf, unsigned long 
 }
 
 // Loads the document from doc's file; null when it does not parse.
-FPDF_DOCUMENT Load(Doc* doc) {
+FPDF_DOCUMENT Load(Doc* doc, const char* password = nullptr) {
     FPDF_FILEACCESS access = {};
     access.m_FileLen = doc->size;
     access.m_GetBlock = ReadBlock;
     access.m_Param = doc;
-    return FPDF_LoadCustomDocument(&access, nullptr);
+    return FPDF_LoadCustomDocument(&access, password);
 }
 
 // Form fields are widget annotations, which only FPDF_FFLDraw paints.
@@ -89,14 +90,15 @@ void InitForm(Doc* doc) {
 }
 
 // Opens path into doc, returning an FPDF_ERR_* code.
-jint Open(Doc* doc, const char* path) {
+jint Open(Doc* doc, const char* path, const char* password) {
     doc->fd = open(path, O_RDONLY | O_CLOEXEC);
     struct stat64 st;
     if (doc->fd < 0 || fstat64(doc->fd, &st) != 0) return FPDF_ERR_FILE;
     // FPDF_FILEACCESS addresses the file with an unsigned long, 32 bits on armv7.
     if (static_cast<unsigned long long>(st.st_size) > ULONG_MAX) return FPDF_ERR_FILE;
     doc->size = static_cast<unsigned long>(st.st_size);
-    doc->pdf = Load(doc);
+    doc->password_supplied = password != nullptr;
+    doc->pdf = Load(doc, password);
     if (!doc->pdf) return static_cast<jint>(FPDF_GetLastError());
     InitForm(doc);
     return FPDF_ERR_SUCCESS;
@@ -356,13 +358,21 @@ Java_com_xnotes_platform_PdfiumNative_nativeInit(JNIEnv*, jclass) {
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_xnotes_platform_PdfiumNative_nativeOpen(JNIEnv* env, jclass, jstring jpath,
-                                                 jintArray jout) {
+                                                 jintArray jout, jbyteArray jpassword) {
+    std::vector<char> password;
+    if (jpassword) {
+        const auto length = env->GetArrayLength(jpassword);
+        password.resize(length + 1);
+        env->GetByteArrayRegion(jpassword, 0, length, reinterpret_cast<jbyte*>(password.data()));
+        if (env->ExceptionCheck()) return 0;
+    }
     jint out[2] = {FPDF_ERR_FILE, 0};
     auto* doc = new Doc;
     if (const char* path = env->GetStringUTFChars(jpath, nullptr)) {
-        out[0] = Open(doc, path);
+        out[0] = Open(doc, path, jpassword ? password.data() : nullptr);
         env->ReleaseStringUTFChars(jpath, path);
     }
+    std::fill(password.begin(), password.end(), 0);
     if (doc->pdf) {
         out[1] = FPDF_GetPageCount(doc->pdf);
     } else {
@@ -392,7 +402,7 @@ Java_com_xnotes_platform_PdfiumNative_nativeTrim(JNIEnv*, jclass, jlong handle) 
     Doc* doc = FromHandle(handle);
     for (const auto& cached : doc->pages) ClosePage(doc, cached.second);
     doc->pages.clear();
-    if (!doc->outline.stack.empty()) return;
+    if (doc->password_supplied || !doc->outline.stack.empty()) return;
     FPDF_DOCUMENT fresh = Load(doc);
     if (!fresh) return;
     if (doc->form) FPDFDOC_ExitFormFillEnvironment(doc->form);
