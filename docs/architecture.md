@@ -66,6 +66,18 @@ column edits rewrite every formula's references (`SheetFormulaParser.shift`) and
 snapshot. The PDF of a workbook is drawn by `SheetPdf`: gridlines, column letters and row
 numbers, shrunk to the page width and split into bands of columns when it is wider.
 
+### Scan to PDF (`core/scan/`, `platform/ScanCapture*.kt`, `ui/Scan*.kt`)
+Home, New, Scan document (and, in an open PDF, Insert, Scan pages or PDF tools, Scan pages) takes
+photos with the system camera into a FileProvider address, so there is no camera permission, or
+pictures from the gallery. `ScanPageFinder` shrinks the photo to about 800 px, blurs it, splits
+paper from table with Otsu's threshold, takes the largest patch's convex hull and cuts it to the
+four corners enclosing the most area; the outline that lies on stronger Sobel edges wins between
+the bright and the dark reading. The corners are draggable handles. `ScanWarp` solves a
+homography and resamples the page flat; `ScanFilters` gives Original, Colour (white balance),
+Greyscale and B&W document (an adaptive threshold from an integral image). `ScanPdfWriter` writes
+the pages itself as one JPEG each (DCTDecode) so the quality setting really sets the file size.
+Make searchable runs the OCR engine on the saved PDF and keeps its words under the PDF's content hash.
+
 ### Explorer tree and drag and drop (`ui/ExplorerTree*.kt`, `ui/ExplorerDrag*.kt`, `core/util/ExplorerTree.kt`)
 An Obsidian-style folder tree, breadcrumbs, and long-press drag and drop of notes and folders
 across the explorer layouts, tree nodes and breadcrumbs.

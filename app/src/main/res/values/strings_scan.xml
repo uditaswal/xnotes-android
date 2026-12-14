@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Entry points -->
+    <string name="scan_menu">Scan document</string>
+    <string name="scan_pages_menu">Scan pages…</string>
+    <string name="scan_pages_tool">Scan pages</string>
+
+    <!-- Screen -->
+    <string name="scan_title">Scan document</string>
+    <string name="scan_title_insert">Scan pages</string>
+    <string name="scan_take_photo">Take photo</string>
+    <string name="scan_from_gallery">From gallery</string>
+    <string name="scan_add_page">Add a page</string>
+    <string name="scan_empty_hint">Lay the page flat and take a photo, or pick pictures from your gallery. The edges of the page are found for you, and you can drag them to fit.</string>
+    <string name="scan_mode_edges">Edges</string>
+    <string name="scan_mode_result">Result</string>
+    <string name="scan_corners_hint">Drag the four dots onto the corners of the page</string>
+    <string name="scan_find_edges">Find edges</string>
+    <string name="scan_whole_picture">Whole picture</string>
+    <string name="scan_filter_original">Original</string>
+    <string name="scan_filter_colour">Colour</string>
+    <string name="scan_filter_greyscale">Greyscale</string>
+    <string name="scan_filter_document">B&amp;W document</string>
+    <string name="scan_rotate_left">Turn left</string>
+    <string name="scan_rotate_right">Turn right</string>
+    <string name="scan_move_earlier">Move earlier</string>
+    <string name="scan_move_later">Move later</string>
+    <string name="scan_delete_page">Remove this page</string>
+    <string name="scan_page_label">Page %1$d</string>
+    <string name="scan_reading">Reading the picture…</string>
+    <string name="scan_unreadable">Could not read that picture</string>
+    <string name="scan_save_action">Save</string>
+    <string name="scan_insert_action">Insert</string>
+
+    <!-- Leaving -->
+    <string name="scan_discard_title">Discard this scan?</string>
+    <string name="scan_discard_text">The pages you have scanned will be lost.</string>
+    <string name="scan_keep_editing">Keep scanning</string>
+
+    <!-- Save options -->
+    <string name="scan_save_title">Save as PDF</string>
+    <string name="scan_insert_title">Insert into this PDF</string>
+    <string name="scan_name">Name</string>
+    <string name="scan_paper">Paper</string>
+    <string name="scan_paper_a4">A4</string>
+    <string name="scan_paper_letter">US Letter</string>
+    <string name="scan_quality">File size</string>
+    <string name="scan_quality_small">Small</string>
+    <string name="scan_quality_balanced">Balanced</string>
+    <string name="scan_quality_high">Sharp</string>
+    <string name="scan_insert_searchable">Make the pages searchable afterwards</string>
+
+    <!-- Progress and results -->
+    <string name="scan_working">Making the PDF</string>
+    <string name="scan_working_detail">Page %1$d of %2$d</string>
+    <string name="scan_failed">Could not make the PDF</string>
+    <string name="scan_saved_title">Scan saved</string>
+    <plurals name="scan_saved_detail">
+        <item quantity="one">%1$s, %2$d page</item>
+        <item quantity="other">%1$s, %2$d pages</item>
+    </plurals>
+    <plurals name="scan_inserted">
+        <item quantity="one">Added %d scanned page</item>
+        <item quantity="other">Added %d scanned pages</item>
+    </plurals>
+    <string name="scan_make_searchable">Make searchable</string>
+    <string name="scan_open">Open</string>
+</resources>

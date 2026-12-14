@@ -70,6 +70,7 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     BLANK(R.string.pdf_tools_blank, XnotesIcons.page),
     TEMPLATE(R.string.pdf_tools_template, XnotesIcons.pages),
     IMPORT(R.string.pdf_tools_import, XnotesIcons.importDoc),
+    SCAN(R.string.scan_pages_tool, XnotesIcons.camera),
     SPLIT(R.string.pdf_pages_split, XnotesIcons.split),
     ROTATE(R.string.pdf_tools_rotate, XnotesIcons.rotateRight),
     REORDER(R.string.pdf_tools_reorder, XnotesIcons.grip),
@@ -87,7 +88,7 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
 private val pdfToolGroups = listOf(
     R.string.pdf_tools_edit_group to listOf(PdfTool.EDIT, PdfTool.REDACT, PdfTool.OCR),
     R.string.pdf_tools_pages_group to listOf(
-        PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SPLIT,
+        PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SCAN, PdfTool.SPLIT,
         PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE,
     ),
     R.string.pdf_tools_mark_group to listOf(PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT),
@@ -187,6 +188,7 @@ internal fun PdfToolsOverlay(
         PdfTool.BLANK -> PdfPagesInsertDialog(editor, page, before = false, kind = PdfInsertKind.BLANK, onDismiss = dismiss)
         PdfTool.TEMPLATE -> PdfPagesInsertDialog(editor, page, before = false, kind = PdfInsertKind.TEMPLATE, onDismiss = dismiss)
         PdfTool.SPLIT -> PdfPagesSplitDialog(editor, onDismiss = dismiss)
+        PdfTool.SCAN -> ScanPagesDialog(editor, page, dismiss)
         PdfTool.ROTATE -> PdfToolsRotateDialog(editor, page, dismiss)
         PdfTool.DELETE -> PdfToolsDeleteDialog(editor, page, dismiss)
         PdfTool.SIGNATURE -> SignatureLibraryDialog(editor, page, onDismiss = dismiss)

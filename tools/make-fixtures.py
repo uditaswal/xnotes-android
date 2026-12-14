@@ -74,3 +74,33 @@ def _png(w, h, rgb):
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 (out / "shared.png").write_bytes(_png(8, 8, (30, 90, 160)))
+
+# A "photo" of a page for the scan device test: a white sheet with lines of text turned a little on a dark desk.
+def _scan_photo(w=640, h=480):
+    page = [(110, 60), (520, 90), (560, 400), (80, 420)]
+    def inside(x, y):
+        sign = 0
+        for i in range(4):
+            ax, ay = page[i]; bx, by = page[(i + 1) % 4]
+            cross = (bx - ax) * (y - ay) - (by - ay) * (x - ax)
+            s = 1 if cross > 0 else -1
+            if sign == 0: sign = s
+            elif s != sign: return False
+        return True
+    rows = []
+    for y in range(h):
+        row = bytearray(b"\x00")
+        for x in range(w):
+            if inside(x + 0.5, y + 0.5):
+                ink = (y // 6) % 5 == 2 and (x // 9) % 7 != 0
+                v = 70 if ink else 238
+            else:
+                v = 46
+            row += bytes((v, v, v))
+        rows.append(bytes(row))
+    def chunk(tag, data):
+        body = struct.pack(">I", len(data)) + tag + data
+        return body + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+(out / "scan-photo.png").write_bytes(_scan_photo())
