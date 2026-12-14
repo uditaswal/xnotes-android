@@ -38,7 +38,12 @@ class VaultKeyFile(val iterations: Int, val salt: ByteArray, val byPassword: Byt
 }
 
 /** What making a vault gave: the open vault, the file to keep in the folder, and the phrase to write down (shown once). */
-class NewVault(val vault: Vault, val keyFile: VaultKeyFile, val recoveryPhrase: List<String>)
+class NewVault(
+    val vault: Vault,
+    val keyFile: VaultKeyFile,
+    val recoveryPhrase: List<String>,
+    val recoveryCopy: ByteArray,
+)
 
 /**
  * An unlocked vault: one 256-bit key that locks notes. Each note gets its own random key, wrapped
@@ -61,6 +66,7 @@ class Vault private constructor(private var key: ByteArray?) : AutoCloseable {
      * A stream that locks what is written to it into [out] as a note, chunk by chunk, so a large
      * note is never held whole. Closing it finishes the note and closes [out].
      */
+    @Synchronized
     fun lockingStream(out: OutputStream): OutputStream {
         val noteKey = VaultCrypto.newKey()
         val header = VaultCrypto.concat(NOTE_MAGIC, VaultCrypto.wrap(live(), noteKey))
@@ -69,6 +75,7 @@ class Vault private constructor(private var key: ByteArray?) : AutoCloseable {
     }
 
     /** The content of a locked note read from [input], decrypted as it is read; [VaultException] when it is damaged or not this vault's. */
+    @Synchronized
     fun unlockingStream(input: InputStream): InputStream {
         val head = ByteArray(NOTE_MAGIC.size + WRAPPED_BYTES)
         var n = 0
@@ -83,18 +90,58 @@ class Vault private constructor(private var key: ByteArray?) : AutoCloseable {
     }
 
     /** A new key file that opens with [newPassword]; the recovery phrase and every locked note stay as they were. */
+    @Synchronized
     fun changePassword(file: VaultKeyFile, newPassword: CharArray, iterations: Int = ITERATIONS): VaultKeyFile {
         val salt = VaultCrypto.randomBytes(SALT_BYTES)
         val kek = VaultCrypto.keyFromPassword(newPassword, salt, iterations)
-        return VaultKeyFile(iterations, salt, VaultCrypto.wrap(kek, live()), file.byRecovery).also { kek.fill(0) }
+        return try {
+            VaultKeyFile(iterations, salt, VaultCrypto.wrap(kek, live()), file.byRecovery)
+        } finally {
+            kek.fill(0)
+        }
     }
 
     /** The raw key, for the device to keep wrapped under a fingerprint-guarded key. Handle with care and clear it after. */
+    @Synchronized
     fun exportKey(): ByteArray = live().copyOf()
 
+    @Synchronized
     override fun close() {
         key?.fill(0)
         key = null
+    }
+
+    /** An encrypted copy of this vault's recovery words, separate from the key file. */
+    @Synchronized
+    fun saveRecoveryCopy(file: VaultKeyFile, phrase: String, words: Bip39): ByteArray? {
+        val entropy = words.decode(phrase) ?: return null
+        val recoveryKey = VaultCrypto.keyFromRecovery(entropy)
+        try {
+            val recovered = VaultCrypto.unwrap(recoveryKey, file.byRecovery)
+            try {
+                return if (java.security.MessageDigest.isEqual(live(), recovered)) {
+                    VaultCrypto.seal(live(), entropy, RECOVERY_COPY)
+                } else null
+            } finally {
+                recovered.fill(0)
+            }
+        } catch (_: VaultException) {
+            return null
+        } finally {
+            entropy.fill(0)
+            recoveryKey.fill(0)
+        }
+    }
+
+    /** Reads the recovery copy after the user has authenticated with the password. */
+    @Synchronized
+    fun readRecoveryCopy(copy: ByteArray, words: Bip39): List<String> {
+        val entropy = VaultCrypto.open(live(), copy, RECOVERY_COPY)
+        try {
+            return words.encode(entropy)
+        } finally {
+            entropy.fill(0)
+        }
     }
 
     private fun live(): ByteArray = key ?: throw VaultException("The vault is locked.")
@@ -104,6 +151,7 @@ class Vault private constructor(private var key: ByteArray?) : AutoCloseable {
         const val ITERATIONS = 600_000
         private const val SALT_BYTES = 16
         private const val WRAPPED_BYTES = 12 + 32 + 16
+        private val RECOVERY_COPY = "xnotes-vault-recovery-copy-v1".toByteArray()
         private val NOTE_MAGIC = "XNLOCK2".toByteArray()
 
         /** Whether [bytes] are a locked note. */
@@ -118,10 +166,11 @@ class Vault private constructor(private var key: ByteArray?) : AutoCloseable {
             val recoveryKek = VaultCrypto.keyFromRecovery(entropy)
             val file = VaultKeyFile(iterations, salt, VaultCrypto.wrap(kek, key), VaultCrypto.wrap(recoveryKek, key))
             val phrase = words.encode(entropy)
+            val recoveryCopy = VaultCrypto.seal(key, entropy, RECOVERY_COPY)
             kek.fill(0)
             recoveryKek.fill(0)
             entropy.fill(0)
-            return NewVault(Vault(key), file, phrase)
+            return NewVault(Vault(key), file, phrase, recoveryCopy)
         }
 
         /** The vault [password] opens; [VaultException] for a wrong password. */

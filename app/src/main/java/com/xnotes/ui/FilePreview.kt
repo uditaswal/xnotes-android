@@ -124,7 +124,7 @@ internal fun FilePreview(b: ExplorerBody, e: BrowseEntry, where: String?, action
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { page(); Box(Modifier.weight(1f)) { details() } }
             }
         }
-        if (!landscape && pages > 1) {
+        if (!landscape && pages > 1 && vaultEntryLocked(b.editor, e) == false) {
             val stripPx = with(LocalDensity.current) { 87.dp.roundToPx() }
             val strip by key(b.editor.thumbnailVersion) {
                 produceState<List<ImageBitmap>?>(null, e.documentUri, e.modified) {

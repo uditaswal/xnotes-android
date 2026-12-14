@@ -460,8 +460,13 @@ class OpenTabs internal constructor(private val app: Editor) {
      * null when its read was cancelled with nothing on screen to go back to, which leaves Home up.
      */
     private suspend fun bring(pane: Editor, id: Long): Boolean? {
-        if (inPane[pane.pane] == id) return true
         val tab = tabs[id] ?: return false
+        val uri = tab.uri
+        if (uri != null && vaultNeedsUnlock(app.appContext, uri)) {
+            app.vaultPrompt = VaultPrompt.Unlock(uri, tab.name) { settle { leaveHomeFor(id) } }
+            return null
+        }
+        if (inPane[pane.pane] == id) return true
         expecting[pane.pane] = id
         heldPdfs.remove(id) // on screen the pane holds its PDF
         val parked = tab.parked
@@ -469,7 +474,6 @@ class OpenTabs internal constructor(private val app: Editor) {
             tab.parked = null
             pane.unpark(parked)
         } else {
-            val uri = tab.uri
             if (tab.session && pane.openTabSession(id, fromLaunch = id == launchTab)) Unit
             else if (uri != null) {
                 if (tab.kind == DocumentKind.CANVAS) pane.openCanvasAsync(uri, tab.name) else pane.openAsync(uri, tab.name)

@@ -41,6 +41,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -213,18 +214,21 @@ internal fun EntryThumb(editor: Editor, entry: BrowseEntry, shape: ThumbShape, m
 
 /** The top of [entry]'s first page as a square, or with [whole] the page entire; seeded from memory, null until loaded. */
 @Composable
-internal fun rememberThumb(editor: Editor, entry: BrowseEntry, whole: Boolean): ImageBitmap? = key(editor, editor.thumbnailVersion) {
-    val thumb by produceState<ImageBitmap?>(
-        if (whole) editor.cachedPageThumb(entry.documentUri, entry.name, entry.modified) else editor.cachedNoteTile(entry.documentUri, entry.name, entry.modified),
-        entry.documentUri, entry.modified, whole,
-    ) {
-        value = if (whole) {
-            editor.pageThumbnail(entry.documentUri, entry.name, entry.modified)
-        } else {
-            editor.tileThumbnail(entry.documentUri, entry.name, entry.modified)
+internal fun rememberThumb(editor: Editor, entry: BrowseEntry, whole: Boolean): ImageBitmap? {
+    if (vaultEntryLocked(editor, entry) != false) return null
+    return key(editor, editor.thumbnailVersion, editor.treeVersion) {
+        val thumb by produceState<ImageBitmap?>(
+            if (whole) editor.cachedPageThumb(entry.documentUri, entry.name, entry.modified) else editor.cachedNoteTile(entry.documentUri, entry.name, entry.modified),
+            entry.documentUri, entry.modified, whole,
+        ) {
+            value = if (whole) {
+                editor.pageThumbnail(entry.documentUri, entry.name, entry.modified)
+            } else {
+                editor.tileThumbnail(entry.documentUri, entry.name, entry.modified)
+            }
         }
+        thumb
     }
-    thumb
 }
 
 /** Width over height of an A4 page upright, and of the landscape frame a canvas is drawn in. */
@@ -248,7 +252,7 @@ internal fun ThumbImage(img: ImageBitmap?, whole: Boolean, modifier: Modifier = 
                 img, null,
                 contentScale = if (whole) ContentScale.Fit else ContentScale.Crop,
                 alignment = if (whole) Alignment.Center else Alignment.TopCenter,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().testTag("explorer-thumbnail"),
             )
         } else {
             Icon(XnotesIcons.file, null, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(28.dp).align(Alignment.Center))
@@ -326,7 +330,8 @@ internal fun convertLabel(e: BrowseEntry): Int? = if (e.isDir) null else when (D
 
 /** An entry's overflow menu, with the file-only block for notes, PDFs and canvases and the pin toggle for folders. */
 @Composable
-internal fun EntryMenuFor(b: ExplorerBody, e: BrowseEntry, expanded: Boolean, onDismiss: () -> Unit) {
+internal fun EntryMenuFor(b: ExplorerBody, e: BrowseEntry, expanded: Boolean, onSelect: (() -> Unit)? = null, onDismiss: () -> Unit) {
+    if (!expanded) return
     val m = b.host.menu
     EntryMenu(
         expanded, onDismiss,
@@ -348,6 +353,13 @@ internal fun EntryMenuFor(b: ExplorerBody, e: BrowseEntry, expanded: Boolean, on
         onMoveTo = { m.moveTo(e) },
         onPreview = if (e.isDir) null else ({ m.preview(e) }),
         deleteLabel = b.deleteLabel,
+        extra = {
+            VaultEntryMenu(b.editor, e, onDismiss)
+            if (onSelect != null) MenuItem(stringResource(R.string.vault_select_entry), XnotesIcons.selectAll, onClick = {
+                onDismiss()
+                onSelect()
+            })
+        },
     )
 }
 
@@ -379,6 +391,7 @@ internal fun Modifier.registered(
 /** The accent dot before the name of a file open in a tab, [gap] from the name. */
 @Composable
 internal fun OpenMark(b: ExplorerBody, e: BrowseEntry, gap: Dp = 7.dp) {
+    VaultBadge(b.editor, e, Modifier.padding(end = 4.dp))
     if (!b.isOpen(e)) return
     val said = stringResource(R.string.tab_open_mark)
     Box(
@@ -473,7 +486,10 @@ internal fun FolderChipTile(b: ExplorerBody, e: BrowseEntry, height: Dp = 60.dp)
         Icon(XnotesIcons.folder, null, tint = if (active) onAccent else (code ?: palette.textDim.toComposeColor()), modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(b.label(e), color = if (active) onAccent else palette.text.toComposeColor(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                VaultBadge(b.editor, e)
+                Text(b.label(e), color = if (active) onAccent else palette.text.toComposeColor(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val meta = b.metaOverride?.invoke(e) ?: b.counts[e.documentUri]?.let { itemsLabel(b.words, it) }
             if (meta != null) Text(meta, color = if (active) onAccent else palette.textDim.toComposeColor(), fontSize = 11.5.sp, maxLines = 1)
         }
@@ -526,7 +542,10 @@ internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(b.label(e), color = palette.text.toComposeColor(), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    VaultBadge(b.editor, e)
+                    Text(b.label(e), color = palette.text.toComposeColor(), fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Text(b.metaText(e), color = palette.textDim.toComposeColor(), fontSize = 11.5.sp, maxLines = 1)
             }
             if (!selecting) EntryMenuButton(b, e, palette.textDim.toComposeColor())
@@ -738,6 +757,7 @@ internal fun GalleryFolderChip(b: ExplorerBody, e: BrowseEntry) {
     ) {
         val fg = if (active) palette.selectionForeground.toComposeColor() else palette.text.toComposeColor()
         Icon(XnotesIcons.folder, null, tint = if (active) fg else (code ?: palette.textDim.toComposeColor()), modifier = Modifier.size(20.dp))
+        VaultBadge(b.editor, e)
         Text(b.label(e), color = fg, fontSize = 14.sp, maxLines = 1)
         b.counts[e.documentUri]?.let { Text("$it", color = if (active) fg else palette.textDim.toComposeColor(), fontSize = 12.sp) }
     }

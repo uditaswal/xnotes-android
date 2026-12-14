@@ -1,41 +1,102 @@
 package com.xnotes.platform
 
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import com.xnotes.core.crypt.Vault
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
-/**
- * The unlocked vault, held in memory only. It locks itself after [IDLE_MS] of not being used, and
- * the app locks it when it goes to the background for good ([lock]), so a tablet left on a desk
- * does not leave every locked note open.
- */
+/** An in-memory key scoped to the library that was authenticated. */
 object VaultSession {
-    /** Ten minutes without opening or saving a locked note. */
-    const val IDLE_MS = 10 * 60 * 1000L
-
-    @Volatile private var vault: Vault? = null
-    @Volatile private var lastUse = 0L
-
-    /** The unlocked vault, or null when it is locked or timed out. Counts as a use. */
-    fun get(): Vault? {
-        val v = vault ?: return null
-        val now = System.currentTimeMillis()
-        if (now - lastUse > IDLE_MS) {
-            lock()
-            return null
-        }
-        lastUse = now
-        return v
+    enum class AutoLock(val idleMs: Long?) {
+        IMMEDIATELY(null), ONE_MINUTE(60_000), FIVE_MINUTES(300_000),
+        FIFTEEN_MINUTES(900_000), LEAVING_APP(null),
     }
 
-    val isUnlocked: Boolean get() = get() != null
+    private val handler = Handler(Looper.getMainLooper())
+    private val expiry = Runnable { lock() }
+    private val mutableRoot = MutableStateFlow<String?>(null)
+    val unlockedRoot = mutableRoot.asStateFlow()
+    private var vault: Vault? = null
+    private var activityAt = 0L
+    private var policy = AutoLock.LEAVING_APP
+    private var generation = 0L
 
-    fun unlocked(v: Vault) {
+    @Synchronized
+    fun get(root: String?): Vault? =
+        vault.takeIf { root != null && root == mutableRoot.value }
+
+    /** An independent key for an already authorized file update, including its rollback. */
+    @Synchronized
+    internal fun borrow(root: String): Vault? {
+        val bytes = get(root)?.exportKey() ?: return null
+        return try {
+            Vault.fromKey(bytes)
+        } finally {
+            bytes.fill(0)
+        }
+    }
+
+    @Synchronized
+    internal fun ticket(): Long = generation
+
+    /** Installs the result only if no lock or newer authentication superseded it. */
+    @Synchronized
+    internal fun unlocked(root: String, v: Vault, ticket: Long): Boolean {
+        if (ticket != generation) {
+            v.close()
+            return false
+        }
+        generation++
         vault?.close()
         vault = v
-        lastUse = System.currentTimeMillis()
+        mutableRoot.value = root
+        activity()
+        return true
     }
 
+    @Synchronized
+    fun configure(value: AutoLock) {
+        policy = value
+        schedule()
+    }
+
+    @Synchronized
+    fun activity() {
+        activityAt = SystemClock.elapsedRealtime()
+        schedule()
+    }
+
+    @Synchronized
+    private fun schedule() {
+        handler.removeCallbacks(expiry)
+        val delay = policy.idleMs ?: return
+        if (vault != null) handler.postDelayed(expiry, (activityAt + delay - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+    }
+
+    @Synchronized
+    fun leavingNote() {
+        if (policy == AutoLock.IMMEDIATELY && vault != null) lock()
+    }
+
+    @Synchronized
+    fun leavingApp() {
+        if (policy.idleMs == null || vault == null) lock()
+    }
+
+    @Synchronized
+    fun returnedToApp() {
+        val idle = policy.idleMs ?: return
+        if (vault != null && SystemClock.elapsedRealtime() - activityAt >= idle) lock()
+    }
+
+    @Synchronized
     fun lock() {
+        generation++
+        handler.removeCallbacks(expiry)
         vault?.close()
         vault = null
+        mutableRoot.value = null
     }
 }
