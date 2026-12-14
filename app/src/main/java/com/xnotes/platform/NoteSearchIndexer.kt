@@ -111,6 +111,12 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
     /** Every indexed note's address and file name under [tree], for the quick switcher; empty until it is scanned. */
     fun names(tree: String): List<Pair<String, String>> = if (tree != root) emptyList() else index.names(tree)
 
+    /** Every (tag, note address) pair in the library, for the drawer's tags; empty until it is scanned. */
+    fun tags(tree: String): List<Pair<String, String>> = if (tree != root) emptyList() else index.tagPairs(tree)
+
+    /** The notes that carry [tag] or a tag nested under it, each with an excerpt. */
+    fun tagNotes(tree: String, tag: String): List<TagNoteHit> = if (tree != root) emptyList() else index.tagNotes(tree, tag)
+
     fun search(tree: String, query: String): List<SearchHit> {
         if (tree != root) return emptyList()
         // A deleted, moved or newly sealed file can still have an old row while a write is queued.

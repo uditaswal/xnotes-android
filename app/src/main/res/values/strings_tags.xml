@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tags_section">Tags</string>
+    <string name="tags_expand">Show nested tags</string>
+    <string name="tags_collapse">Hide nested tags</string>
+    <string name="tags_count_notes">%1$d notes</string>
+    <string name="tags_notes_none">No notes carry this tag any more.</string>
+    <string name="tags_in_frontmatter">In the note\'s properties</string>
+    <string name="tags_rename">Rename tag</string>
+    <string name="tags_rename_hint">New tag name</string>
+    <string name="tags_rename_invalid">A tag has letters, digits, - _ and / only, and at least one letter.</string>
+    <string name="tags_rename_same">That is the tag\'s name already.</string>
+    <string name="tags_rename_preview">%1$d changes in %2$d notes:</string>
+    <string name="tags_rename_nothing">No typed note can be changed.</string>
+    <string name="tags_rename_skipped">Not changed here, because they are not typed notes: %1$s</string>
+    <string name="tags_rename_more">and %1$d more</string>
+    <string name="tags_rename_apply">Rename</string>
+    <string name="tags_rename_failed">The rename failed, so nothing was changed.</string>
+    <string name="tags_renamed">Renamed #%1$s in %2$d notes</string>
+    <string name="tags_undone">Tag rename undone</string>
+    <string name="tags_undo_failed">Some notes could not be put back.</string>
+    <string name="tags_suggestions">Tags</string>
+</resources>

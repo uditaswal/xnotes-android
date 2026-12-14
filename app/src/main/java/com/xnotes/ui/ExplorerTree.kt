@@ -339,6 +339,7 @@ internal fun ExplorerTreePanel(
         NavHairline()
         NavQuickSwitcherRow()
         NavFavourites(editor, root, revision, currentUri) { uri -> onOpenNote(uri) }
+        NavTags(editor, root, revision) { uri -> onOpenNote(uri) }
         if (tabsSection != null) {
             tabsSection()
             NavHairline()

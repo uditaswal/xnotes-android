@@ -23,11 +23,21 @@ internal data class SearchHit(
         get() = snippet.substringAfter(NoteSearchIndex.MATCH_START, "").substringBefore(NoteSearchIndex.MATCH_END)
 }
 
+/** A note carrying a tag, and an excerpt around where it is used (null for a tag only in frontmatter). */
+internal data class TagNoteHit(val uri: String, val name: String, val title: String, val snippet: String?)
+
+/** Reads tags out of the passages of notes that are not Markdown. */
+internal object TagIndex {
+    fun tagsOf(passages: List<NoteText>): Set<String> = passages.asSequence()
+        .filter { it.target == NoteText.Target.FLOW || it.target == NoteText.Target.BOX || it.target == NoteText.Target.PAGE }
+        .flatMapTo(LinkedHashSet()) { com.xnotes.core.tags.TagParser.namesIn(it.text) }
+}
+
 internal data class SearchFile(val uri: String, val name: String, val modified: Long, val size: Long)
 
 /** A disposable, private index. The saved documents are the source of truth. */
 internal class NoteSearchIndex(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "note_search.db", null, 2) {
+    SQLiteOpenHelper(context.applicationContext, "note_search.db", null, 3) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE notes(uri TEXT PRIMARY KEY, root TEXT NOT NULL, name TEXT NOT NULL, " +
@@ -37,9 +47,12 @@ internal class NoteSearchIndex(context: Context) :
             "target TEXT NOT NULL, paragraph INTEGER, char_start INTEGER NOT NULL, cell TEXT, ink INTEGER NOT NULL)")
         db.execSQL("CREATE INDEX locations_uri ON locations(uri)")
         db.execSQL("CREATE VIRTUAL TABLE pages USING fts4(body, tokenize=unicode61)")
+        db.execSQL("CREATE TABLE tags(uri TEXT NOT NULL, tag TEXT NOT NULL, ink INTEGER NOT NULL, PRIMARY KEY(uri, tag, ink))")
+        db.execSQL("CREATE INDEX tags_tag ON tags(tag)")
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("DROP TABLE IF EXISTS tags")
         db.execSQL("DROP TABLE IF EXISTS pages")
         db.execSQL("DROP TABLE IF EXISTS locations")
         db.execSQL("DROP TABLE IF EXISTS notes")
@@ -67,6 +80,7 @@ internal class NoteSearchIndex(context: Context) :
         })
         db.insertPassage(file.uri, NoteText(note.title, target = NoteText.Target.TITLE))
         note.passages.forEach { db.insertPassage(file.uri, it) }
+        db.putTags(file.uri, note.tags ?: TagIndex.tagsOf(note.passages), ink = false)
     }
 
     fun pendingInk(root: String): List<SearchFile> = readableDatabase.rawQuery(
@@ -80,6 +94,8 @@ internal class NoteSearchIndex(context: Context) :
     fun putInk(uri: String, passages: List<NoteText>) = write { db ->
         deletePassages(db, uri, inkOnly = true)
         passages.forEach { db.insertPassage(uri, it, ink = true) }
+        db.delete("tags", "uri=? AND ink=1", arrayOf(uri))
+        db.putTags(uri, TagIndex.tagsOf(passages), ink = true)
         db.execSQL("UPDATE notes SET ink_pending=0 WHERE uri=?", arrayOf(uri))
     }
 
@@ -130,7 +146,41 @@ internal class NoteSearchIndex(context: Context) :
         }
     }
 
+    /** Every (tag, note address) pair under [root], for the drawer's tag tree. */
+    fun tagPairs(root: String): List<Pair<String, String>> = readableDatabase.rawQuery(
+        "SELECT t.tag, t.uri FROM tags t JOIN notes n ON n.uri=t.uri WHERE n.root=?", arrayOf(root),
+    ).use { rows -> buildList { while (rows.moveToNext()) add(rows.getString(0) to rows.getString(1)) } }
+
+    /** The notes under [root] that carry [tag] or a tag nested under it, with an excerpt around its first use. */
+    fun tagNotes(root: String, tag: String): List<TagNoteHit> {
+        val notes = readableDatabase.rawQuery(
+            "SELECT DISTINCT n.uri, n.name, n.title FROM tags t JOIN notes n ON n.uri=t.uri " +
+                "WHERE n.root=? AND (t.tag=? OR t.tag LIKE ? ESCAPE '\\') ORDER BY n.title COLLATE NOCASE",
+            arrayOf(root, tag, tag.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "/%"),
+        ).use { rows -> buildList { while (rows.moveToNext()) add(Triple(rows.getString(0), rows.getString(1), rows.getString(2))) } }
+        return notes.map { (uri, name, title) -> TagNoteHit(uri, name, title, snippetFor(uri, tag)) }
+    }
+
+    private fun snippetFor(uri: String, tag: String): String? = readableDatabase.rawQuery(
+        "SELECT p.body FROM pages p JOIN locations l ON l.id=p.docid WHERE l.uri=? AND l.target<>'TITLE' AND l.target<>'PDF' " +
+            "ORDER BY CASE l.target WHEN 'MARKDOWN' THEN 1 ELSE 0 END, l.page, l.id",
+        arrayOf(uri),
+    ).use { rows ->
+        var found: String? = null
+        while (found == null && rows.moveToNext()) found = com.xnotes.core.tags.TagSnippet.around(rows.getString(0), tag)
+        found
+    }
+
+    private fun SQLiteDatabase.putTags(uri: String, tags: Set<String>, ink: Boolean) {
+        for (tag in tags) insertWithOnConflict("tags", null, ContentValues().apply {
+            put("uri", uri)
+            put("tag", tag)
+            put("ink", if (ink) 1 else 0)
+        }, SQLiteDatabase.CONFLICT_IGNORE)
+    }
+
     private fun remove(db: SQLiteDatabase, uri: String) {
+        db.delete("tags", "uri=?", arrayOf(uri))
         deletePassages(db, uri)
         db.delete("notes", "uri=?", arrayOf(uri))
     }

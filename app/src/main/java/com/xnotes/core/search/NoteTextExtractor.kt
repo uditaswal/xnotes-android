@@ -20,7 +20,8 @@ internal data class NoteText(
     enum class Target { TITLE, PAGE, FLOW, BOX, PDF, CELL, MARKDOWN }
 }
 
-internal data class ExtractedNote(val title: String, val passages: List<NoteText>)
+/** [tags] is null when the index should read them from the passages. */
+internal data class ExtractedNote(val title: String, val passages: List<NoteText>, val tags: Set<String>? = null)
 
 /** Extracts portable note text. The caller supplies page layout and the platform PDF text reader. */
 internal class NoteTextExtractor(
@@ -36,6 +37,7 @@ internal class NoteTextExtractor(
         return ExtractedNote(
             source.title() ?: DocumentKind.stripSuffix(name),
             typed + NoteText(source.body, target = NoteText.Target.MARKDOWN),
+            com.xnotes.core.tags.TagParser.namesIn(source),
         )
     }
 
