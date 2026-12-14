@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_in_title">Save to xnotes</string>
+    <string name="share_in_destination">Save to</string>
+    <string name="share_in_inbox">Inbox</string>
+    <string name="share_in_notes_folder">Notes folder</string>
+    <string name="share_in_folder">Folder: %1$s</string>
+    <string name="share_in_note">Note: %1$s</string>
+    <string name="share_in_comment_hint">Add a comment (optional)</string>
+    <string name="share_in_combine_pdf">Combine the pictures into one PDF</string>
+    <string name="share_in_text_summary">Text</string>
+    <string name="share_in_link_summary">Link</string>
+    <plurals name="share_in_pictures">
+        <item quantity="one">%d picture</item>
+        <item quantity="other">%d pictures</item>
+    </plurals>
+    <plurals name="share_in_pdfs">
+        <item quantity="one">%d PDF</item>
+        <item quantity="other">%d PDFs</item>
+    </plurals>
+    <string name="share_in_just_save">Just save</string>
+    <string name="share_in_open_now">Open now</string>
+    <string name="share_in_saved">Saved to %1$s</string>
+    <string name="share_in_failed">Could not save. Check the notes folder and try again.</string>
+    <string name="share_in_locked">That folder is locked. Unlock it in xnotes first.</string>
+    <string name="share_in_nothing">There is nothing here xnotes can save.</string>
+</resources>

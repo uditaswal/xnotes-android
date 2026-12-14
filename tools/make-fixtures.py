@@ -63,3 +63,14 @@ zipw(out / "sample.xlsx", {
 form = pathlib.Path.home() / "docker/projects/samples/pdfcraft/crates/ui-egui/tests/data/form.pdf"
 if form.exists(): shutil.copy(form, out / "acroform.pdf")
 print("fixtures in", out)
+
+# A tiny solid-colour picture, shared into xnotes by the share-in device test.
+import struct, zlib
+def _png(w, h, rgb):
+    raw = b"".join(b"\x00" + bytes(rgb) * w for _ in range(h))
+    def chunk(tag, data):
+        body = struct.pack(">I", len(data)) + tag + data
+        return body + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+(out / "shared.png").write_bytes(_png(8, 8, (30, 90, 160)))

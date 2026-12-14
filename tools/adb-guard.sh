@@ -17,6 +17,9 @@ case "$cmd" in
   swipe)      "$ADB" shell input swipe "$1" "$2" "$3" "$4" "${5:-300}" ;;
   text)       "$ADB" shell input text "${1// /%s}" ;;
   back)       "$ADB" shell input keyevent KEYCODE_BACK ;;
+  share-text) # what "Share to xnotes" from another app sends: plain text (letters, digits and . , : / _ - only)
+              [[ "${1:-}" =~ ^[A-Za-z0-9\ .,:/_-]+$ ]] || { echo "refused: unsupported characters" >&2; exit 2; }
+              "$ADB" shell "am start -n $PKG/com.xnotes.ShareReceiverActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '$1'" ;;
   screenshot) "$ADB" exec-out screencap -p > "$1" ;;
   logcat)     "$ADB" logcat -d -t 500 --pid="$("$ADB" shell pidof "$PKG" | tr -d '\r')" ;;
   crashes)    "$ADB" logcat -d -b crash ;;
