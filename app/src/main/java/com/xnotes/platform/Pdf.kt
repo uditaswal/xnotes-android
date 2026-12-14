@@ -194,10 +194,10 @@ object PdfExporter {
         val srcDoc = if (file != null) loadSource(file, mem) else null
         // A PDF background we can't parse with PdfBox: keep the working framework rasterizer.
         if (file != null && srcDoc == null) {
-            if (note == null) {
+            if (note == null && doc.pages.none { page -> page.items.any { it is com.xnotes.core.model.StickyItem } }) {
                 exportRasterized(doc, source, sink, paperColor, paintRuling, onProgress, isCancelled, flow)
             } else {
-                rasterizedWithNote(context, doc, source, sink, paperColor, paintRuling, onProgress, isCancelled, flow, mem, note)
+                rasterizedWithAnnotations(context, doc, source, sink, paperColor, paintRuling, onProgress, isCancelled, flow, mem, note)
             }
             sink.flush()
             return
@@ -248,8 +248,8 @@ object PdfExporter {
         }
     }
 
-    /** [exportRasterized] with [note] attached: PdfBox reads the framework's PDF back and writes it out with the note. */
-    private fun rasterizedWithNote(
+    /** Add editable comments and the optional note attachment to a framework-rendered PDF. */
+    private fun rasterizedWithAnnotations(
         context: Context,
         doc: Document,
         source: PdfSource?,
@@ -260,14 +260,21 @@ object PdfExporter {
         isCancelled: () -> Boolean,
         flow: FlowExport,
         mem: MemoryUsageSetting,
-        note: PdfNote,
+        note: PdfNote?,
     ) {
         val pages = File.createTempFile("raster", ".pdf", context.cacheDir)
         try {
             FileOutputStream(pages).use { exportRasterized(doc, source, it, paperColor, paintRuling, onProgress, isCancelled, flow) }
             if (isCancelled()) return
             PDDocument.load(pages, mem).use { pdf ->
-                note.attachTo(pdf)
+                val scale = 72.0 / doc.dpi
+                doc.pages.forEachIndexed { index, page ->
+                    val target = pdf.getPage(index)
+                    val cover = footprintOf(page, page.insets(doc))
+                    val frame = PageFrame(Affine.IDENTITY, -cover.left * scale, target.cropBox.height + cover.top * scale, scale)
+                    StickyPdfAnnotations.write(target, page.items) { frame.toUser(it.x, it.y) }
+                }
+                note?.attachTo(pdf)
                 pdf.save(out)
             }
         } finally {
@@ -493,6 +500,7 @@ object PdfExporter {
         } else {
             PdfMarkups.write(ctx, pdfPage, page.markups, frame)
         }
+        StickyPdfAnnotations.write(pdfPage, page.items) { frame.toUser(it.x, it.y) }
         return frame
     }
 
@@ -537,6 +545,7 @@ object PdfExporter {
             paintItems(cs, ctx, pdfPage, page, frame, footprintOf(page, ins), paintRuling, flow)
         }
         PdfMarkups.write(ctx, pdfPage, page.markups, frame)
+        StickyPdfAnnotations.write(pdfPage, page.items) { frame.toUser(it.x, it.y) }
         return frame
     }
 

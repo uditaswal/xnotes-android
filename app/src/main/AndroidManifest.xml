@@ -44,6 +44,24 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <receiver android:name=".platform.StickyWidgetProvider"
+            android:exported="false" android:label="@string/sticky_widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/sticky_widget" />
+        </receiver>
+        <receiver android:name=".platform.StickyWidgetWideProvider"
+            android:exported="false" android:label="@string/sticky_widget_wide_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/sticky_widget_wide" />
+        </receiver>
+        <activity android:name=".platform.StickyWidgetCaptureActivity"
+            android:exported="false" android:excludeFromRecents="true"
+            android:theme="@style/Theme.Xnotes.StickyCapture"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".EditorActivity"
             android:exported="true"

@@ -456,6 +456,18 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         buildPalette(settings.prefs),
     )
     val history = History()
+    internal val stickies = StickyEditorState()
+    internal val stickyAuthor get() = appContext.getString(R.string.sticky_author_you)
+    internal val stickyWidgetAllowed get() = PdfPasswordSessions[state.document]?.protection == null
+
+    internal fun applyStickyEdit(command: Command?) {
+        if (command != null) {
+            command.redo()
+            history.push(command)
+        }
+        state.document.dirty = true
+        refreshContent()
+    }
     val view = CanvasView(context).also { it.state = state }
 
     /** The front buffer wet ink goes into, above [view] and transparent whenever no pen is down. */
@@ -1876,6 +1888,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // (mode/rotation/scroll direction/scrollbar) into it before the first document lands.
         onViewSettingsChanged(com.xnotes.canvas.ViewSettings(), viewSettings)
         view.onKey = { e -> e.action == android.view.KeyEvent.ACTION_DOWN && handleKeyDown(e) }
+        controller.canAddSticky = { canAddSticky }
         controller.clipboardHasImage = { com.xnotes.platform.SystemClipboard.hasImage(appContext) }
         controller.onMarkupTap = { at, withLink -> tapMarkup(at, withLink) }
         controller.onTap = { at -> tapClosesNotePeek(at) }
@@ -2324,9 +2337,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     override fun pasteClipboardImageAt(content: com.xnotes.core.geometry.Pt) = pasteClipboardImage(content)
 
-    override val canAddSticky: Boolean get() = !readOnly && !canvasOpen
+    override val canAddSticky: Boolean get() = !readOnly && !canvasOpen && !openIsMarkdown
 
-    override fun addStickyNoteAt(content: com.xnotes.core.geometry.Pt) = controller.addStickyNoteAt(content)
+    override fun addStickyNoteAt(content: com.xnotes.core.geometry.Pt) = insertSticky(content)
 
     /** Insert the clipboard's image at [at] (the current page when null), read off the main thread. */
     private fun pasteClipboardImage(at: com.xnotes.core.geometry.Pt?) {
@@ -3516,6 +3529,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun refreshView() {
+        stickies.viewChanged()
         if (editingTable != null || tableMenu != null || flowText.active || tool == Tool.TEXT) tableChromeTick++
         followNotePeek()
         if (!canvasTouched) settlePdfTextMenu()
@@ -8361,6 +8375,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun replaceDocument(doc: Document) {
+        stickies.close()
         yieldPane()
         if (canvasOpen) { canvasOpen = false; canvasAutosaveUri = null }
         AudioRecording.stopFor(this) // closing the note places its recording
@@ -8601,6 +8616,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     // --- history ---
 
     fun undo() {
+        stickies.close()
         flowText.flushBurst() // the open typing burst is the first thing Ctrl+Z takes back
         if (controller.isEditingLabel) controller.commitTextEdit() // and so is a label being typed
         val command = history.nextUndo
@@ -8613,6 +8629,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     fun redo() {
+        stickies.close()
         flowText.flushBurst()
         if (controller.isEditingLabel) controller.commitTextEdit()
         val command = history.nextRedo

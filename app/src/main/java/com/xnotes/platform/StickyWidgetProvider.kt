@@ -1,0 +1,159 @@
+package com.xnotes.platform
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.net.Uri
+import android.widget.RemoteViews
+import com.xnotes.EditorActivity
+import com.xnotes.R
+import com.xnotes.core.model.StickyColor
+import com.xnotes.core.model.StickyItem
+import java.util.UUID
+
+internal data class StickyWidgetLink(val uri: String, val stickyId: String? = null, val page: Int? = null)
+
+open class StickyWidgetProvider : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        manager.updateAppWidget(ids, views(context))
+    }
+
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == UNPIN) {
+            synchronized(pinLock) {
+                store(context).edit().remove(PIN_URI).remove(PIN_ID).remove(PIN_PAGE).remove(PIN_TEXT).remove(PIN_COLOR).apply()
+                refresh(context)
+            }
+        } else {
+            super.onReceive(context, intent)
+        }
+    }
+
+    companion object {
+        private const val OPEN = "com.xnotes.widget.OPEN_STICKY"
+        private const val UNPIN = "com.xnotes.widget.UNPIN_STICKY"
+        private const val TOKEN = "token"
+        private const val PIN_URI = "pin_uri"
+        private const val PIN_ID = "pin_id"
+        private const val PIN_PAGE = "pin_page"
+        private const val PIN_TEXT = "pin_text"
+        private const val PIN_COLOR = "pin_color"
+        private const val QUICK_URI = "quick_uri"
+        private const val QUICK_TOKEN = "quick_token"
+        private val pinLock = Any()
+
+        private fun store(context: Context): SharedPreferences = context.getSharedPreferences("sticky_widget", Context.MODE_PRIVATE)
+
+        internal fun pin(context: Context, link: StickyWidgetLink, note: StickyItem): Boolean = synchronized(pinLock) {
+            if (widgetIds(context).isEmpty()) return false
+            val uri = Uri.parse(link.uri)
+            if (uri.scheme != "content" || !canSnapshot(context, uri)) return false
+            val content = note.content
+            store(context).edit()
+                .putString(TOKEN, UUID.randomUUID().toString())
+                .putString(PIN_URI, link.uri)
+                .putString(PIN_ID, note.id)
+                .putInt(PIN_PAGE, link.page ?: -1)
+                .putString(PIN_TEXT, content.text.take(320))
+                .putString(PIN_COLOR, content.color.id)
+                .apply()
+            refresh(context)
+            true
+        }
+
+        private fun canSnapshot(context: Context, uri: Uri): Boolean = runCatching {
+            val readable = context.contentResolver.openInputStream(uri)?.use { true } ?: false
+            if (!readable || VaultFiles.isLocked(context, uri.toString())) return false
+            val tree = VaultFiles.treeOf(uri) ?: return true
+            VaultFiles.ancestors(context, tree, uri).none { VaultFiles.folderIsLocked(context, tree, it) }
+        }.getOrDefault(false)
+
+        /** Update the launcher snapshot when an open document edits or removes its pinned note. */
+        internal fun sync(context: Context, uri: String?, allowed: Boolean, find: (String) -> Pair<Int?, StickyItem>?) {
+            if (uri == null) return
+            synchronized(pinLock) {
+                val prefs = store(context)
+                if (prefs.getString(PIN_URI, null) != uri) return
+                val id = prefs.getString(PIN_ID, null) ?: return
+                val pin = if (allowed) find(id) else null
+                if (pin == null) {
+                    prefs.edit().remove(PIN_URI).remove(PIN_ID).remove(PIN_PAGE).remove(PIN_TEXT).remove(PIN_COLOR).apply()
+                } else {
+                    val (page, item) = pin
+                    val text = item.content.text.take(320)
+                    val color = item.content.color.id
+                    if (prefs.getString(PIN_TEXT, null) == text && prefs.getString(PIN_COLOR, null) == color &&
+                        prefs.getInt(PIN_PAGE, -1) == (page ?: -1)
+                    ) return
+                    prefs.edit().putInt(PIN_PAGE, page ?: -1).putString(PIN_TEXT, text).putString(PIN_COLOR, color).apply()
+                }
+                refresh(context)
+            }
+        }
+
+        /** Resolve only tokens issued to our launcher or capture activity. */
+        internal fun link(context: Context, intent: Intent): StickyWidgetLink? {
+            if (intent.action != OPEN) return null
+            val token = intent.getStringExtra(TOKEN) ?: return null
+            val prefs = store(context)
+            return when (token) {
+                prefs.getString(TOKEN, null) -> prefs.getString(PIN_URI, null)?.let { uri ->
+                    StickyWidgetLink(uri, prefs.getString(PIN_ID, null), prefs.getInt(PIN_PAGE, -1).takeIf { it >= 0 })
+                }
+                prefs.getString(QUICK_TOKEN, null) -> prefs.getString(QUICK_URI, null)?.let { StickyWidgetLink(it) }
+                else -> null
+            }
+        }
+
+        internal fun quickSaved(context: Context, uri: Uri): Intent = synchronized(pinLock) {
+            val token = UUID.randomUUID().toString()
+            store(context).edit().putString(QUICK_TOKEN, token).putString(QUICK_URI, uri.toString()).apply()
+            refresh(context)
+            openIntent(context, token)
+        }
+
+        private fun widgetIds(context: Context): IntArray {
+            val manager = AppWidgetManager.getInstance(context)
+            return manager.getAppWidgetIds(ComponentName(context, StickyWidgetProvider::class.java)) +
+                manager.getAppWidgetIds(ComponentName(context, StickyWidgetWideProvider::class.java))
+        }
+
+        private fun refresh(context: Context) {
+            val ids = widgetIds(context)
+            if (ids.isNotEmpty()) AppWidgetManager.getInstance(context).updateAppWidget(ids, views(context))
+        }
+
+        private fun views(context: Context): RemoteViews {
+            val prefs = store(context)
+            val pinned = prefs.getString(PIN_URI, null) != null
+            val token = prefs.getString(if (pinned) TOKEN else QUICK_TOKEN, null)
+            val paper = StickyColor.fromId(prefs.getString(PIN_COLOR, null)).paper
+            val capture = PendingIntent.getActivity(context, 0, Intent(context, StickyWidgetCaptureActivity::class.java), pendingFlags)
+            val open = token?.let { PendingIntent.getActivity(context, 1, openIntent(context, it), pendingFlags) } ?: capture
+            val unpin = PendingIntent.getBroadcast(context, 2, Intent(context, StickyWidgetProvider::class.java).setAction(UNPIN), pendingFlags)
+            return RemoteViews(context.packageName, R.layout.sticky_widget).apply {
+                setTextViewText(R.id.sticky_widget_heading, context.getString(if (pinned) R.string.sticky_note_add else R.string.sticky_widget_quick))
+                val body = if (pinned) prefs.getString(PIN_TEXT, "").orEmpty().ifBlank { context.getString(R.string.sticky_text_hint) }
+                else context.getString(if (token != null) R.string.sticky_widget_open else R.string.sticky_text_hint)
+                setTextViewText(R.id.sticky_widget_text, body)
+                setInt(R.id.sticky_widget_color, "setBackgroundColor", paper.toArgb())
+                setViewVisibility(R.id.sticky_widget_clear, if (pinned) android.view.View.VISIBLE else android.view.View.GONE)
+                setOnClickPendingIntent(R.id.sticky_widget_body, open)
+                setOnClickPendingIntent(R.id.sticky_widget_capture, capture)
+                setOnClickPendingIntent(R.id.sticky_widget_clear, unpin)
+            }
+        }
+
+        private val pendingFlags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+
+        private fun openIntent(context: Context, token: String) =
+            Intent(context, EditorActivity::class.java).setAction(OPEN).putExtra(TOKEN, token)
+    }
+}
+
+/** The same widget with a four-column default in the launcher picker. */
+class StickyWidgetWideProvider : StickyWidgetProvider()

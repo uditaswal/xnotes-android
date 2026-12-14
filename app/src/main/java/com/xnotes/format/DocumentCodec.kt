@@ -30,6 +30,7 @@ import com.xnotes.core.model.ShapeItem
 import com.xnotes.core.model.ShapeLabel
 import com.xnotes.core.model.Stroke
 import com.xnotes.core.model.SyncMark
+import com.xnotes.core.model.StickyItem
 import com.xnotes.core.model.TapeItem
 import com.xnotes.core.model.TapeMode
 import com.xnotes.core.model.TapePattern
@@ -366,6 +367,7 @@ class DocumentCodec(
                 is ShapeItem -> writeShape(j, item, ids[item])
                 is ConnectorItem -> writeConnector(j, item, ids)
                 is TapeItem -> writeTape(j, item)
+                is StickyItem -> StickyCodec.write(j, item)
                 else -> {} // unrecognized kind: not written
             }
         }
@@ -1176,6 +1178,7 @@ class DocumentCodec(
         var locked = false
         var group: Int? = null
         var kind: String? = null
+        var sticky: StickyItem? = null
         var id: Int? = null
         var connector: ConnectorScratch? = null
         var tool: String? = null
@@ -1279,6 +1282,7 @@ class DocumentCodec(
             }
             when (name) {
                 "kind" -> s.kind = stringOr(p, "")
+                "sticky" -> s.sticky = StickyCodec.read(p)
                 "id" -> s.id = intOrNull(p)
                 "connector" -> s.connector = parseConnector(p)
                 "tool" -> s.tool = stringOr(p, "")
@@ -1373,6 +1377,7 @@ class DocumentCodec(
                 items.add(if (c != null && s.kind == ShapeItem.KIND) buildConnector(s, c, glue) else buildShape(s))
             }
             TapeItem.KIND -> buildTape(s)?.let { items.add(it) }
+            StickyItem.KIND -> s.sticky?.let { items.add(it) }
             else -> {} // unrecognized kind: skipped (forgiving)
         }
         if (items.size > before) glue.named(items[before], s.id)

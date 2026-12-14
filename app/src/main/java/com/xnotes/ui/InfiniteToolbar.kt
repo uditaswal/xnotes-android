@@ -146,6 +146,7 @@ fun InfiniteToolbar(
                         ),
                         onAudioFromFile = onInsertAudio,
                         onRecord = onRecordAudio,
+                        onSticky = { editor.addStickyNoteAt(editor.viewport.centerContent) },
                     )
 
                     ToolbarItem.COLORS ->
@@ -169,6 +170,7 @@ fun InfiniteToolbar(
             }
         }
         if (sections.isNotEmpty()) Separator()
+        CanvasStickyPanelButton(editor)
         CanvasSettingsButton(editor, fullscreen, onToggleFullscreen, tabs)
 
         if (!LocalBar.current.vertical) editor.renderFailure?.let {

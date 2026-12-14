@@ -113,12 +113,12 @@ internal val SIDE_PANEL_WIDTH = 224.dp
 /** The side panel's tabs; [SEARCH] is not a tab but the panel taken over by search, from the toolbar. */
 enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, TASKS, NOTES, TIME, SEARCH }
 
-/** The tabs along the panel's top: Annotations only on a note with a PDF. */
+/** The tabs along the panel's top. */
 private fun shownTabs(editor: Editor): List<SidePanelTab> =
     if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
     else listOfNotNull(
         SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS,
-        SidePanelTab.ANNOTATIONS.takeIf { editor.hasPdf }, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME,
+        SidePanelTab.ANNOTATIONS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME,
     )
 
 /**
@@ -1158,6 +1158,10 @@ private fun BookmarksTab(editor: Editor) {
     // Read the version so the list recomposes on add/remove.
     val version = editor.bookmarkVersion
     val bookmarks = remember(version) { editor.bookmarks }
+    val stickies = remember(editor.contentVersion) { editor.pageStickies() }
+    val pages = (bookmarks.map { it.page } + stickies.map { it.page }).distinct().sorted()
+    val bookmarksByPage = bookmarks.groupBy { it.page }
+    val stickiesByPage = stickies.groupBy { it.page }
 
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -1175,13 +1179,17 @@ private fun BookmarksTab(editor: Editor) {
             Spacer(Modifier.width(8.dp))
             Text(stringResource(R.string.add_bookmark), color = palette.selectionForeground.toComposeColor(), fontSize = 14.sp, fontWeight = FontWeight.Medium)
         }
-        if (bookmarks.isEmpty()) {
+        if (pages.isEmpty()) {
             EmptyHint(stringResource(R.string.no_bookmarks))
         } else {
             LazyColumn(Modifier.fillMaxWidth()) {
-                itemsIndexed(bookmarks) { i, bm ->
-                    if (i > 0) Box(Modifier.padding(start = 44.dp, end = 8.dp).fillMaxWidth().height(1.dp).background(palette.border.toComposeColor()))
-                    BookmarkRow(editor, bm, here = bm.page == editor.pageIndex) { renaming = bm }
+                for (page in pages) {
+                    itemsIndexed(bookmarksByPage[page].orEmpty()) { _, bm ->
+                        BookmarkRow(editor, bm, here = bm.page == editor.pageIndex) { renaming = bm }
+                    }
+                    itemsIndexed(stickiesByPage[page].orEmpty()) { _, sticky ->
+                        StickyPanelRow(sticky.item, page) { editor.openStickyFromPanel(sticky) }
+                    }
                 }
             }
         }
@@ -1220,11 +1228,15 @@ private fun AnnotationsTab(editor: Editor) {
     val marks = remember(editor.contentVersion) {
         editor.pagesSnapshot().flatMapIndexed { i, page -> page.markups.map { i to it } }
     }
-    if (marks.isEmpty()) {
+    val stickies = remember(editor.contentVersion) { editor.pageStickies() }
+    if (marks.isEmpty() && stickies.isEmpty()) {
         EmptyHint(stringResource(R.string.no_annotations))
         return
     }
     LazyColumn(Modifier.fillMaxWidth()) {
+        itemsIndexed(stickies) { _, sticky ->
+            StickyPanelRow(sticky.item, sticky.page) { editor.openStickyFromPanel(sticky) }
+        }
         // Keyed by place: a copied page carries its markups with their ids, so an id can show twice.
         itemsIndexed(marks) { i, (page, mark) ->
             if (i > 0) Box(Modifier.padding(start = 26.dp, end = 8.dp).fillMaxWidth().height(1.dp).background(palette.border.toComposeColor()))

@@ -83,6 +83,12 @@ object CanvasPdfExporter {
                 cs.appendRawCommands("EMC\n")
                 if (!paintContent(cs, ctx, page, doc, items, layout, hPts, onProgress, isCancelled)) return
             }
+            StickyPdfAnnotations.write(page, items) { anchor ->
+                com.xnotes.core.geometry.Pt(
+                    (anchor.x - layout.cover.left) * layout.scale,
+                    hPts - (anchor.y - layout.cover.top) * layout.scale,
+                )
+            }
             ctx.finish()
             // PdfBox writes a file token by token; buffered, that is a few large writes, not many tiny ones.
             val sink = BufferedOutputStream(out, 1 shl 16)

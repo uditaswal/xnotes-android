@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/sticky_widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/sticky_widget_background"
+    android:orientation="horizontal">
+
+    <View
+        android:id="@+id/sticky_widget_color"
+        android:layout_width="5dp"
+        android:layout_height="match_parent"
+        android:background="#FFEC9D" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/sticky_widget_body"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingStart="10dp"
+            android:paddingTop="9dp"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:id="@+id/sticky_widget_heading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/sticky_widget_quick"
+                android:textColor="#584936"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/sticky_widget_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="3"
+                android:paddingTop="3dp"
+                android:text="@string/sticky_text_hint"
+                android:textColor="#332B27"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="42dp"
+            android:gravity="end"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/sticky_widget_clear"
+                android:layout_width="42dp"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/sticky_widget_unpin"
+                android:gravity="center"
+                android:text="@string/sticky_widget_clear_symbol"
+                android:textColor="#584936"
+                android:textSize="20sp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/sticky_widget_capture"
+                android:layout_width="42dp"
+                android:layout_height="match_parent"
+                android:contentDescription="@string/sticky_widget_new"
+                android:gravity="center"
+                android:text="@string/sticky_widget_plus_symbol"
+                android:textColor="#332B27"
+                android:textSize="24sp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>
