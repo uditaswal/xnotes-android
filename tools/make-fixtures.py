@@ -90,6 +90,8 @@ zipw(out / "sample.xlsx", {
  "xl/worksheets/sheet1.xml": f'<?xml version="1.0"?><worksheet xmlns="{S}"><sheetData><row r="1"><c r="A1"><v>6</v></c><c r="B1"><v>5</v></c><c r="C1"><f>A1*B1+1</f><v>31</v></c></row></sheetData></worksheet>'})
 
 (out / "note.md").write_text("# Test note\n\n- [ ] Review draft 📅 2026-12-20\n\nSee [[Other note]] and #client-a.\n")
+(out / "tags-a.md").write_text("# Tags A\n\nCall the witness for #client-a today. See https://example.com/#top and `#not-a-tag`.\n")
+(out / "tags-b.md").write_text("---\ntags: [court/high]\n---\n\nFiling notes for #client-a, hearing in #court/low.\n")
 
 # pdfcraft's own MIT-licensed form fixture, if the sample repo is at hand.
 form = pathlib.Path.home() / "docker/projects/samples/pdfcraft/crates/ui-egui/tests/data/form.pdf"
