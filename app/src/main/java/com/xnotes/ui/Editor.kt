@@ -1759,7 +1759,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * table cell they join the cell as plain rich text (a pasted table flattens); in body
      * text any pasted table gets the empty lines it needs around it.
      */
-    private fun insertFlowParagraphs(input: List<Paragraph>) {
+    internal fun insertFlowParagraphs(input: List<Paragraph>) {
         if (input.isEmpty()) return
         flowText.flushBurst()
         val flow = state.document.flow
