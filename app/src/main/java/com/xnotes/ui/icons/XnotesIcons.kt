@@ -183,6 +183,10 @@ object XnotesIcons {
         "M14 2v6h6", "M8 16v-5l3 3 3-3v5", "M17 12v4m-2-2 2 2 2-2",
     )
     val file = icon("M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z", "M14 2v6h6")
+    val pdfTools = icon(
+        "M12 2H5v20h9M12 2v6h6l-6-6",
+        "M21 10a4 4 0 0 0-5 5l-4 4a1.5 1.5 0 0 0 2 2l4-4a4 4 0 0 0 5-5l-3 2-1-1Z",
+    )
     val edit = icon("M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7", "M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z")
     val sidebar = icon(rect(3.0, 3.0, 18.0, 18.0), "M9 3v18")
     // Two folders hanging off a branch line (Lucide "folder-tree"), for the Files drawer.

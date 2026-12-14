@@ -635,7 +635,11 @@ private fun EditorScreen(
     // A PDF picked from a page's menu in the side panel; its pages go in right after that page.
     val insertPdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val pending = pendingPdfInsert; pendingPdfInsert = null
-        if (uri != null && pending != null) scope.launch { pending.editor.insertPdfAfter(pending.after, uri.toString()) }
+        if (uri != null && pending != null) scope.launch {
+            val pane = pending.editor
+            val after = pane.pageIndexOf(pending.page)
+            if (after >= 0 && !pane.readOnly) pane.insertPdfAfter(after, uri.toString())
+        }
     }
 
     // Images picked for the sticker library (multi-select), stored on disk by the editor.
@@ -1261,8 +1265,10 @@ private fun EditorScreen(
                 onSavePagesAsPdf = { pane, pages -> savePagesAsPdf(pane, pages) },
                 onSavePagesAsImages = { pane, pages -> savePagesAsImages(pane, pages) },
                 onInsertPdf = { pane, after ->
-                    pendingPdfInsert = PendingPdfInsert(pane, after)
-                    insertPdfLauncher.launch(arrayOf("application/pdf"))
+                    pane.pageAt(after)?.let { page ->
+                        pendingPdfInsert = PendingPdfInsert(pane, page)
+                        insertPdfLauncher.launch(arrayOf("application/pdf"))
+                    }
                 },
             )
             if (!tabs.home && (editor.noteOpen || editor.secondary?.noteOpen == true)) {
@@ -1467,7 +1473,7 @@ private class PendingInsert(val editor: Editor, val at: com.xnotes.core.geometry
 private class PendingPages(val editor: Editor, val pages: List<Int>)
 
 /** A side-panel "Insert PDF" waiting on the picker: the pane, and the page its pages go after. */
-private class PendingPdfInsert(val editor: Editor, val after: Int)
+private class PendingPdfInsert(val editor: Editor, val page: com.xnotes.core.model.Page)
 
 /** Explorer picks waiting on the file their PDFs go to; [onStarted] runs once one is chosen. */
 private class PendingPdfs(val picked: List<com.xnotes.ui.BrowseEntry>, val onStarted: () -> Unit)
@@ -1914,6 +1920,7 @@ private fun EditorPane(
                             panel(if (floatingPanel) clear.padding(8.dp) else clear)
                         }
                         if (menus == null) com.xnotes.ui.glass.GlassMenuLayer(glassMenus)
+                        if (editor.hasPdf) com.xnotes.ui.PdfToolsOverlay(editor) { actions.onInsertPdf(editor, it) }
                     }
                 }
                 }

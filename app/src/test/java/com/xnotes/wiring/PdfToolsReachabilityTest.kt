@@ -1,0 +1,63 @@
+package com.xnotes.wiring
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PdfToolsReachabilityTest {
+    @Test fun pdfToolsIsPinnedToTheProductionToolbar() {
+        assertTrue(Reachability.mentions("EditorActivity.kt", "Toolbar("))
+        assertTrue(Reachability.mentions("Toolbar.kt", "if (editor.hasPdf) PdfToolsButton(editor)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "if (editor.hasPdf) com.xnotes.ui.PdfToolsOverlay(editor)"))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "editor.pdfToolsDocument = editor.state.document"))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "if (hub)"))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfToolsSheet(canSplit"))
+    }
+
+    @Test fun allTilesRouteToTheirProductionEntryPoints() {
+        val groups = listOf(
+            "PdfTool.EDIT, PdfTool.REDACT, PdfTool.OCR",
+            "PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SPLIT",
+            "PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE",
+            "PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT",
+            "R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD)",
+        )
+        for (group in groups) assertTrue(group, Reachability.mentions("PdfToolsHub.kt", group))
+
+        val routes = listOf(
+            "PdfTool.EDIT, PdfTool.REDACT -> PdfToolsEditEntry(",
+            "PdfTool.OCR -> PdfToolsOcrDialog(",
+            "PdfTool.BLANK -> PdfPagesInsertDialog(editor, page, before = false, kind = PdfInsertKind.BLANK",
+            "PdfTool.TEMPLATE -> PdfPagesInsertDialog(editor, page, before = false, kind = PdfInsertKind.TEMPLATE",
+            "PdfTool.IMPORT -> onInsertPdf(index)",
+            "PdfTool.SPLIT -> PdfPagesSplitDialog(",
+            "PdfTool.ROTATE -> PdfToolsRotateDialog(",
+            "PdfTool.REORDER -> {",
+            "editor.sidePanelTab = SidePanelTab.PAGES",
+            "editor.sidebarVisible = true",
+            "PdfTool.DELETE -> PdfToolsDeleteDialog(",
+            "PdfTool.SIGNATURE -> SignatureLibraryDialog(",
+            "PdfTool.IMAGE -> {",
+            "picker.launch(PickVisualMediaRequest(",
+            "editor.placePdfImage(page, bytes)",
+            "PdfTool.STAMP -> PdfPagesStampDialog(",
+            "PdfTool.BATES -> PdfPagesStampDialog(editor, page, startInBates = true",
+            "PdfTool.EXHIBIT -> PdfPagesExhibitDialog(",
+            "PdfTool.PASSWORD -> PdfToolsPasswordDialog(",
+        )
+        for (route in routes) assertTrue(route, Reachability.mentions("PdfToolsHub.kt", route))
+
+        Reachability.assertAllUsed("PdfToolsPages.kt", "PdfToolsEditEntry", "PdfToolsRotateDialog", "PdfToolsDeleteDialog")
+        Reachability.assertAllUsed("PdfToolsDocument.kt", "PdfToolsOcrDialog", "PdfToolsPasswordDialog")
+        assertTrue(Reachability.mentions("PdfToolsPages.kt", "editor.openPdfToolsEditor(index, redact)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "com.xnotes.ui.PdfEditScreen(editor)"))
+        assertTrue(Reachability.mentions("PdfToolsDocument.kt", "ocr.run(target.first, key)"))
+        assertTrue(Reachability.mentions("PdfToolsDocument.kt", "PdfPageOps.saveProtectedCopy("))
+    }
+
+    @Test fun pageThumbnailMenusStillUseTheSharedDialogs() {
+        for (dialog in listOf("PdfPagesInsertDialog", "PdfPagesStampDialog", "PdfPagesSplitDialog", "PdfPagesExhibitDialog")) {
+            assertTrue(dialog, Reachability.mentions("SidePanel.kt", "$dialog("))
+            assertTrue(dialog, Reachability.mentions("PdfToolsHub.kt", "$dialog("))
+        }
+    }
+}

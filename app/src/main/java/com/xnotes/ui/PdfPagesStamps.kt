@@ -1,8 +1,10 @@
 package com.xnotes.ui
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,15 +15,26 @@ import androidx.compose.ui.res.stringResource
 import com.xnotes.R
 import com.xnotes.core.legal.BatesNumbering
 import com.xnotes.core.legal.StampAnchor
+import com.xnotes.core.legal.pageStampText
 import com.xnotes.core.legal.parsePageRange
 import com.xnotes.core.model.Page
+import com.xnotes.ui.theme.LocalPalette
+import com.xnotes.ui.theme.toComposeColor
 import java.time.LocalDate
 
 @Composable
-internal fun PdfPagesStampDialog(editor: Editor, page: Page, onDismiss: () -> Unit) {
+internal fun PdfPagesStampDialog(
+    editor: Editor,
+    page: Page,
+    startInBates: Boolean = false,
+    onDismiss: () -> Unit,
+) {
     val pages = remember(editor, page) { editor.pagesSnapshot() }
-    var bates by remember { mutableStateOf(false) }
+    var bates by remember { mutableStateOf(startInBates) }
     var text by remember { mutableStateOf("") }
+    var includeDate by remember { mutableStateOf(false) }
+    val date = remember { LocalDate.now() }
+    val stamp = pageStampText(text, date.takeIf { includeDate })
     var prefix by remember { mutableStateOf("") }
     var start by remember { mutableStateOf("1") }
     var digits by remember { mutableStateOf("6") }
@@ -39,7 +52,7 @@ internal fun PdfPagesStampDialog(editor: Editor, page: Page, onDismiss: () -> Un
     val valid = indices != null && pointSize != null && if (bates) {
         numbering?.covers(indices.count()) == true
     } else {
-        text.isNotBlank()
+        stamp.isNotEmpty()
     }
     SheetDialog(
         title = stringResource(if (bates) R.string.pdf_pages_bates else R.string.pdf_pages_stamp),
@@ -48,7 +61,7 @@ internal fun PdfPagesStampDialog(editor: Editor, page: Page, onDismiss: () -> Un
         foot = {
             ConfirmButtons(stringResource(R.string.apply), onDismiss, enabled = valid) {
                 val labels = checkNotNull(indices).mapIndexed { offset, index ->
-                    pages[index] to if (bates) checkNotNull(numbering).label(offset) else text.trim()
+                    pages[index] to if (bates) checkNotNull(numbering).label(offset) else stamp
                 }
                 if (editor.placePdfLabels(labels, anchor, checkNotNull(pointSize))) onDismiss() else error = true
             }
@@ -64,16 +77,32 @@ internal fun PdfPagesStampDialog(editor: Editor, page: Page, onDismiss: () -> Un
             DialogField(digits, { digits = it }, label = stringResource(R.string.pdf_pages_bates_digits))
         } else {
             DialogField(text, { text = it.take(160) }, label = stringResource(R.string.pdf_pages_stamp_text))
-            val confidential = stringResource(R.string.pdf_pages_confidential)
-            val draft = stringResource(R.string.pdf_pages_draft)
-            Row {
-                SheetButton(confidential, Modifier.weight(1f)) { text = confidential }
-                SheetButton(draft, Modifier.weight(1f)) { text = draft }
-                SheetButton(stringResource(R.string.pdf_pages_date), Modifier.weight(1f)) { text = LocalDate.now().toString() }
+            val presets = listOf(
+                R.string.pdf_tools_stamp_received, R.string.pdf_tools_stamp_filed,
+                R.string.pdf_pages_confidential, R.string.pdf_pages_draft, R.string.pdf_tools_stamp_copy,
+            )
+            Column {
+                for (preset in presets) {
+                    val label = stringResource(preset)
+                    PdfPagesChoice(label, text == label) { text = label }
+                }
+            }
+            PdfPagesChoice(stringResource(R.string.pdf_tools_include_date, date.toString()), includeDate) {
+                includeDate = !includeDate
             }
         }
         DialogField(range, { range = it }, label = stringResource(R.string.pdf_pages_range_all))
         DialogField(size, { size = it }, label = stringResource(R.string.pdf_pages_stamp_size))
+        if (bates && numbering != null && indices != null && numbering.covers(indices.count())) {
+            val initial = numbering.label(0)
+            val preview = if (indices.first == indices.last) initial else stringResource(
+                R.string.pdf_tools_bates_preview_range, initial, numbering.label(indices.count() - 1),
+            )
+            Text(
+                stringResource(R.string.pdf_tools_bates_preview, preview),
+                color = LocalPalette.current.text.toComposeColor(),
+            )
+        }
         SheetButton(stringResource(anchor.label), Modifier.fillMaxWidth()) { picking = !picking }
         if (picking) {
             for (option in StampAnchor.entries) {

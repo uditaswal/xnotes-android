@@ -2,6 +2,7 @@ package com.xnotes.core.legal
 
 import com.xnotes.core.geometry.Pt
 import com.xnotes.core.geometry.Rect
+import java.time.LocalDate
 
 /** A stamp's alignment on the displayed page. */
 enum class StampAnchor(private val horizontal: Double, private val vertical: Double) {
@@ -53,8 +54,13 @@ data class BatesNumbering(val prefix: String, val start: Long, val digits: Int) 
 
 /** Multiple distinct ranges to export, with gaps allowed and output order preserved. */
 fun parseSplitRanges(input: String, pageCount: Int): List<IntRange>? {
-    val ranges = input.trim().split(',', '\n').map { parsePageRange(it, pageCount) ?: return null }
+    val ranges = input.trim().split(',', '\n', '/').map { parsePageRange(it, pageCount) ?: return null }
     if (ranges.size < 2) return null
     if (ranges.sortedBy { it.first }.zipWithNext().any { (a, b) -> a.last >= b.first }) return null
     return ranges
 }
+
+
+/** A custom or preset stamp with an optional ISO date. */
+fun pageStampText(text: String, date: LocalDate?): String =
+    listOfNotNull(text.trim().takeIf { it.isNotEmpty() }, date?.toString()).joinToString(" ")

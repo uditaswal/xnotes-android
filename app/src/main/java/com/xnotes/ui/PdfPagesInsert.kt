@@ -28,25 +28,37 @@ internal fun PdfPagesInsertRows(isCover: Boolean, onChoose: (Boolean) -> Unit) {
     MenuItem(stringResource(R.string.pdf_pages_insert_after), XnotesIcons.plus) { onChoose(false) }
 }
 
+internal enum class PdfInsertKind { ANY, BLANK, TEMPLATE }
+
 @Composable
-internal fun PdfPagesInsertDialog(editor: Editor, page: Page, before: Boolean, onDismiss: () -> Unit) {
-    var template by remember { mutableStateOf(PageTemplates.NONE) }
+internal fun PdfPagesInsertDialog(
+    editor: Editor,
+    page: Page,
+    before: Boolean,
+    kind: PdfInsertKind = PdfInsertKind.ANY,
+    onDismiss: () -> Unit,
+) {
+    var template by remember { mutableStateOf(if (kind == PdfInsertKind.TEMPLATE) null else PageTemplates.NONE) }
     val title = if (before) R.string.pdf_pages_insert_before else R.string.pdf_pages_insert_after
     SheetDialog(
         title = stringResource(title),
         onDismiss = onDismiss,
         foot = {
-            ConfirmButtons(stringResource(R.string.add_page), onDismiss) {
-                editor.insertPdfSheet(page, before, template)
+            ConfirmButtons(stringResource(R.string.add_page), onDismiss, enabled = template != null) {
+                editor.insertPdfSheet(page, before, checkNotNull(template))
                 onDismiss()
             }
         },
     ) {
-        PdfPagesChoice(stringResource(R.string.pdf_pages_blank), template == PageTemplates.NONE) {
-            template = PageTemplates.NONE
+        if (kind != PdfInsertKind.TEMPLATE) {
+            PdfPagesChoice(stringResource(R.string.pdf_pages_blank), template == PageTemplates.NONE) {
+                template = PageTemplates.NONE
+            }
         }
-        for (entry in editor.templateChoices()) {
-            PdfPagesChoice(entry.template.name, template == entry.key) { template = entry.key }
+        if (kind != PdfInsertKind.BLANK) {
+            for (entry in editor.templateChoices()) {
+                PdfPagesChoice(entry.template.name, template == entry.key) { template = entry.key }
+            }
         }
     }
 }

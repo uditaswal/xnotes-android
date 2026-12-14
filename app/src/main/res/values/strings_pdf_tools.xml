@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_tools_title">PDF tools</string>
+    <string name="pdf_tools_edit_group">Edit</string>
+    <string name="pdf_tools_pages_group">Pages</string>
+    <string name="pdf_tools_mark_group">Sign &amp; mark</string>
+    <string name="pdf_tools_protect_group">Protect</string>
+    <string name="pdf_tools_edit_text">Edit text</string>
+    <string name="pdf_tools_redact">Redact</string>
+    <string name="pdf_tools_ocr">Recognise text (OCR)</string>
+    <string name="pdf_tools_blank">Insert blank page</string>
+    <string name="pdf_tools_template">Insert template page</string>
+    <string name="pdf_tools_import">Insert from another PDF</string>
+    <string name="pdf_tools_rotate">Rotate pages</string>
+    <string name="pdf_tools_reorder">Reorder pages</string>
+    <string name="pdf_tools_delete">Delete pages</string>
+    <string name="pdf_tools_signature">Signature</string>
+    <string name="pdf_tools_image">Image</string>
+    <string name="pdf_tools_stamp">Stamp</string>
+    <string name="pdf_tools_bates">Bates numbers</string>
+    <string name="pdf_tools_password">Password</string>
+    <string name="pdf_tools_range">Page range (e.g. 2–5)</string>
+    <string name="pdf_tools_source_page">Go to an original PDF page to use this tool.</string>
+    <string name="pdf_tools_engine_missing">PDF text editing and redaction are unavailable in this build.</string>
+    <string name="pdf_tools_ocr_missing">OCR needs the recognition engine and models packaged with the app.</string>
+    <string name="pdf_tools_ocr_help">Recognise text from the source PDF, then select and copy text from this page.</string>
+    <string name="pdf_tools_ocr_preparing">Preparing OCR…</string>
+    <string name="pdf_tools_ocr_progress">Read %1$d of %2$d pages…</string>
+    <string name="pdf_tools_ocr_empty">No text was recognised on this page.</string>
+    <string name="pdf_tools_ocr_failed">Could not recognise text in this PDF.</string>
+    <string name="pdf_tools_password_help">Save a separate PDF that requires a password to open.</string>
+    <string name="pdf_tools_password_repeat">Confirm password</string>
+    <string name="pdf_tools_password_save">Save protected copy</string>
+    <string name="pdf_tools_password_saving">Saving protected copy…</string>
+    <string name="pdf_tools_password_saved">Saved password-protected PDF.</string>
+    <string name="pdf_tools_password_failed">Could not save the protected PDF.</string>
+    <string name="pdf_tools_stamp_received">RECEIVED</string>
+    <string name="pdf_tools_stamp_filed">FILED</string>
+    <string name="pdf_tools_stamp_copy">COPY</string>
+    <string name="pdf_tools_include_date">Include date (%1$s)</string>
+    <string name="pdf_tools_bates_preview">Preview: %1$s</string>
+    <string name="pdf_tools_bates_preview_range">%1$s … %2$s</string>
+</resources>
