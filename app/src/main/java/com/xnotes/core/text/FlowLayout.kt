@@ -86,6 +86,9 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
     /** Embedded notes: the host installs a resolver, and `![[...]]` paragraphs gain a block (see FlowEmbed.kt). */
     val embeds = EmbedLayouter(this, measurer)
 
+    /** Which headings and toggle blocks this view has folded; their paragraphs are left out of the layout. */
+    val folds = FoldState()
+
     // --- per-paragraph measurement (cached) ---
 
     private class VideoSpan(val link: TextLink, val title: String, val width: Double)
@@ -576,6 +579,10 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         val pageBreaks = List(pageBoxes.size) { mutableListOf<BreakMark>() }
         val pageCallouts = List(pageBoxes.size) { mutableListOf<CalloutTitle>() }
         val pageEmbeds = List(pageBoxes.size) { mutableListOf<EmbedFrag>() }
+        val pageFolds = List(pageBoxes.size) { mutableListOf<FoldChevron>() }
+        folds.prune(flow.paragraphs)
+        val hide = Folding.hidden(flow.paragraphs, folds)
+        val hiddenByHeading = if (hide == null) null else Folding.hidden(flow.paragraphs, folds, toggles = false)
         var quoteId = -1
         var page = firstPage.coerceIn(0, pageBoxes.lastIndex)
         var y = contentRects[page].top
@@ -588,6 +595,8 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         for ((paraIndex, para) in flow.paragraphs.withIndex()) {
             if (page > throughPage) break
             if (paraIndex < skipTo) continue
+            // A folded paragraph takes no room; a folded toggle block still shows its title row.
+            if (hide != null && hide[paraIndex] && !(startsToggle(flow, paraIndex) && hiddenByHeading?.get(paraIndex) != true)) continue
             val block = cells.blockAt(paraIndex)
             if (block != null) {
                 val cur = Cursor(page, y)
@@ -638,16 +647,28 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                     if (page > throughPage) break
                     val x = here.left + QUOTE_INSET_PX
                     val icon = m.ascent * ICON_PER_ASCENT
-                    val label = calloutLabel(kind)
+                    val label = quote.title ?: calloutLabel(kind)
+                    val folded = quote.toggle && hide != null && hide[paraIndex]
                     pageCallouts.getOrNull(page)?.add(
                         CalloutTitle(
                             quoteId, kind, paraIndex, y, titleBottom(), x, titleBaseline(), icon,
-                            label, x + icon + ICON_GAP, font,
+                            label, x + icon + ICON_GAP, font, bare = folded,
                         ),
                     )
+                    if (quote.toggle) {
+                        val side = (titleBottom() - y).coerceAtMost(FOLD_BOX)
+                        pageFolds.getOrNull(page)?.add(
+                            FoldChevron(
+                                paraIndex, quote, folded,
+                                Rect(here.left + FOLD_TOGGLE_X, y + (titleBottom() - y - side) / 2.0, side, side),
+                                Rect(here.left, y, here.w, titleBottom() - y),
+                            ),
+                        )
+                    }
                     y = titleBottom()
                 }
             }
+            if (hide != null && hide[paraIndex]) continue
             val level = para.indent.coerceIn(0, Paragraph.MAX_INDENT)
             if (para.list == ListKind.ORDERED) {
                 counters[level] = para.listStart ?: (counters[level] + 1)
@@ -686,6 +707,11 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                     baseline = lineBaseline(ruling(page), y, bl),
                 )
                 pageLines.getOrNull(page)?.add(placed)
+                if (firstLine && para.headingLevel > 0 && Folding.foldable(flow.paragraphs, paraIndex)) {
+                    val side = placed.height.coerceAtMost(FOLD_BOX)
+                    val box = Rect(rect.left - side - FOLD_GAP, placed.top + (placed.height - side) / 2.0, side, side)
+                    pageFolds.getOrNull(page)?.add(FoldChevron(paraIndex, null, folds.isFolded(para), box, box.outset(FOLD_HIT_PAD)))
+                }
                 y = placed.bottom
                 firstLine = false
                 li++
@@ -704,11 +730,18 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
             PageFlow(
                 if (pageless) Rect(rect.left, rect.top, rect.w, y) else rect,
                 pageLines[it], pageTables[it], pageBreaks[it], pageCallouts[it], ruling(it),
-                pageless = pageless, embeds = pageEmbeds[it],
+                pageless = pageless, embeds = pageEmbeds[it], folds = pageFolds[it],
             )
         }
         val emptyMetrics = if (pages.any { it.ruling != null }) measurer.metrics(FontSpec(flow.defaultSizePt, flow.defaultFace)) else null
         return FlowFrame(pages, flow.rev, extra, defColor, codeBackground(), cells, firstPage.coerceIn(0, pageBoxes.lastIndex), emptyMetrics)
+            .also { it.hiddenParas = hide }
+    }
+
+    /** Whether paragraph [index] opens a toggle block, whose title row shows even while the block is folded. */
+    private fun startsToggle(flow: TextFlow, index: Int): Boolean {
+        val q = flow.paragraphs[index].quote ?: return false
+        return q.toggle && flow.paragraphs.getOrNull(index - 1)?.quote !== q
     }
 
     private fun lineBaseline(ruling: RuledSnap?, top: Double, line: BrokenLine): Double =
@@ -1158,6 +1191,12 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
 
         /** A quote's text stands this far in from its bar's left edge. */
         const val QUOTE_INSET_PX = 24.0
+
+        /** A fold chevron's square, its distance left of a heading, its toggle's inset, and how far a tap reaches past it. */
+        private const val FOLD_BOX = 16.0
+        private const val FOLD_GAP = 4.0
+        private const val FOLD_TOGGLE_X = 6.0
+        private const val FOLD_HIT_PAD = 8.0
 
         /** A callout's icon is this much of its title's ascent, and stands this far from the title. */
         private const val ICON_PER_ASCENT = 1.0

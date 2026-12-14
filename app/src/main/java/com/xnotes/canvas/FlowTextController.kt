@@ -17,6 +17,7 @@ import com.xnotes.core.text.caretPreviewSpan
 import com.xnotes.core.text.CharStyle
 import com.xnotes.core.text.FlowEditor
 import com.xnotes.core.text.FlowFrame
+import com.xnotes.core.text.FoldChevron
 import com.xnotes.core.text.FlowHit
 import com.xnotes.core.text.FlowPos
 import com.xnotes.core.text.FlowRange
@@ -132,6 +133,9 @@ class FlowTextController(
 
     /** Activate a link tapped on the text surface. */
     var onLink: (String) -> Unit = {}
+
+    /** A tap landed on a fold chevron of a heading or toggle block. */
+    var onFold: (FoldChevron) -> Unit = {}
 
     /** Route a structured paste from the IME through the same edit as clipboard paste. */
     var onPastedTable: (FlowRange, String) -> Boolean = { _, _ -> false }
@@ -387,6 +391,10 @@ class FlowTextController(
             imeSync()
             requestRender()
             onContextMenu(viewport)
+            return
+        }
+        surface.localAt(content)?.let { (page, point) -> surface.frame?.foldAt(page, point) }?.let {
+            onFold(it)
             return
         }
         when (hit) {

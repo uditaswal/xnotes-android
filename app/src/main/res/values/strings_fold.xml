@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fold_toggle">Toggle block</string>
+    <string name="fold_toggle_title">Toggle</string>
+</resources>

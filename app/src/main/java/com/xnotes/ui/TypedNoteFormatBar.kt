@@ -63,6 +63,9 @@ internal fun TypedNoteFormatBar(editor: Editor, focused: Boolean) {
                     editor.flowToggleList(ListKind.ORDERED)
                 }
                 HeadingButton(editor, paragraph?.headingLevel ?: 0, enabled = !inCell)
+                ToolbarIcon(XnotesIcons.chevronRight, stringResource(R.string.fold_toggle), paragraph?.quote?.toggle == true, !inCell) {
+                    editor.flowStartQuote(null, toggle = true)
+                }
                 ToolbarIcon(Icons.Filled.FormatBold, stringResource(R.string.bold), style.bold) { editor.flowToggleBold() }
                 ToolbarIcon(Icons.Filled.FormatItalic, stringResource(R.string.italic), style.italic) { editor.flowToggleItalic() }
                 ToolbarIcon(XnotesIcons.highlight, stringResource(R.string.typed_note_highlight), style.highlight != null) {

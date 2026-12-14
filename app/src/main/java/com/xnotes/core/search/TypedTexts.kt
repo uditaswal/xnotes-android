@@ -15,7 +15,7 @@ object TypedTexts {
             for ((i, para) in flow.paragraphs.withIndex()) {
                 val text = para.plainText()
                 if (text.isBlank()) continue
-                out += TypedText(SearchTarget.Flow(i), text) { at -> frame.placedLineFor(FlowPos(i, at))?.first ?: -1 }
+                out += TypedText(SearchTarget.Flow(i), text) { at -> frame.placedLineFor(FlowPos(i, at))?.first ?: if (frame.isHidden(i)) pageBefore(frame, i) else -1 }
             }
         }
         for ((p, page) in pages.withIndex()) {
@@ -26,5 +26,11 @@ object TypedTexts {
             }
         }
         return out
+    }
+
+    /** A paragraph a fold hides is found on the page of the nearest laid-out paragraph above it, so a hit in it can unfold it. */
+    private fun pageBefore(frame: FlowFrame, para: Int): Int {
+        for (j in para - 1 downTo 0) frame.placedLineFor(FlowPos(j, 0))?.let { return it.first }
+        return 0
     }
 }

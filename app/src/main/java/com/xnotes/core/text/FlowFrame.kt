@@ -206,6 +206,8 @@ class CalloutTitle(
     val label: String,
     val labelX: Double,
     val font: FontSpec,
+    /** A folded toggle block: no lines stand beside the title, so it draws its own bar. */
+    val bare: Boolean = false,
 )
 
 /** The flow laid onto one page: its content rect, lines, table slices, page breaks and callout titles. */
@@ -218,6 +220,8 @@ class PageFlow(
     val ruling: RuledSnap? = null,
     pageless: Boolean = false,
     val embeds: List<EmbedFrag> = emptyList(),
+    /** The fold chevrons of headings and toggle blocks on this page (see Folding.kt). */
+    val folds: List<FoldChevron> = emptyList(),
 ) {
     /** Paragraphs whose `![[...]]` source is covered by an embed's title. */
     internal val embedCovered: Set<Int> by lazy { embeds.filter { it.coversSource }.mapTo(HashSet()) { it.para } }
@@ -252,6 +256,17 @@ class FlowFrame(
     private val emptyMetrics: LineMetrics? = null,
 ) {
     private val byPara = HashMap<Int, MutableList<Pair<Int, PlacedLine>>>()
+
+    /** Paragraphs this layout left out because a fold hides them, or null when none are. */
+    var hiddenParas: BooleanArray? = null
+        internal set
+
+    /** Whether a fold hides paragraph [para]. */
+    fun isHidden(para: Int): Boolean = hiddenParas?.getOrNull(para) == true
+
+    /** The fold chevron a tap at page-local [local] on page [pageIndex] lands on, if any. */
+    fun foldAt(pageIndex: Int, local: Pt): FoldChevron? =
+        pages.getOrNull(pageIndex)?.folds?.firstOrNull { it.hit.contains(local) }
 
     /** Every page slice of each table (by [TableBlock.ordinal]), page index attached. */
     val tableFrags: List<List<Pair<Int, TableFrag>>> = List(cells.tables.size) { t ->
