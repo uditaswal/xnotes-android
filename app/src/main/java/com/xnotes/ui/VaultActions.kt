@@ -2,24 +2,37 @@ package com.xnotes.ui
 
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
 import com.xnotes.R
 import com.xnotes.core.util.DocumentKind
 import com.xnotes.platform.VaultFiles
 import com.xnotes.platform.VaultSession
+import com.xnotes.ui.icons.XnotesIcons
+import com.xnotes.ui.theme.LocalPalette
+import com.xnotes.ui.theme.toComposeColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/**
- * Locks, or removes the lock from, the picked notes and folders. A folder is marked so notes saved
- * in it are sealed from then on, and every note already under it is sealed or opened now. PDFs are
- * left as they are: a locked PDF could not be read by anything else.
- *
- * With no vault yet this asks the user to set one up, and with it locked to open it, then goes
- * ahead on its own.
- */
+internal fun vaultCanLock(entry: BrowseEntry): Boolean =
+    entry.isDir || DocumentKind.ofName(entry.name)?.let { it != DocumentKind.PDF } == true
+
+private val vaultEntryWrites = Mutex()
+
+/** Seals either the selected note or the notes under the selected folder. */
 internal fun lockEntries(
     editor: Editor,
     context: Context,
@@ -30,30 +43,121 @@ internal fun lockEntries(
 ) {
     val tree = editor.browseRoot ?: return
     scope.launch {
-        if (VaultSession.get() == null) {
+        if (VaultSession.get(tree) == null) {
             val again = { lockEntries(editor, context, scope, entries, lock, onDone) }
-            val keys = withContext(Dispatchers.IO) { VaultFiles.readKeyFile(context, tree) }
-            editor.vaultPrompt = if (keys == null) VaultPrompt.Setup(again) else VaultPrompt.Unlock(null, null, again)
+            val existing = withContext(Dispatchers.IO) { VaultFiles.hasKeyFile(context, tree) }
+            if (editor.browseRoot != tree) return@launch
+            editor.vaultPrompt = if (lock && !existing) VaultPrompt.Setup(again)
+                else VaultPrompt.Unlock(null, entries.singleOrNull()?.name, again)
             return@launch
         }
+        var inherited = false
         val changed = withContext(Dispatchers.IO) {
-            var n = 0
-            fun note(uri: String, name: String) {
-                if (DocumentKind.ofName(name) == DocumentKind.PDF) return
-                if (if (lock) editor.lockNote(uri) else editor.unlockNote(uri)) n++
-            }
-            for (e in entries) {
-                if (!e.isDir) {
-                    note(e.documentUri, e.name)
-                    continue
+            vaultEntryWrites.withLock {
+                val vault = VaultSession.borrow(tree) ?: return@withLock false
+                vault.use {
+                    val supported = entries.filter(::vaultCanLock)
+                    fun rewrite(entry: BrowseEntry): Boolean =
+                        editor.rewriteNoteLock(entry.documentUri, vault, seal = lock)
+                    var ok = supported.isNotEmpty()
+                    for (entry in supported) {
+                        val document = Uri.parse(entry.documentUri)
+                        if (VaultFiles.treeOf(document) != tree) {
+                            ok = false
+                            continue
+                        }
+                        if (!lock && VaultFiles.ancestors(context, tree, document).any {
+                            VaultFiles.folderIsLocked(context, tree, it)
+                        }) {
+                            inherited = true
+                            ok = false
+                            continue
+                        }
+                        val done = if (entry.isDir) {
+                            val id = editor.browseDocId(entry.documentUri)
+                            val notes = editor.filesUnder(tree, id, recursive = true).files.filter(::vaultCanLock)
+                            if (lock) {
+                                val marked = VaultFiles.setFolderLocked(context, tree, id, true)
+                                var sealed = marked
+                                if (marked) for (note in notes) {
+                                    if (!rewrite(note)) sealed = false
+                                }
+                                sealed
+                            } else {
+                                val sealed = notes.filter {
+                                    VaultFiles.isLocked(context, it.documentUri) &&
+                                        !VaultFiles.folderOrAncestorLocked(context, tree, it.parentDocId, excluding = id)
+                                }
+                                val opened = sealed.takeWhile(::rewrite)
+                                val removed = opened.size == sealed.size && VaultFiles.setFolderLocked(context, tree, id, false)
+                                if (!removed) opened.forEach { editor.rewriteNoteLock(it.documentUri, vault, seal = true) }
+                                removed
+                            }
+                        } else rewrite(entry)
+                        ok = ok && done
+                    }
+                    ok
                 }
-                val docId = DocumentsContract.getDocumentId(Uri.parse(e.documentUri))
-                VaultFiles.setFolderLocked(context, tree, docId, lock)
-                editor.filesUnder(tree, docId, recursive = true).files.forEach { note(it.documentUri, it.name) }
             }
-            n
         }
-        editor.say(context.getString(if (changed == 0) R.string.vault_failed_message else if (lock) R.string.vault_locked_message else R.string.vault_unlocked_message))
+        editor.invalidateExplorerTree()
+        editor.say(context.getString(when {
+            inherited -> R.string.vault_remove_parent
+            !changed -> R.string.vault_failed_message
+            lock -> R.string.vault_locked_message
+            else -> R.string.vault_unlocked_message
+        }))
         onDone()
     }
+}
+
+@Composable
+internal fun vaultEntryLocked(editor: Editor, entry: BrowseEntry): Boolean? {
+    if (!vaultCanLock(entry)) return false
+    val context = LocalContext.current
+    val root = editor.browseRoot
+    return key(root, entry.documentUri, entry.modified, editor.treeVersion) {
+        val sealed by produceState<Boolean?>(null) {
+            value = withContext(Dispatchers.IO) {
+                if (entry.isDir) root != null && VaultFiles.folderOrAncestorLocked(context, root, editor.browseDocId(entry.documentUri))
+                else VaultFiles.isLocked(context, entry.documentUri)
+            }
+        }
+        sealed
+    }
+}
+
+@Composable
+internal fun VaultBadge(editor: Editor, entry: BrowseEntry, modifier: Modifier = Modifier) {
+    if (vaultEntryLocked(editor, entry) != true) return
+    val root by VaultSession.unlockedRoot.collectAsState()
+    val open = root != null && root == VaultFiles.treeOf(Uri.parse(entry.documentUri))
+    Icon(
+        if (open) XnotesIcons.unlock else XnotesIcons.lock,
+        stringResource(if (open) R.string.vault_badge_open else R.string.vault_badge),
+        modifier.size(14.dp),
+        tint = LocalPalette.current.textDim.toComposeColor(),
+    )
+}
+
+@Composable
+internal fun VaultEntryMenu(editor: Editor, entry: BrowseEntry, onDismiss: () -> Unit) {
+    val locked = vaultEntryLocked(editor, entry) ?: return
+    if (!vaultCanLock(entry)) return
+    val context = LocalContext.current
+    val root by VaultSession.unlockedRoot.collectAsState()
+    if (locked && (root == null || root != editor.browseRoot)) {
+        MenuItem(stringResource(R.string.vault_unlock), XnotesIcons.unlock, onClick = {
+            onDismiss()
+            editor.vaultPrompt = VaultPrompt.Unlock(null, entry.name)
+        })
+    }
+    MenuItem(
+        stringResource(if (locked) R.string.vault_unlock_note else R.string.vault_lock_entry),
+        if (locked) XnotesIcons.unlock else XnotesIcons.lock,
+        onClick = {
+            onDismiss()
+            lockEntries(editor, context, editor.autosaveScope, listOf(entry), lock = !locked)
+        },
+    )
 }

@@ -3443,7 +3443,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             canvasSession.clear()
             return
         }
-        canvasSession.save(canvas.document, writeDocument = true)
+        val doc = canvas.document
+        if (doc.path?.let { com.xnotes.platform.VaultFiles.isLocked(appContext, it) } == true) canvasSession.clear()
+        else canvasSession.save(doc, writeDocument = true)
     }
 
     /** Persist the working session (open document + zoom/scroll) so the next launch
@@ -3468,7 +3470,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val vo = noteViewOverrides
         autosaveScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                session.save(snapshot, zoom, sx, sy, locked, vo, writeDocument = contentChanged)
+                if (snapshot.path?.let { com.xnotes.platform.VaultFiles.isLocked(appContext, it) } == true) session.clear()
+                else session.save(snapshot, zoom, sx, sy, locked, vo, writeDocument = contentChanged)
             }
         }
     }
@@ -4202,6 +4205,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     suspend fun openAsync(uri: String, name: String? = null) {
         if ((name ?: queryDisplayName(android.net.Uri.parse(uri)).orEmpty()).endsWith(".xsheet", ignoreCase = true)) {
+            if (vaultNeedsUnlock(appContext, uri)) {
+                vaultPrompt = VaultPrompt.Unlock(uri, name) { autosaveScope.launch { openAsync(uri, name) } }
+                return
+            }
             sheetSearchHit = null
             sheetOpen = android.net.Uri.parse(uri)
             return
@@ -4388,7 +4395,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val u = android.net.Uri.parse(uri)
         val fileName = name ?: queryDisplayName(u).orEmpty()
         val kind = DocumentKind.ofName(fileName)
-        if (kind == DocumentKind.MARKDOWN) return readMarkdownDocument(uri, fileName)
+        if (kind == DocumentKind.MARKDOWN) {
+            if (com.xnotes.platform.VaultSession.get(com.xnotes.platform.VaultFiles.treeOf(u)) == null &&
+                com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) throw NoteLocked(uri)
+            return readMarkdownDocument(uri, fileName)
+        }
         if (kind != DocumentKind.PDF) {
             return appContext.contentResolver.openInputStream(u)?.use { input ->
                 readUnlocked(uri, input) { codec.read(it, pdfDir, imageDir, timing) }
@@ -4981,6 +4992,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The square thumbnail for the canvas at [uri]; null when it is not a readable canvas. */
     suspend fun canvasTileThumbnail(uri: String): ImageBitmap? {
+        if (withContext(Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
         val generation = thumbnailGeneration
         synchronized(noteThumbs) { noteThumbs.get(uri)?.let { return it } }
         return withContext(thumbDispatcher) {
@@ -5054,6 +5066,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * change drops it ([invalidateThumb]) so it re-renders, and closing a note regenerates it.
      */
     private suspend fun noteTileThumbnail(uri: String, name: String, modified: Long): ImageBitmap? {
+        if (withContext(kotlinx.coroutines.Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
         val generation = thumbnailGeneration
         val key = thumbKey(uri, name, modified)
         synchronized(noteThumbs) { noteThumbs.get(key)?.let { return it } }
@@ -5120,6 +5133,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * with them when the document changes.
      */
     suspend fun pageThumbnail(uri: String, name: String, modified: Long): ImageBitmap? {
+        if (withContext(kotlinx.coroutines.Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
         val generation = thumbnailGeneration
         val key = pageThumbKey(thumbKey(uri, name, modified))
         synchronized(noteThumbs) { noteThumbs.get(key)?.let { return it } }
@@ -5155,6 +5169,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The first [max] pages of the note at [uri], each [heightPx] tall, for a preview's page strip; empty for a canvas. */
     suspend fun pageStrip(uri: String, name: String, max: Int, heightPx: Int): List<ImageBitmap> {
+        if (withContext(Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return emptyList()
         val generation = thumbnailGeneration
         if (DocumentKind.ofName(name) == DocumentKind.CANVAS) return emptyList()
         return withContext(thumbDispatcher) {
@@ -5219,6 +5234,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val filter = pdfPageFilter()
         val rotation = viewSettings.rotation
         withContext(thumbDispatcher) {
+            if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return@withContext
             if (state.document !== doc) return@withContext // a new note was opened; don't cache stale pixels
             val bmp = runCatching { renderDocThumbnailSquare(doc, tilePx, filter, rotation) }.getOrNull() ?: return@withContext
             thumbCache.store(key, bmp, generation)
@@ -5514,7 +5530,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             android.provider.DocumentsContract.createDocument(appContext.contentResolver, parent, mime, name)
         }.getOrNull() ?: return null
         return runCatching {
-            requireNotNull(appContext.contentResolver.openOutputStream(uri, "wt")).use(write)
+            val folderLocked = DocumentKind.ofName(name) != DocumentKind.PDF &&
+                com.xnotes.platform.VaultFiles.folderOrAncestorLocked(appContext, treeUri, parentDocId)
+            val vault = if (folderLocked) requireNotNull(com.xnotes.platform.VaultSession.get(treeUri)) else null
+            requireNotNull(appContext.contentResolver.openOutputStream(uri, "wt")).use { out ->
+                if (vault == null) write(out) else vault.lockingStream(out).use(write)
+            }
             uri.toString().also { com.xnotes.platform.NoteSearchIndexer.saved(appContext, it) }
         }.getOrElse {
             runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
@@ -6625,7 +6646,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The typed note at [uri] as it is on disk now, trying a few times, since a sync app may be rewriting it. IO. */
     private fun readMarkdownForSave(uri: String): MarkdownSource? {
         for (attempt in 0 until 3) {
-            markdownNotes.read(uri)?.let { return it }
+            markdownNotes.read(uri, unlock = true)?.let { return it }
             if (queryDisplayName(android.net.Uri.parse(uri)) == null) return null
             Thread.sleep(150L * (attempt + 1))
         }
@@ -6642,6 +6663,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             // again at the next save. A fork is only ever made for a body we have seen differ, or a file that is gone.
             if (latest == null && queryDisplayName(android.net.Uri.parse(target)) != null) return null
             if (latest == null || latest.changedSince(original)) {
+                if (shouldLock(target)) return null
                 val base = forks.base(target, DocumentKind.stripSuffix(title))
                 val fork = forkNote(target, doc, base) ?: return null
                 forks.record(target, fork.uri, owner, DocumentKind.stripSuffix(fork.name), base)
@@ -6721,7 +6743,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     private fun writeNoteSafelyUnstamped(uri: String, doc: Document): Boolean = synchronized(saveLock) {
         if (doc.markdownSource != null) {
-            val latest = markdownNotes.read(uri) ?: return false
+            val latest = markdownNotes.read(uri, unlock = true) ?: return false
             if (latest.changedSince(requireNotNull(doc.markdownSource))) return false
             return writeMarkdown(uri, doc, latest)
         }
@@ -6781,34 +6803,23 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
         stream.reset()
         if (n < head.size || !com.xnotes.core.crypt.Vault.isLocked(head)) return read(stream)
-        val vault = com.xnotes.platform.VaultSession.get() ?: throw NoteLocked(uri)
+        val vault = com.xnotes.platform.VaultSession.get(com.xnotes.platform.VaultFiles.treeOf(android.net.Uri.parse(uri))) ?: throw NoteLocked(uri)
         return vault.unlockingStream(stream).use(read)
     }
 
-    /** Whether saving the note at [uri] must seal it: it is locked already, or sits in a locked folder and the vault is open. */
-    private fun shouldLock(uri: String): Boolean {
+    /** Whether a save must keep a note sealed or apply a folder's policy. */
+    internal fun shouldLock(uri: String): Boolean {
         if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return true
-        return com.xnotes.platform.VaultSession.isUnlocked && inLockedFolder(uri)
-    }
-
-    private val lockedFolderCache = HashMap<String, Pair<Long, Boolean>>()
-
-    /** Whether the folder holding the note at [uri] is marked locked. Remembered for a minute. */
-    private fun inLockedFolder(uri: String): Boolean {
-        val tree = browseRoot ?: return false
-        val docId = runCatching { android.provider.DocumentsContract.getDocumentId(android.net.Uri.parse(uri)) }.getOrNull() ?: return false
-        if ('/' !in docId) return false
-        val parent = docId.substringBeforeLast('/')
-        val now = System.currentTimeMillis()
-        lockedFolderCache[parent]?.let { (at, locked) -> if (now - at < 60_000) return locked }
-        val locked = com.xnotes.platform.VaultFiles.folderIsLocked(appContext, tree, parent)
-        lockedFolderCache[parent] = now to locked
-        return locked
+        val document = android.net.Uri.parse(uri)
+        val tree = com.xnotes.platform.VaultFiles.treeOf(document) ?: return false
+        return com.xnotes.platform.VaultFiles.ancestors(appContext, tree, document).any {
+            com.xnotes.platform.VaultFiles.folderIsLocked(appContext, tree, it)
+        }
     }
 
     /** Encodes through [encode] into a private temp, sealed under the open vault, then copies it over [uri]. False when the vault is locked. */
-    private fun writeSealed(uri: String, encode: (java.io.OutputStream) -> Unit): Boolean {
-        val vault = com.xnotes.platform.VaultSession.get() ?: return false
+    internal fun writeSealed(uri: String, encode: (java.io.OutputStream) -> Unit): Boolean {
+        val vault = com.xnotes.platform.VaultSession.get(com.xnotes.platform.VaultFiles.treeOf(android.net.Uri.parse(uri))) ?: return false
         return runCatching {
             val tmp = java.io.File.createTempFile("sealed", ".tmp", saveTmpDir)
             try {
@@ -6826,46 +6837,18 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }.getOrDefault(false)
     }
 
-    /** Locks the note at [uri] in place: its bytes are sealed under the open vault. IO; false when the vault is locked or the file cannot be rewritten. */
-    fun lockNote(uri: String): Boolean {
-        val vault = com.xnotes.platform.VaultSession.get() ?: return false
-        if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return true
-        return runCatching {
-            synchronized(saveLock) {
-                val tmp = java.io.File.createTempFile("lock", ".tmp", saveTmpDir)
-                try {
-                    appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))!!.use { input ->
-                        vault.lockingStream(java.io.FileOutputStream(tmp)).use { input.copyTo(it) }
-                    }
-                    com.xnotes.core.util.copyOver(tmp, copyBuffer) {
-                        appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
-                    }
-                } finally {
-                    tmp.delete()
-                }
-            }
-        }.getOrDefault(false).also { if (it) com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri) }
-    }
-
-    /** Unlocks the note at [uri] in place, writing its plain bytes back. IO; false when the vault is locked or the file is not this vault's. */
-    fun unlockNote(uri: String): Boolean {
-        val vault = com.xnotes.platform.VaultSession.get() ?: return false
-        if (!com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return true
-        return runCatching {
-            synchronized(saveLock) {
-                val tmp = java.io.File.createTempFile("unlock", ".tmp", saveTmpDir)
-                try {
-                    appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))!!.use { input ->
-                        vault.unlockingStream(input).use { plain -> java.io.FileOutputStream(tmp).use { plain.copyTo(it) } }
-                    }
-                    com.xnotes.core.util.copyOver(tmp, copyBuffer) {
-                        appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
-                    }
-                } finally {
-                    tmp.delete()
-                }
-            }
-        }.getOrDefault(false).also { if (it) com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri) }
+    /** Changes a note's encryption under a key borrowed for the current operation. IO. */
+    internal fun rewriteNoteLock(uri: String, vault: com.xnotes.core.crypt.Vault, seal: Boolean): Boolean = synchronized(saveLock) {
+        if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri) == seal) return true
+        val before = stampOf(uri)?.modified ?: -1L
+        val ok = com.xnotes.platform.VaultFiles.rewriteNote(appContext, uri, vault, seal, saveTmpDir, copyBuffer)
+        if (ok) {
+            invalidateThumb(thumbKey(uri, displayNameOf(uri), before))
+            knownStamps.remove(uri)
+            knownEntries.remove(uri)
+            com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
+        }
+        ok
     }
 
     /**

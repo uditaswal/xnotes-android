@@ -939,6 +939,7 @@ private fun ExplorerSection(
     var fieldError by remember(root) { mutableStateOf<String?>(null) }
     var renaming by remember(root) { mutableStateOf<BrowseEntry?>(null) }
     val selection = remember(root) { mutableStateListOf<BrowseEntry>() }
+    var entryMenu by remember(root) { mutableStateOf<BrowseEntry?>(null) }
     // Notes picked for Merge, in pick order, while its review dialog is up.
     var merging by remember(root) { mutableStateOf<List<BrowseEntry>?>(null) }
     merging?.let { picked ->
@@ -1217,13 +1218,17 @@ private fun ExplorerSection(
                 when {
                     selection.isNotEmpty() -> toggleSelect(e)
                     e.isDir -> openFolder(e)
-                    prefsNow.value.tapPreviews -> previewing = e
+                    prefsNow.value.tapPreviews -> scope.launch {
+                        if (vaultNeedsUnlock(context, e.documentUri)) callsNow.value.openFile(e.documentUri)
+                        else previewing = e
+                    }
                     else -> callsNow.value.openFile(e.documentUri)
                 }
             },
             onLongClick = { e ->
                 renaming = null; opError = null
-                if (selection.none { it.documentUri == e.documentUri }) selection.add(e)
+                if (selection.isEmpty()) entryMenu = e
+                else if (selection.none { it.documentUri == e.documentUri }) selection.add(e)
             },
             menu = EntryActions(
                 rename = { renaming = it },
@@ -1756,6 +1761,13 @@ private fun ExplorerSection(
         onDrop = ::moveTo,
         modifier = Modifier.fillMaxSize(),
     ) {
+        entryMenu?.let { entry ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box {
+                    EntryMenuFor(body, entry, true, onSelect = { toggleSelect(entry) }) { entryMenu = null }
+                }
+            }
+        }
         ExplorerTreeLayout(tree, panel = {
             ExplorerTreePanel(editor, root, tree, refreshKey, editor.currentUri,
                 onChanged = { refreshKey++ }, onOpenNote = calls.openFile, onOpenFolder = { path ->
@@ -2123,6 +2135,7 @@ internal fun EntryMenu(
     onMoveTo: (() -> Unit)? = null,
     onPreview: (() -> Unit)? = null,
     deleteLabel: String = stringResource(R.string.delete),
+    extra: (@Composable () -> Unit)? = null,
 ) {
     val palette = LocalPalette.current
     // "Colour code" swaps the menu's contents for the swatch picker until a colour (or None) is chosen;
@@ -2133,6 +2146,7 @@ internal fun EntryMenu(
         if (showColors) {
             ColorCodeMenuContent({ showColors = false }) { c -> onDismiss(); onColor?.invoke(c) }
         } else {
+            extra?.invoke()
             if (onPreview != null) MenuItem(stringResource(R.string.preview), XnotesIcons.eye, onClick = { onDismiss(); onPreview() })
             MenuItem(stringResource(R.string.rename), XnotesIcons.edit, onClick = { onDismiss(); onRename?.invoke() })
             if (onMoveTo != null) MenuItem(stringResource(R.string.move_to_folder_ellipsis), XnotesIcons.moveToFolder, onClick = { onDismiss(); onMoveTo() })

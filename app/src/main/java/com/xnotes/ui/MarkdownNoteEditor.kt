@@ -28,7 +28,7 @@ internal fun Editor.createPlainMarkdown(tree: String, parent: String, title: Str
 }
 
 internal fun Editor.readMarkdownDocument(uri: String, name: String): Document? {
-    val source = markdownNotes.read(uri) ?: return null
+    val source = markdownNotes.read(uri, unlock = true) ?: return null
     val doc = blankDocument()
     doc.path = uri
     doc.displayName = name
@@ -51,8 +51,11 @@ internal fun Editor.readMarkdownDocument(uri: String, name: String): Document? {
 
 internal fun Editor.writeMarkdown(uri: String, doc: Document, latest: MarkdownSource): Boolean {
     val text = markdownText(doc, latest) ?: return false
-    if (text != latest.text) {
-        if (!markdownNotes.write(uri, text, previous = latest.text)) return false
+    val sealed = shouldLock(uri)
+    if (text != latest.text || sealed && !com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) {
+        val written = if (sealed) writeSealed(uri) { it.write(text.toByteArray(Charsets.UTF_8)) }
+            else markdownNotes.write(uri, text, previous = latest.text)
+        if (!written) return false
         com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
     }
     doc.markdownSource?.rememberSaved(if (text == latest.text) latest else MarkdownSource(text))

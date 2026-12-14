@@ -3,8 +3,11 @@ package com.xnotes.platform
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
+import com.xnotes.core.crypt.NewVault
 import com.xnotes.core.crypt.Vault
 import com.xnotes.core.crypt.VaultKeyFile
+import com.xnotes.core.util.copyOver
+import java.io.File
 
 /**
  * Where the vault lives on disk: its key file in a hidden `.xnotes-vault` folder at the root of the
@@ -15,6 +18,8 @@ import com.xnotes.core.crypt.VaultKeyFile
 object VaultFiles {
     private const val DIR = ".xnotes-vault"
     private const val KEYS = "keys.bin"
+    private const val RECOVERY = "recovery.bin"
+    private const val KEY_FILE_LIMIT = 1024
 
     /** A folder holding this file keeps every note saved in it locked. */
     const val FOLDER_MARKER = ".xnotes-folder-lock"
@@ -26,46 +31,175 @@ object VaultFiles {
             var n = 0
             while (n < head.size) {
                 val got = input.read(head, n, head.size - n)
-                if (got < 0) break
+                if (got <= 0) break
                 n += got
             }
             n == head.size && Vault.isLocked(head)
         } ?: false
     }.getOrDefault(false)
 
-    /** The vault's key file in the folder [tree], or null when there is none. IO. */
-    fun readKeyFile(context: Context, tree: String): VaultKeyFile? = runCatching {
-        val treeUri = Uri.parse(tree)
-        val root = DocumentsContract.getTreeDocumentId(treeUri)
-        val dir = findChild(context, treeUri, root, DIR, directory = true) ?: return null
-        val file = findChild(context, treeUri, dir, KEYS, directory = false) ?: return null
-        context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(treeUri, file))
-            ?.use { VaultKeyFile.fromBytes(it.readBytes()) }
+    /** Stages both versions so a failed provider write can restore the original bytes. */
+    internal fun rewriteNote(
+        context: Context,
+        uri: String,
+        vault: Vault,
+        seal: Boolean,
+        temporaryDirectory: File,
+        buffer: Int,
+    ): Boolean = runCatching {
+        val resolver = context.contentResolver
+        val target = Uri.parse(uri)
+        val original = File.createTempFile("vault-original", ".tmp", temporaryDirectory)
+        try {
+            requireNotNull(resolver.openInputStream(target)).use { input ->
+                original.outputStream().use { input.copyTo(it, buffer) }
+            }
+            val updated = File.createTempFile("vault-updated", ".tmp", temporaryDirectory)
+            try {
+                original.inputStream().use { input ->
+                    updated.outputStream().use { output ->
+                        if (seal) vault.lockingStream(output).use { input.copyTo(it, buffer) }
+                        else vault.unlockingStream(input).use { it.copyTo(output, buffer) }
+                    }
+                }
+                var opened = false
+                val written = runCatching {
+                    copyOver(updated, buffer) {
+                        resolver.openOutputStream(target, "wt")?.also { opened = true }
+                    }
+                }.getOrDefault(false)
+                if (!written && opened) copyOver(original, buffer) { resolver.openOutputStream(target, "wt") }
+                written
+            } finally {
+                updated.delete()
+            }
+        } finally {
+            original.delete()
+        }
+    }.getOrDefault(false)
+
+    /** The library that granted access to a document. */
+    fun treeOf(document: Uri): String? = runCatching {
+        DocumentsContract.buildTreeDocumentUri(document.authority ?: return null, DocumentsContract.getTreeDocumentId(document)).toString()
     }.getOrNull()
 
-    /** Writes [file] as the vault's key file in the folder [tree], creating its folder. IO. */
-    fun writeKeyFile(context: Context, tree: String, file: VaultKeyFile): Boolean = runCatching {
-        val treeUri = Uri.parse(tree)
-        val root = DocumentsContract.getTreeDocumentId(treeUri)
+    private fun vaultDir(context: Context, tree: Uri, create: Boolean): String? {
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        return findChild(context, tree, root, DIR, directory = true) ?: if (create) {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, root)
+            DocumentsContract.createDocument(context.contentResolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, DIR)
+                ?.let(DocumentsContract::getDocumentId)
+        } else null
+    }
+
+    private fun read(context: Context, tree: String, name: String): ByteArray? = runCatching {
+        val uri = Uri.parse(tree)
+        val dir = vaultDir(context, uri, create = false) ?: return null
+        val id = findChild(context, uri, dir, name, directory = false) ?: return null
+        context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(uri, id))?.use { input ->
+            val bytes = ByteArray(KEY_FILE_LIMIT)
+            var count = 0
+            while (count < bytes.size) {
+                val got = input.read(bytes, count, bytes.size - count)
+                if (got <= 0) break
+                count += got
+            }
+            if (count < bytes.size) bytes.copyOf(count) else null
+        }
+    }.getOrNull()
+
+    private fun write(context: Context, tree: String, name: String, bytes: ByteArray): Boolean = runCatching {
+        val uri = Uri.parse(tree)
         val resolver = context.contentResolver
-        val dir = findChild(context, treeUri, root, DIR, directory = true) ?: run {
-            val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, root)
-            DocumentsContract.getDocumentId(DocumentsContract.createDocument(resolver, parent, DocumentsContract.Document.MIME_TYPE_DIR, DIR) ?: return false)
+        val dir = vaultDir(context, uri, create = true) ?: return false
+        val existing = findChild(context, uri, dir, name, directory = false)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(uri, dir)
+        val target = existing?.let { DocumentsContract.buildDocumentUriUsingTree(uri, it) }
+            ?: DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name) ?: return false
+        val previous = if (existing != null) read(context, tree, name) else null
+        val saved = runCatching {
+            resolver.openOutputStream(target, "wt")?.use { it.write(bytes) }
+            read(context, tree, name)?.contentEquals(bytes) == true
+        }.getOrDefault(false)
+        if (!saved) {
+            if (previous != null) resolver.openOutputStream(target, "wt")?.use { it.write(previous) }
+            else if (existing == null) DocumentsContract.deleteDocument(resolver, target)
         }
-        val existing = findChild(context, treeUri, dir, KEYS, directory = false)
-        val target = if (existing != null) {
-            DocumentsContract.buildDocumentUriUsingTree(treeUri, existing)
-        } else {
-            val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, dir)
-            DocumentsContract.createDocument(resolver, parent, "application/octet-stream", KEYS) ?: return false
-        }
-        resolver.openOutputStream(target, "wt")?.use { it.write(file.toBytes()) } != null
+        saved
     }.getOrDefault(false)
+
+    fun hasKeyFile(context: Context, tree: String): Boolean = runCatching {
+        val uri = Uri.parse(tree)
+        val dir = vaultDir(context, uri, create = false) ?: return false
+        findChild(context, uri, dir, KEYS, directory = false) != null
+    }.getOrDefault(false)
+
+    fun readKeyFile(context: Context, tree: String): VaultKeyFile? =
+        runCatching { read(context, tree, KEYS)?.let { VaultKeyFile.fromBytes(it) } }.getOrNull()
+
+    /** Saves a verified new vault without replacing one that already exists. IO. */
+    @Synchronized
+    fun create(context: Context, tree: String, made: NewVault): Boolean =
+        !hasKeyFile(context, tree) &&
+            write(context, tree, RECOVERY, made.recoveryCopy) &&
+            write(context, tree, KEYS, made.keyFile.toBytes())
+
+    /** Updates the password wrapper if the key file still matches the one authenticated. IO. */
+    @Synchronized
+    fun changePassword(context: Context, tree: String, old: VaultKeyFile, updated: VaultKeyFile): Boolean =
+        read(context, tree, KEYS)?.contentEquals(old.toBytes()) == true &&
+            write(context, tree, KEYS, updated.toBytes())
+
+    fun readRecoveryCopy(context: Context, tree: String): ByteArray? = read(context, tree, RECOVERY)
+
+    @Synchronized
+    fun writeRecoveryCopy(context: Context, tree: String, file: VaultKeyFile, copy: ByteArray): Boolean =
+        readKeyFile(context, tree)?.byRecovery?.contentEquals(file.byRecovery) == true &&
+            write(context, tree, RECOVERY, copy)
 
     /** Whether folder [folderDocId] of [tree] is marked to keep its notes locked. IO. */
     fun folderIsLocked(context: Context, tree: String, folderDocId: String): Boolean = runCatching {
         findChild(context, Uri.parse(tree), folderDocId, FOLDER_MARKER, directory = false) != null
     }.getOrDefault(false)
+
+    /** Folder policy includes marked ancestors, including providers with opaque document IDs. */
+    fun folderOrAncestorLocked(context: Context, tree: String, folderDocId: String, excluding: String? = null): Boolean {
+        if (folderDocId.isEmpty()) return false
+        val ids = folderPath(context, tree, folderDocId)
+        return ids.any { it != excluding && folderIsLocked(context, tree, it) }
+    }
+
+    /** Returns ancestors of a file in its tree, nearest parent first. */
+    fun ancestors(context: Context, tree: String, uri: Uri): List<String> {
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return emptyList()
+        return folderPath(context, tree, id).drop(1)
+    }
+
+    private fun folderPath(context: Context, tree: String, documentId: String): List<String> {
+        val treeUri = Uri.parse(tree)
+        val root = DocumentsContract.getTreeDocumentId(treeUri)
+        val document = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+        val providerPath = runCatching {
+            DocumentsContract.findDocumentPath(context.contentResolver, document)?.path
+        }.getOrNull()
+        if (providerPath != null && root in providerPath) {
+            return providerPath.dropWhile { it != root }.asReversed()
+        }
+        return buildList {
+            var id = documentId
+            while (true) {
+                add(id)
+                if (id == root) break
+                val parent = when {
+                    '/' in id -> id.substringBeforeLast('/')
+                    ':' in id && root == id.substringBefore(':') + ":" -> root
+                    else -> break
+                }
+                if (parent == id) break
+                id = parent
+            }
+        }
+    }
 
     /** Marks or unmarks folder [folderDocId] as locked. IO. */
     fun setFolderLocked(context: Context, tree: String, folderDocId: String, locked: Boolean): Boolean = runCatching {

@@ -75,14 +75,38 @@ class VaultTest {
     @Test
     fun changingThePasswordKeepsEveryNoteAndTheRecoveryPhrase() {
         val made = Vault.create("old".toCharArray(), words, fast)
-        val locked = made.vault.lock("kept".toByteArray())
+        val notes = listOf("first".toByteArray(), ByteArray(0), ByteArray(VaultStreams.CHUNK + 4) { it.toByte() })
+        val locked = notes.map(made.vault::lock)
         val changed = made.vault.changePassword(made.keyFile, "new".toCharArray(), fast)
-        assertArrayEquals("kept".toByteArray(), Vault.unlock(changed, "new".toCharArray()).unlock(locked))
-        assertNotNull(Vault.recover(changed, made.recoveryPhrase.joinToString(" "), words))
+        val restored = VaultKeyFile.fromBytes(changed.toBytes())
+        Vault.unlock(restored, "new".toCharArray()).use { reopened ->
+            locked.zip(notes).forEach { (sealed, note) -> assertArrayEquals(note, reopened.unlock(sealed)) }
+            assertEquals(made.recoveryPhrase, reopened.readRecoveryCopy(made.recoveryCopy, words))
+        }
+        requireNotNull(Vault.recover(restored, made.recoveryPhrase.joinToString(" "), words)).use { recovered ->
+            locked.zip(notes).forEach { (sealed, note) -> assertArrayEquals(note, recovered.unlock(sealed)) }
+        }
         try {
             Vault.unlock(changed, "old".toCharArray())
             fail("the old password still opens it")
         } catch (e: VaultException) {
+        }
+    }
+
+    @Test
+    fun olderVaultsCanSaveOnlyTheirOwnRecoveryPhrase() {
+        val made = Vault.create("legacy".toCharArray(), words, fast)
+        val other = Vault.create("other".toCharArray(), words, fast)
+        val file = VaultKeyFile.fromBytes(made.keyFile.toBytes())
+        Vault.unlock(file, "legacy".toCharArray()).use { vault ->
+            assertNull(vault.saveRecoveryCopy(file, other.recoveryPhrase.joinToString(" "), words))
+            val copy = requireNotNull(vault.saveRecoveryCopy(file, made.recoveryPhrase.joinToString(" "), words))
+            assertEquals(made.recoveryPhrase, vault.readRecoveryCopy(copy, words))
+            try {
+                other.vault.readRecoveryCopy(copy, words)
+                fail("another vault could read the recovery copy")
+            } catch (_: VaultException) {
+            }
         }
     }
 

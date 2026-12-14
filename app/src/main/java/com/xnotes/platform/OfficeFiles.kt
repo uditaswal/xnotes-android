@@ -41,7 +41,7 @@ internal class OfficeFiles(private val context: Context) {
 
     fun saveSheet(uri: Uri, book: SheetBook, sealed: Boolean) {
         val vault = if (sealed || VaultFiles.isLocked(context, uri.toString())) {
-            VaultSession.get() ?: throw OfficeVaultLocked()
+            VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked()
         } else null
         staged(uri) { out -> writePlainOrSealed(out, vault) { it.write(SheetJson.write(book).toByteArray()) } }
         NoteSearchIndexer.saved(context, uri.toString())
@@ -102,7 +102,7 @@ internal class OfficeFiles(private val context: Context) {
         var name = base + ext
         var index = 1
         while (name.lowercase() in taken) name = "${base}_${index++}$ext"
-        val vault = if (VaultFiles.folderIsLocked(context, tree, parent)) VaultSession.get() ?: throw OfficeVaultLocked() else null
+        val vault = if (VaultFiles.folderOrAncestorLocked(context, tree, parent)) VaultSession.get(tree) ?: throw OfficeVaultLocked() else null
         val directory = DocumentsContract.buildDocumentUriUsingTree(treeUri, parent)
         val uri = checkNotNull(DocumentsContract.createDocument(resolver, directory, format.mime, name))
         try {
@@ -141,7 +141,7 @@ internal class OfficeFiles(private val context: Context) {
             }
             input.reset()
             if (size != head.size || !Vault.isLocked(head)) read(input)
-            else (VaultSession.get() ?: throw OfficeVaultLocked()).unlockingStream(input).use(read)
+            else (VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked()).unlockingStream(input).use(read)
         }
 
     private fun text(input: InputStream): String {

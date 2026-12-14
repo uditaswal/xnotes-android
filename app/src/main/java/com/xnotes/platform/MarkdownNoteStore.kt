@@ -38,8 +38,15 @@ internal class MarkdownNoteStore(private val context: Context, private val image
 
     internal data class Entry(val uri: Uri, val id: String, val name: String, val folder: Boolean, val modified: Long, val bytes: Long)
 
-    fun read(uri: String, limit: Int = MAX_NOTE_BYTES): MarkdownSource? = runCatching {
-        val text = resolver.openInputStream(Uri.parse(uri))?.use { input ->
+    fun read(uri: String, limit: Int = MAX_NOTE_BYTES, unlock: Boolean = false): MarkdownSource? = runCatching {
+        val document = Uri.parse(uri)
+        val sealed = VaultFiles.isLocked(context, uri)
+        val vault = if (sealed) {
+            if (!unlock) return null
+            VaultSession.get(VaultFiles.treeOf(document)) ?: return null
+        } else null
+        val text = resolver.openInputStream(document)?.use { raw ->
+            val input = if (vault != null) vault.unlockingStream(raw) else raw
             input.reader(Charsets.UTF_8).use readerUse@{ reader ->
                 val result = StringBuilder()
                 val chars = CharArray(8192)
@@ -84,7 +91,7 @@ internal class MarkdownNoteStore(private val context: Context, private val image
     }.getOrNull()
 
     fun write(uri: String, text: String, previous: String): Boolean {
-        if (text.length > MAX_NOTE_BYTES) return false
+        if (text.length > MAX_NOTE_BYTES || VaultFiles.isLocked(context, uri)) return false
         val target = Uri.parse(uri)
         val bytes = text.toByteArray(Charsets.UTF_8)
         var opened = false

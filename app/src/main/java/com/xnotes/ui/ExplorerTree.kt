@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -362,7 +363,7 @@ internal fun ExplorerTreePanel(
             val rowsById = remember(visible) { visible.associateBy { it.id } }
             val render: @Composable (ExplorerTreeRow<BrowseEntry>, Modifier, Boolean) -> Unit = { row, modifier, pinned ->
                 TreeEntry(
-                    row, modifier = modifier, pinned = pinned, expanded = row.id in tree.expanded,
+                    editor, row, modifier = modifier, pinned = pinned, expanded = row.id in tree.expanded,
                     active = if (row.folder) selectedFolder == row.id else row.value.documentUri == currentUri,
                     onExpand = { selected = row.id; tree.toggle(row.id) },
                     onHover = { tree.expand(row.id) },
@@ -447,6 +448,7 @@ private sealed interface TreePrompt {
 
 @Composable
 private fun TreeEntry(
+    editor: Editor,
     row: ExplorerTreeRow<BrowseEntry>,
     modifier: Modifier,
     pinned: Boolean,
@@ -469,7 +471,7 @@ private fun TreeEntry(
     Row(
         modifier.fillMaxWidth().padding(horizontal = 6.dp).height(44.dp).clip(shape)
             .background(if (active) nav.pill.toComposeColor() else Color.Transparent)
-            .explorerDropTargetOrSource(entry, row, expanded, onHover, pinned)
+            .explorerDropTargetOrSource(entry, row, expanded, onHover, pinned) { menu = true }
             .drawBehind {
                 repeat(indent) { depth ->
                     val x = (14 + depth * 14).dp.toPx()
@@ -488,7 +490,10 @@ private fun TreeEntry(
             .drawBehind {
                 if (focused) drawRect(palette.accent.toComposeColor(), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
             }
-            .semantics { selected = active }
+            .semantics {
+                selected = active
+                onLongClick { menu = true; true }
+            }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = (indent * 14).dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -511,9 +516,11 @@ private fun TreeEntry(
             fontSize = 14.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
+        VaultBadge(editor, entry)
         Box {
             TreeButton(XnotesIcons.more, stringResource(R.string.more_for, entry.name)) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                VaultEntryMenu(editor, entry) { menu = false }
                 MenuItem(stringResource(R.string.rename), XnotesIcons.edit, onClick = { menu = false; onRename() })
             }
         }
@@ -528,11 +535,13 @@ private fun Modifier.explorerDropTargetOrSource(
     expanded: Boolean,
     onHover: () -> Unit,
     pinned: Boolean,
+    onMenu: () -> Unit,
 ): Modifier = explorerDragSpot(
     entry,
     destination = if (row.folder) ExplorerDestination(row.id, row.ancestors.toSet()) else null,
     priority = if (pinned) 5 else 4,
     onHold = if (row.folder && !expanded) onHover else null,
+    onSelect = onMenu,
 )
 
 @Composable

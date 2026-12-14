@@ -317,6 +317,11 @@ class EditorActivity : ComponentActivity() {
         if (hasFocus && editor?.fullscreen == true) applyFullscreen(true) // re-hide transient bars after they swipe in
     }
 
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        com.xnotes.platform.VaultSession.activity()
+    }
+
     override fun onPause() {
         super.onPause()
         editor?.persist()
@@ -330,6 +335,8 @@ class EditorActivity : ComponentActivity() {
     // Playback never goes on with xnotes off screen; a split window that only lost focus is still on it.
     override fun onStart() {
         super.onStart()
+        com.xnotes.platform.VaultSession.configure(com.xnotes.platform.VaultSettings.autoLock(this))
+        com.xnotes.platform.VaultSession.returnedToApp()
         editor?.returnedToApp()
     }
 
@@ -338,6 +345,7 @@ class EditorActivity : ComponentActivity() {
         com.xnotes.ui.AudioPlayback.pause()
         // The last moment Android lets a foreground service start, which a PDF's export runs under.
         editor?.leftApp()
+        if (!isChangingConfigurations) com.xnotes.platform.VaultSession.leavingApp()
     }
 
     @Suppress("DEPRECATION") // RUNNING_* still arrive below Android 14
@@ -1537,6 +1545,7 @@ private fun EditorScreen(
         if (saving) { delay(160); showSaving = saving } else showSaving = false
     }
     if (showSaving && saving) SavingDialog()
+    com.xnotes.ui.VaultHost(editor, leaveNote = { tabs.showHome() })
 }
 
 /** A pending "unsaved changes" prompt: the pane it asks about, and what to run once it's settled. */
