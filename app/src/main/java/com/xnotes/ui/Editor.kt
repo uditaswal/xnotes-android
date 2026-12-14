@@ -5628,11 +5628,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun createNoteFile(treeUri: String, parentDocId: String, rawName: String, setup: NewNoteSetup): String? {
         setup.markdownTemplate?.let { template ->
             val initial = template.asset?.let { asset ->
-                runCatching { appContext.assets.open("md_templates/$asset").bufferedReader().use { it.readText() } }
-                    .getOrNull() ?: return null
+                runCatching { readMarkdownTemplate(appContext.assets, asset) }.getOrNull() ?: return null
             }.orEmpty()
+            template.asset?.let { TemplatePreviewRecents.recordTyped(appContext, it) }
             return createPlainMarkdown(treeUri, parentDocId, rawName, initial)
         }
+        setup.style.template?.takeIf { TemplateLibrary.entry(it) != null }?.let { TemplatePreviewRecents.recordPage(appContext, it) }
         val name = uniqueDocumentName(treeUri, parentDocId, rawName, com.xnotes.core.util.DocumentKind.NOTE)
         val dpi = PageSize.DEFAULT_DPI
         val w = PageSize.mmToPx(setup.widthMm, dpi)

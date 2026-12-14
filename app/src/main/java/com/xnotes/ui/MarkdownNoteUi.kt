@@ -50,13 +50,24 @@ import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import org.json.JSONObject
 
-enum class MarkdownNoteTemplate(val asset: String?, val label: Int) {
-    BLANK(null, R.string.markdown_blank),
-    CASE_SUMMARY("case-summary.md", R.string.markdown_case_summary),
-    HEARING_NOTES("hearing-notes.md", R.string.markdown_hearing_notes),
-    MEETING_NOTES("meeting-notes.md", R.string.markdown_meeting_notes),
-    CLIENT_INTAKE("client-intake.md", R.string.markdown_client_intake),
-    CHECKLIST("checklist.md", R.string.markdown_checklist),
+/** The typed-note templates, in gallery order; [asset] is the file under `assets/md_templates`. */
+enum class MarkdownNoteTemplate(val asset: String?, val label: Int, val description: Int) {
+    BLANK(null, R.string.markdown_blank, R.string.template_start_blank),
+    TODO_LIST("todo-list.md", R.string.template_name_todo_list, R.string.template_desc_todo_list),
+    DAILY_TIMETABLE("daily-timetable.md", R.string.template_name_daily_timetable, R.string.template_desc_daily_timetable),
+    WEEKLY_PLANNER("weekly-planner.md", R.string.template_name_weekly_planner, R.string.template_desc_weekly_planner),
+    REMINDERS("reminders.md", R.string.template_name_reminders, R.string.template_desc_reminders),
+    MEETING_NOTES("meeting-notes.md", R.string.markdown_meeting_notes, R.string.template_desc_meeting_notes),
+    PROJECT_TRACKER("project-tracker.md", R.string.template_name_project_tracker, R.string.template_desc_project_tracker),
+    CORNELL_NOTES("cornell-notes.md", R.string.template_name_cornell_notes, R.string.template_desc_cornell_notes),
+    READING_NOTES("reading-notes.md", R.string.template_name_reading_notes, R.string.template_desc_reading_notes),
+    HABIT_TRACKER("habit-tracker.md", R.string.template_name_habit_tracker, R.string.template_desc_habit_tracker),
+    GROCERY_PACKING("grocery-packing.md", R.string.template_name_grocery_packing, R.string.template_desc_grocery_packing),
+    CASE_SUMMARY("case-summary.md", R.string.markdown_case_summary, R.string.template_desc_case_summary),
+    HEARING_NOTES("hearing-notes.md", R.string.markdown_hearing_notes, R.string.template_desc_hearing_notes),
+    CLIENT_INTAKE("client-intake.md", R.string.markdown_client_intake, R.string.template_desc_client_intake),
+    MATTER_CHECKLIST("matter-checklist.md", R.string.template_name_matter_checklist, R.string.template_desc_matter_checklist),
+    TIME_LOG("time-log.md", R.string.template_name_time_log, R.string.template_desc_time_log),
 }
 
 @Composable
@@ -82,25 +93,10 @@ internal fun MarkdownNoteType(typed: Boolean, enabled: Boolean, onSelect: (Boole
     }
 }
 
+/** The template gallery for typed notes; see [TemplateGallery]. */
 @Composable
-internal fun MarkdownTemplates(selected: MarkdownNoteTemplate, showCaption: Boolean = true, onSelect: (MarkdownNoteTemplate) -> Unit) {
-    Column(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        val palette = LocalPalette.current
-        if (showCaption) Text(stringResource(R.string.markdown_start_from), color = palette.textDim.toComposeColor(), modifier = Modifier.padding(10.dp))
-        for (template in MarkdownNoteTemplate.entries) {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    .selectable(selected == template, role = Role.RadioButton) { onSelect(template) }.padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val tint = (if (selected == template) palette.accent else palette.text).toComposeColor()
-                Icon(if (selected == template) XnotesIcons.check else XnotesIcons.markdownFile, null, tint = tint)
-                Text(stringResource(template.label), color = tint)
-            }
-        }
-    }
-}
+internal fun MarkdownTemplates(selected: MarkdownNoteTemplate, showCaption: Boolean = true, onSelect: (MarkdownNoteTemplate) -> Unit) =
+    TemplateGallery(selected, showCaption, onSelect)
 
 internal val markdownToolbarItems = setOf(
     ToolbarItem.HOME, ToolbarItem.SIDEBAR, ToolbarItem.PAN, ToolbarItem.TEXT,

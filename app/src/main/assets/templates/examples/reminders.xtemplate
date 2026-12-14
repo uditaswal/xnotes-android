@@ -1,0 +1,192 @@
+{
+ "xtemplate": 1,
+ "id": "xnotes.pro.reminders",
+ "name": "Reminders",
+ "description": "Time, what, a repeat chip and a done circle on every row.",
+ "license": "MIT",
+ "tags": [
+  "planning"
+ ],
+ "items": [
+  {
+   "type": "rect",
+   "x": "12mm",
+   "y": "10mm",
+   "w": "9mm",
+   "h": "1.1mm",
+   "rx": "0.55mm",
+   "fill": "accent",
+   "stroke": "none"
+  },
+  {
+   "type": "text",
+   "text": "Reminders",
+   "x": "12mm",
+   "y": "21mm",
+   "size": "6.4mm",
+   "weight": "bold"
+  },
+  {
+   "type": "text",
+   "text": "DATE",
+   "x": "100% - 62mm",
+   "y": "20.5mm",
+   "size": "2.3mm",
+   "weight": "bold",
+   "fill": "accent"
+  },
+  {
+   "type": "hline",
+   "y": "21.5mm",
+   "x1": "100% - 52mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.5,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "hline",
+   "y": "26mm",
+   "x1": "12mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.6,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "group",
+   "x": "12mm",
+   "y": "32mm",
+   "w": "100% - 24mm",
+   "h": "100% - 32mm - 12mm",
+   "children": [
+    {
+     "type": "group",
+     "x": "0",
+     "y": "0",
+     "w": "100%",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "7mm",
+       "rx": "1.8mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.1
+      },
+      {
+       "type": "text",
+       "text": "Time",
+       "x": "0% + 2mm",
+       "y": "7mm / 2",
+       "size": "2.5mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "text",
+       "text": "What",
+       "x": "16% + 2mm",
+       "y": "7mm / 2",
+       "size": "2.5mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "text",
+       "text": "Repeat",
+       "x": "66% + 2mm",
+       "y": "7mm / 2",
+       "size": "2.5mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "text",
+       "text": "Done",
+       "x": "88% + 2mm",
+       "y": "7mm / 2",
+       "size": "2.5mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "7mm",
+       "w": "100%",
+       "h": "100% - 7mm",
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "14mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            },
+            {
+             "type": "vline",
+             "x": "16%",
+             "y1": "10%",
+             "y2": "90%"
+            },
+            {
+             "type": "vline",
+             "x": "66%",
+             "y1": "10%",
+             "y2": "90%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        },
+        {
+         "type": "repeat",
+         "axis": "y",
+         "period": "14mm",
+         "fit": "round",
+         "children": [
+          {
+           "type": "rect",
+           "x": "66% + 2mm",
+           "y": "50% - 3mm",
+           "w": "22% - 4mm",
+           "h": "6mm",
+           "rx": "3mm",
+           "opacity": 0.55
+          },
+          {
+           "type": "circle",
+           "cx": "94%",
+           "cy": "50%",
+           "r": "2.4mm",
+           "opacity": 0.7
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

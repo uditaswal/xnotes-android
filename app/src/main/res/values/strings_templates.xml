@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="template_shelf_all">All</string>
+    <string name="template_shelf_planning">Planning</string>
+    <string name="template_shelf_work">Work</string>
+    <string name="template_shelf_study">Study</string>
+    <string name="template_shelf_life">Life</string>
+    <string name="template_shelf_legal">Legal</string>
+    <string name="template_recently_used">Recently used</string>
+    <string name="template_start_blank">An empty note.</string>
+
+    <string name="template_name_todo_list">To-do list</string>
+    <string name="template_name_daily_timetable">Daily timetable</string>
+    <string name="template_name_weekly_planner">Weekly planner</string>
+    <string name="template_name_reminders">Reminders</string>
+    <string name="template_name_project_tracker">Project tracker</string>
+    <string name="template_name_cornell_notes">Cornell notes</string>
+    <string name="template_name_reading_notes">Reading notes</string>
+    <string name="template_name_habit_tracker">Habit tracker</string>
+    <string name="template_name_grocery_packing">Grocery and packing list</string>
+    <string name="template_name_matter_checklist">Matter checklist</string>
+    <string name="template_name_time_log">Time log</string>
+
+    <string name="template_desc_todo_list">Priority bands with tick boxes, and a Done strip.</string>
+    <string name="template_desc_daily_timetable">Hours from 06:00 to 22:00, top three, water and mood.</string>
+    <string name="template_desc_weekly_planner">Seven days, each with its date, and your goals.</string>
+    <string name="template_desc_reminders">Time, what, how often, and a done mark.</string>
+    <string name="template_desc_meeting_notes">Agenda, decisions, and actions with owners and dates.</string>
+    <string name="template_desc_project_tracker">To do, Doing and Done lanes with milestones.</string>
+    <string name="template_desc_cornell_notes">Cues, notes and a summary.</string>
+    <string name="template_desc_reading_notes">Key ideas, quotes, questions and what to try.</string>
+    <string name="template_desc_habit_tracker">A 31-day grid for five habits.</string>
+    <string name="template_desc_grocery_packing">One list for the shop, one for the bag.</string>
+    <string name="template_desc_case_summary">Parties, issues, key dates and next steps.</string>
+    <string name="template_desc_hearing_notes">Appearances, submissions, rulings and directions.</string>
+    <string name="template_desc_client_intake">Client details, instructions, conflicts and follow-up.</string>
+    <string name="template_desc_matter_checklist">Stages from opening to closing, and deadlines.</string>
+    <string name="template_desc_time_log">Entries with hours and billable marks, and totals.</string>
+</resources>

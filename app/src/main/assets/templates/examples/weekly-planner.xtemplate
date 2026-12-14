@@ -1,20 +1,698 @@
 {
-  "xtemplate": 1,
-  "id": "xtemplate.examples.weekly-planner",
-  "name": "Weekly planner",
-  "description": "Seven day boxes and a notes box in a two-column grid, each labelled and lightly ruled.",
-  "license": "MIT",
-  "tags": ["planner"],
-  "items": [
-    { "type": "group", "inset": ["14mm", "10mm", "10mm", "10mm"], "children": [
-      { "type": "repeat", "axis": "xy", "count": [2, 4], "children": [
-        { "type": "rect", "x": "2mm", "y": "2mm", "w": "100% - 4mm", "h": "100% - 4mm", "rx": "2mm" },
-        { "type": "text", "text": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Notes"],
-          "select": "j * 2 + i", "x": "6mm", "y": "9mm", "size": "3.5mm", "weight": "bold", "fill": "accent" },
-        { "type": "group", "x": "6mm", "y": "12mm", "w": "100% - 12mm", "h": "100% - 16mm", "children": [
-          { "type": "repeat", "axis": "y", "period": "7mm", "children": [ { "type": "hline", "y": "100%", "opacity": 0.5 } ] }
-        ]}
-      ]}
-    ]}
-  ]
+ "xtemplate": 1,
+ "id": "xnotes.pro.weekly-planner",
+ "name": "Weekly planner",
+ "description": "Seven day columns and a goals column with tick boxes.",
+ "license": "MIT",
+ "tags": [
+  "planning",
+  "planner"
+ ],
+ "items": [
+  {
+   "type": "rect",
+   "x": "12mm",
+   "y": "10mm",
+   "w": "9mm",
+   "h": "1.1mm",
+   "rx": "0.55mm",
+   "fill": "accent",
+   "stroke": "none"
+  },
+  {
+   "type": "text",
+   "text": "Weekly planner",
+   "x": "12mm",
+   "y": "21mm",
+   "size": "6.4mm",
+   "weight": "bold"
+  },
+  {
+   "type": "text",
+   "text": "WEEK OF",
+   "x": "100% - 62mm",
+   "y": "20.5mm",
+   "size": "2.3mm",
+   "weight": "bold",
+   "fill": "accent"
+  },
+  {
+   "type": "hline",
+   "y": "21.5mm",
+   "x1": "100% - 52mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.5,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "hline",
+   "y": "26mm",
+   "x1": "12mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.6,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "group",
+   "x": "12mm",
+   "y": "32mm",
+   "w": "100% - 24mm",
+   "h": "100% - 32mm - 12mm",
+   "children": [
+    {
+     "type": "group",
+     "x": "0",
+     "y": "0",
+     "w": "10% - 2mm",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.18
+      },
+      {
+       "type": "text",
+       "text": "Mon",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "10%",
+     "y": "0",
+     "w": "10% - 2mm",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.18
+      },
+      {
+       "type": "text",
+       "text": "Tue",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "20%",
+     "y": "0",
+     "w": "10% - 2mm",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.18
+      },
+      {
+       "type": "text",
+       "text": "Wed",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "30%",
+     "y": "0",
+     "w": "10% - 2mm",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.18
+      },
+      {
+       "type": "text",
+       "text": "Thu",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "40%",
+     "y": "0",
+     "w": "10% - 2mm",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.18
+      },
+      {
+       "type": "text",
+       "text": "Fri",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "50%",
+     "y": "0",
+     "w": "10% - 2mm",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.1
+      },
+      {
+       "type": "text",
+       "text": "Sat",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "60%",
+     "y": "0",
+     "w": "10% - 2mm",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.1
+      },
+      {
+       "type": "text",
+       "text": "Sun",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "70%",
+     "y": "0",
+     "w": "30%",
+     "h": "100%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "12mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.28
+      },
+      {
+       "type": "text",
+       "text": "Goals",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "repeat",
+         "axis": "y",
+         "period": "10mm",
+         "fit": "round",
+         "children": [
+          {
+           "type": "rect",
+           "x": "0",
+           "y": "50% - 1.8mm",
+           "w": "3.6mm",
+           "h": "3.6mm",
+           "rx": "1mm"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%",
+             "x1": "6mm"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
 }

@@ -1,0 +1,619 @@
+{
+ "xtemplate": 1,
+ "id": "xnotes.pro.reading-notes",
+ "name": "Reading notes",
+ "description": "Book details, key ideas, quotes, questions and an action list.",
+ "license": "MIT",
+ "tags": [
+  "study"
+ ],
+ "items": [
+  {
+   "type": "rect",
+   "x": "12mm",
+   "y": "10mm",
+   "w": "9mm",
+   "h": "1.1mm",
+   "rx": "0.55mm",
+   "fill": "accent",
+   "stroke": "none"
+  },
+  {
+   "type": "text",
+   "text": "Reading notes",
+   "x": "12mm",
+   "y": "21mm",
+   "size": "6.4mm",
+   "weight": "bold"
+  },
+  {
+   "type": "text",
+   "text": "STARTED",
+   "x": "100% - 62mm",
+   "y": "20.5mm",
+   "size": "2.3mm",
+   "weight": "bold",
+   "fill": "accent"
+  },
+  {
+   "type": "hline",
+   "y": "21.5mm",
+   "x1": "100% - 52mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.5,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "hline",
+   "y": "26mm",
+   "x1": "12mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.6,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "group",
+   "x": "12mm",
+   "y": "32mm",
+   "w": "100% - 24mm",
+   "h": "100% - 32mm - 12mm",
+   "children": [
+    {
+     "type": "group",
+     "x": "0",
+     "y": "0",
+     "w": "100%",
+     "h": "17% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "10.1mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Book",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "(100% / 2) - 4mm",
+           "h": "(100%) / 2",
+           "children": [
+            {
+             "type": "text",
+             "text": "TITLE",
+             "x": "0",
+             "y": "3mm",
+             "size": "2.3mm",
+             "weight": "bold",
+             "fill": "accent"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          },
+          {
+           "type": "group",
+           "x": "(100% / 2) * 1",
+           "y": "0",
+           "w": "(100% / 2) - 4mm",
+           "h": "(100%) / 2",
+           "children": [
+            {
+             "type": "text",
+             "text": "AUTHOR",
+             "x": "0",
+             "y": "3mm",
+             "size": "2.3mm",
+             "weight": "bold",
+             "fill": "accent"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "(100%) / 2 * 1",
+           "w": "(100% / 2) - 4mm",
+           "h": "(100%) / 2",
+           "children": [
+            {
+             "type": "text",
+             "text": "STARTED",
+             "x": "0",
+             "y": "3mm",
+             "size": "2.3mm",
+             "weight": "bold",
+             "fill": "accent"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          },
+          {
+           "type": "group",
+           "x": "(100% / 2) * 1",
+           "y": "(100%) / 2 * 1",
+           "w": "(100% / 2) - 4mm",
+           "h": "(100%) / 2",
+           "children": [
+            {
+             "type": "text",
+             "text": "FINISHED",
+             "x": "0",
+             "y": "3mm",
+             "size": "2.3mm",
+             "weight": "bold",
+             "fill": "accent"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "17%",
+     "w": "100%",
+     "h": "25% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "17.1mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.24
+      },
+      {
+       "type": "text",
+       "text": "Key ideas",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "repeat",
+         "axis": "y",
+         "count": 4,
+         "children": [
+          {
+           "type": "text",
+           "text": "{i + 1}",
+           "x": "0",
+           "y": "100% - 1.3mm",
+           "size": "2.8mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%",
+             "x1": "6mm"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "42%",
+     "w": "100%",
+     "h": "30% - 3mm",
+     "children": [
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "rx": "2.5mm",
+         "opacity": 0.9,
+         "strokeWidth": "0.3mm"
+        },
+        {
+         "type": "rect",
+         "x": "3mm",
+         "y": "2.5mm",
+         "w": "12.9mm",
+         "h": "5mm",
+         "rx": "2.5mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.16
+        },
+        {
+         "type": "text",
+         "text": "Quotes",
+         "x": "5.5mm",
+         "y": "5mm",
+         "size": "2.6mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "inset": [
+          "10mm",
+          "3mm",
+          "3mm",
+          "3mm"
+         ],
+         "children": [
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "repeat",
+             "axis": "y",
+             "period": "8mm",
+             "fit": "round",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ]
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "text",
+       "text": "“",
+       "x": "100% - 7mm",
+       "y": "16mm",
+       "size": "20mm",
+       "fill": "accent",
+       "opacity": 0.3,
+       "weight": "bold",
+       "align": "end"
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "72%",
+     "w": "100%",
+     "h": "28%",
+     "children": [
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "50% - 3mm",
+       "h": "100%",
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "rx": "2.5mm",
+         "opacity": 0.9,
+         "strokeWidth": "0.3mm"
+        },
+        {
+         "type": "rect",
+         "x": "3mm",
+         "y": "2.5mm",
+         "w": "17.1mm",
+         "h": "5mm",
+         "rx": "2.5mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.16
+        },
+        {
+         "type": "text",
+         "text": "Questions",
+         "x": "5.5mm",
+         "y": "5mm",
+         "size": "2.6mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "inset": [
+          "10mm",
+          "3mm",
+          "3mm",
+          "3mm"
+         ],
+         "children": [
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "repeat",
+             "axis": "y",
+             "period": "8mm",
+             "fit": "round",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ]
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "group",
+       "x": "50%",
+       "y": "0",
+       "w": "50%",
+       "h": "100%",
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "rx": "2.5mm",
+         "opacity": 0.9,
+         "strokeWidth": "0.3mm"
+        },
+        {
+         "type": "rect",
+         "x": "3mm",
+         "y": "2.5mm",
+         "w": "12.9mm",
+         "h": "5mm",
+         "rx": "2.5mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.24
+        },
+        {
+         "type": "text",
+         "text": "Use it",
+         "x": "5.5mm",
+         "y": "5mm",
+         "size": "2.6mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "inset": [
+          "10mm",
+          "3mm",
+          "3mm",
+          "3mm"
+         ],
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "9mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "rect",
+             "x": "0",
+             "y": "50% - 1.8mm",
+             "w": "3.6mm",
+             "h": "3.6mm",
+             "rx": "1mm"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%",
+               "x1": "6mm"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,708 @@
+{
+ "xtemplate": 1,
+ "id": "xnotes.pro.meeting-notes",
+ "name": "Meeting notes",
+ "description": "Details, attendees, agenda, decisions, and actions with owners and due dates.",
+ "license": "MIT",
+ "tags": [
+  "work"
+ ],
+ "items": [
+  {
+   "type": "rect",
+   "x": "12mm",
+   "y": "10mm",
+   "w": "9mm",
+   "h": "1.1mm",
+   "rx": "0.55mm",
+   "fill": "accent",
+   "stroke": "none"
+  },
+  {
+   "type": "text",
+   "text": "Meeting notes",
+   "x": "12mm",
+   "y": "21mm",
+   "size": "6.4mm",
+   "weight": "bold"
+  },
+  {
+   "type": "text",
+   "text": "DATE",
+   "x": "100% - 62mm",
+   "y": "20.5mm",
+   "size": "2.3mm",
+   "weight": "bold",
+   "fill": "accent"
+  },
+  {
+   "type": "hline",
+   "y": "21.5mm",
+   "x1": "100% - 52mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.5,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "hline",
+   "y": "26mm",
+   "x1": "12mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.6,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "group",
+   "x": "12mm",
+   "y": "32mm",
+   "w": "100% - 24mm",
+   "h": "100% - 32mm - 12mm",
+   "children": [
+    {
+     "type": "group",
+     "x": "0",
+     "y": "0",
+     "w": "100%",
+     "h": "21% - 3mm",
+     "children": [
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "60% - 3mm",
+       "h": "100%",
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "rx": "2.5mm",
+         "opacity": 0.9,
+         "strokeWidth": "0.3mm"
+        },
+        {
+         "type": "rect",
+         "x": "3mm",
+         "y": "2.5mm",
+         "w": "14.3mm",
+         "h": "5mm",
+         "rx": "2.5mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.16
+        },
+        {
+         "type": "text",
+         "text": "Details",
+         "x": "5.5mm",
+         "y": "5mm",
+         "size": "2.6mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "inset": [
+          "10mm",
+          "3mm",
+          "3mm",
+          "3mm"
+         ],
+         "children": [
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "(100% / 2) - 4mm",
+           "h": "(100%) / 2",
+           "children": [
+            {
+             "type": "text",
+             "text": "MEETING",
+             "x": "0",
+             "y": "3mm",
+             "size": "2.3mm",
+             "weight": "bold",
+             "fill": "accent"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          },
+          {
+           "type": "group",
+           "x": "(100% / 2) * 1",
+           "y": "0",
+           "w": "(100% / 2) - 4mm",
+           "h": "(100%) / 2",
+           "children": [
+            {
+             "type": "text",
+             "text": "PLACE OR LINK",
+             "x": "0",
+             "y": "3mm",
+             "size": "2.3mm",
+             "weight": "bold",
+             "fill": "accent"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "(100%) / 2 * 1",
+           "w": "(100% / 2) - 4mm",
+           "h": "(100%) / 2",
+           "children": [
+            {
+             "type": "text",
+             "text": "TIME",
+             "x": "0",
+             "y": "3mm",
+             "size": "2.3mm",
+             "weight": "bold",
+             "fill": "accent"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          },
+          {
+           "type": "group",
+           "x": "(100% / 2) * 1",
+           "y": "(100%) / 2 * 1",
+           "w": "(100% / 2) - 4mm",
+           "h": "(100%) / 2",
+           "children": [
+            {
+             "type": "text",
+             "text": "FACILITATOR",
+             "x": "0",
+             "y": "3mm",
+             "size": "2.3mm",
+             "weight": "bold",
+             "fill": "accent"
+            },
+            {
+             "type": "group",
+             "x": "0",
+             "y": "0",
+             "w": "100%",
+             "h": "100%",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ],
+             "opacity": 0.5,
+             "strokeWidth": "0.2mm"
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "type": "group",
+       "x": "60%",
+       "y": "0",
+       "w": "40%",
+       "h": "100%",
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "rx": "2.5mm",
+         "opacity": 0.9,
+         "strokeWidth": "0.3mm"
+        },
+        {
+         "type": "rect",
+         "x": "3mm",
+         "y": "2.5mm",
+         "w": "17.1mm",
+         "h": "5mm",
+         "rx": "2.5mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.16
+        },
+        {
+         "type": "text",
+         "text": "Attendees",
+         "x": "5.5mm",
+         "y": "5mm",
+         "size": "2.6mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "inset": [
+          "10mm",
+          "3mm",
+          "3mm",
+          "3mm"
+         ],
+         "children": [
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "repeat",
+             "axis": "y",
+             "period": "7mm",
+             "fit": "round",
+             "children": [
+              {
+               "type": "hline",
+               "y": "100%"
+              }
+             ]
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "21%",
+     "w": "100%",
+     "h": "19% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "12.9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Agenda",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "repeat",
+         "axis": "y",
+         "count": 4,
+         "children": [
+          {
+           "type": "text",
+           "text": "{i + 1}",
+           "x": "0",
+           "y": "100% - 1.3mm",
+           "size": "2.8mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%",
+             "x1": "6mm"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "40%",
+     "w": "100%",
+     "h": "20% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "18.5mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Discussion",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "7.5mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "60%",
+     "w": "100%",
+     "h": "12% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "17.1mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.24
+      },
+      {
+       "type": "text",
+       "text": "Decisions",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "7mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "72%",
+     "w": "100%",
+     "h": "28%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "14.3mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Actions",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "6.5mm",
+         "rx": "1.6mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.1
+        },
+        {
+         "type": "text",
+         "text": "Action",
+         "x": "0% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "Owner",
+         "x": "56% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "Due",
+         "x": "78% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "6.5mm",
+         "w": "100%",
+         "h": "100% - 6.5mm",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          },
+          {
+           "type": "vline",
+           "x": "56%"
+          },
+          {
+           "type": "vline",
+           "x": "78%"
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
