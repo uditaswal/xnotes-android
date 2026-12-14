@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="annotation_summary_tile">Summary</string>
+    <string name="annotation_summary_button">Summarise to note</string>
+    <string name="annotation_summary_title">Summarise marks to a note</string>
+    <string name="annotation_summary_hint">Writes the highlights, stickies, comments and drawings of this PDF into a typed note beside it. Run it again to bring that note up to date. Anything you typed into it stays.</string>
+    <string name="annotation_summary_by_page">Group by page</string>
+    <string name="annotation_summary_by_colour">Group by colour</string>
+    <string name="annotation_summary_highlights_only">Highlights only</string>
+    <string name="annotation_summary_action">Summarise</string>
+    <string name="annotation_summary_done">Summarised %1$d marks to a note</string>
+    <string name="annotation_summary_none">No marks to summarise yet</string>
+    <string name="annotation_summary_failed">Could not write the summary note</string>
+</resources>

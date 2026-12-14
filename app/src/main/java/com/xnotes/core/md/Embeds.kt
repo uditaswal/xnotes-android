@@ -80,7 +80,7 @@ object Embeds {
         return when {
             last == null -> Ref(target)
             last.startsWith("^") -> Ref(target, block = last.removePrefix("^").trim().ifEmpty { null })
-            last.startsWith("page=") -> Ref(target, page = last.removePrefix("page=").trim().toIntOrNull()?.coerceAtLeast(1))
+            last.startsWith("page=") -> Ref(target, page = PageLink.parse(address)?.page ?: last.removePrefix("page=").trim().toIntOrNull()?.coerceAtLeast(1))
             else -> Ref(target, headings = parts)
         }
     }

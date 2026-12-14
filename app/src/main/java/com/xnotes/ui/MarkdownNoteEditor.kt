@@ -152,6 +152,8 @@ internal fun Editor.followMarkdownLink(link: String): Boolean {
     autosaveScope.launch {
         if (wiki != null) {
             val address = MarkdownLinks.wikiAddress(wiki)
+            com.xnotes.core.md.PageLink.parse(address)?.takeIf { com.xnotes.core.md.Embeds.kindOf(it.target) == com.xnotes.core.md.Embeds.Kind.PDF }
+                ?.let { return@launch openPdfPageLink(origin, it) }
             val target = if (address.startsWith('#')) origin else withContext(Dispatchers.IO) {
                 markdownNotes.treeOf(Uri.parse(origin))?.let { markdownNotes.index(it) { isActive }.resolve(origin, address)?.uri }
             }

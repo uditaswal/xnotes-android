@@ -106,6 +106,14 @@ laid out by a nested pageless `FlowLayout`, and painted live and read-only. `Emb
 off the main thread into a cache the layout asks, and reads them again on focus. A note already in the
 trail is cut as a cycle, and nesting stops after three notes. Exports write embeds out as their text.
 
+### Annotation summary (`core/pdf/AnnotationSummary.kt`, `core/md/PageLink.kt`, `ui/AnnotationSummary*.kt`)
+PDF tools, Summary (or the side panel's Annotations tab, Summarise to note) writes the highlights,
+stickies, comments and a line per inked page into `<PDF name> – notes.md` beside the PDF, under a heading
+per page or per colour. Each entry is a block quote ending in `[[file.pdf#page=N&mark=id|p. N]]`; the
+mark id is the entry's stable id, so a second run swaps its blocks in place, adds new marks, drops
+deleted ones and leaves whatever else the user typed. `PageLink` reads and writes that address and is
+shared with the wikilink resolver, which opens the PDF at the page and scrolls the mark into view.
+
 ### Tasks (`core/tasks/`)
 Tasks are Markdown (`- [ ]`) with a due-date chip, nested subtasks and `[[links]]`, a Tasks view,
 a date picker and optional reminders.

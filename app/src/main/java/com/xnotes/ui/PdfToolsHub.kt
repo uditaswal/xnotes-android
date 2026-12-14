@@ -88,6 +88,7 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     COMPRESS(R.string.pdf_compress_tile, XnotesIcons.zoomOut),
     SAVE_AS(R.string.save_as, XnotesIcons.download),
     EXPORT(R.string.export_pdf, XnotesIcons.pdfFile),
+    SUMMARY(R.string.annotation_summary_tile, XnotesIcons.contents),
 }
 
 private val pdfToolGroups = listOf(
@@ -97,7 +98,7 @@ private val pdfToolGroups = listOf(
         PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE,
     ),
     R.string.pdf_tools_mark_group to listOf(PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT,
-        PdfTool.WATERMARK, PdfTool.HEADER_FOOTER, PdfTool.PAGE_NUMBERS,
+        PdfTool.WATERMARK, PdfTool.HEADER_FOOTER, PdfTool.PAGE_NUMBERS, PdfTool.SUMMARY,
     ),
     R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.COMPRESS, PdfTool.SAVE_AS, PdfTool.EXPORT),
 )
@@ -208,6 +209,7 @@ internal fun PdfToolsOverlay(
         PdfTool.PAGE_NUMBERS -> PdfPagesMarksDialog(editor, page, PdfMarkKind.PAGE_NUMBERS, dismiss)
         PdfTool.PASSWORD -> PdfToolsPasswordDialog(editor, dismiss)
         PdfTool.COMPRESS -> PdfCompressDialog(editor, dismiss)
+        PdfTool.SUMMARY -> AnnotationSummaryDialog(editor, dismiss)
         PdfTool.IMPORT, PdfTool.REORDER, PdfTool.IMAGE, PdfTool.SAVE_AS, PdfTool.EXPORT -> Unit
     }
 }
