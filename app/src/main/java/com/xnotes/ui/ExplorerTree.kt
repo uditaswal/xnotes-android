@@ -14,6 +14,12 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +40,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,6 +81,11 @@ import androidx.compose.ui.unit.sp
 import com.xnotes.R
 import com.xnotes.core.util.DocumentKind
 import com.xnotes.core.util.ExplorerTreeRow
+import com.xnotes.core.util.NavPanelColors
+import com.xnotes.core.util.NavPanelMode
+import com.xnotes.core.util.expandExplorerPath
+import com.xnotes.core.util.navPanelColors
+import com.xnotes.core.util.toggleExplorerFolder
 import com.xnotes.core.util.flattenExplorerTree
 import com.xnotes.settings.ExplorerSortKey
 import com.xnotes.ui.icons.XnotesIcons
@@ -103,7 +116,7 @@ internal class ExplorerTreeState(private val preferences: SharedPreferences, pri
     }
 
     fun expand(id: String) = replaceExpanded(expanded + id)
-    fun toggle(id: String) = replaceExpanded(if (id in expanded) expanded - id else expanded + id)
+    fun toggle(id: String) = replaceExpanded(toggleExplorerFolder(expanded, id))
 
     fun replaceExpanded(value: Set<String>) {
         if (expanded == value) return
@@ -132,26 +145,34 @@ internal fun rememberExplorerTree(root: String, editorPane: Boolean = false): Ex
 @Composable
 internal fun ExplorerTreeToggle(tree: ExplorerTreeState) {
     TreeButton(
-        XnotesIcons.sidebar,
+        XnotesIcons.folderTree,
         stringResource(if (tree.visible) R.string.explorer_hide_tree else R.string.explorer_show_tree),
         Modifier.explorerDragSpot(priority = 2, onHold = { tree.show(true) }),
     ) { tree.show(!tree.visible) }
 }
 
+/**
+ * Lays the tree panel beside [content] on a wide screen, or over it as a drawer on a narrow one. With
+ * [overlay] it is always a drawer, which is how the note editor uses it. [shown] and [onHide] default to
+ * the tree's own saved state.
+ */
 @Composable
 internal fun ExplorerTreeLayout(
     tree: ExplorerTreeState,
     panel: @Composable () -> Unit,
+    overlay: Boolean = false,
+    shown: Boolean = tree.visible,
+    onHide: () -> Unit = { tree.show(false) },
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val docked = maxWidth >= 700.dp
+        val docked = !overlay && maxWidth >= 700.dp
         val limit = minOf(408.dp, maxWidth * 0.48f)
-        val width = if (docked) tree.width.dp.coerceIn(256.dp, limit) else minOf(328.dp, maxWidth * 0.87f)
-        BackHandler(enabled = tree.visible && !docked) { tree.show(false) }
+        val width = if (docked) tree.width.dp.coerceIn(256.dp, limit) else minOf(320.dp, maxWidth * 0.86f)
+        BackHandler(enabled = shown && !docked) { onHide() }
         if (docked) {
             Row(Modifier.fillMaxSize()) {
-                if (tree.visible) {
+                if (shown) {
                     Box(Modifier.width(width).fillMaxHeight()) { panel() }
                     TreeResizeHandle(tree, width.value, limit.value)
                 }
@@ -159,19 +180,30 @@ internal fun ExplorerTreeLayout(
             }
         } else {
             Box(Modifier.fillMaxSize()) { content() }
-            AnimatedVisibility(tree.visible, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.32f))
-                    .clickable(onClickLabel = stringResource(R.string.explorer_hide_tree)) { tree.show(false) })
+            AnimatedVisibility(shown, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.40f))
+                    .clickable(onClickLabel = stringResource(R.string.explorer_hide_tree)) { onHide() })
             }
             AnimatedVisibility(
-                tree.visible,
+                shown,
                 enter = slideInHorizontally(tween(220)) { -it },
                 exit = slideOutHorizontally(tween(170)) { -it },
             ) {
-                Box(Modifier.width(width).fillMaxHeight()) { panel() }
+                // The drawer takes every touch on it, so a tap on its empty space does not reach the scrim.
+                Box(Modifier.width(width).fillMaxHeight().pointerInput(Unit) { detectTapGestures { } }) { panel() }
             }
         }
     }
+}
+
+/** The colours the navigation panel draws with; set by the panel for its rows and buttons. */
+internal val LocalNavColors = staticCompositionLocalOf<NavPanelColors?> { null }
+
+@Composable
+internal fun navColorsNow(): NavPanelColors {
+    LocalNavColors.current?.let { return it }
+    val palette = LocalPalette.current
+    return remember(palette.surface) { navPanelColors(NavPanelMode.THEME, palette.surface, palette.surface) }
 }
 
 @Composable
@@ -233,8 +265,12 @@ internal fun ExplorerTreePanel(
     onChanged: () -> Unit,
     onOpenNote: (String) -> Unit,
     onOpenFolder: ((List<Pair<String, String>>) -> Unit)? = null,
+    tabsSection: (@Composable () -> Unit)? = null,
+    onClose: () -> Unit = { tree.show(false) },
 ) {
     val palette = LocalPalette.current
+    val prefs = remember(editor.prefsVersion) { editor.preferences }
+    val nav = rememberNavPanelColors(prefs)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val rootId = remember(root) { editor.browseRootDocId(root) }
@@ -262,7 +298,7 @@ internal fun ExplorerTreePanel(
     LaunchedEffect(root, currentUri) {
         val chain = currentUri?.let { withContext(Dispatchers.IO) { editor.folderChain(root, it) } }
         val parents = chain.orEmpty().dropLast(1).map { it.first }.filterNot { it == rootId }
-        tree.replaceExpanded(tree.expanded + parents)
+        tree.replaceExpanded(expandExplorerPath(tree.expanded, rootId, parents))
         selected = parents.lastOrNull() ?: rootId
     }
     val selectedFolder = selected.takeIf { id -> visible.any { it.folder && it.id == id } } ?: rootId
@@ -271,7 +307,15 @@ internal fun ExplorerTreePanel(
     var prompt by remember { mutableStateOf<TreePrompt?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(palette.surface.toComposeColor()).explorerDragSpot(priority = 3)) {
+    CompositionLocalProvider(LocalNavColors provides nav) {
+    Column(
+        Modifier.fillMaxSize().background(nav.background.toComposeColor())
+            .drawBehind {
+                val x = size.width - 0.5.dp.toPx()
+                drawLine(nav.divider.toComposeColor(), Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
+            }
+            .explorerDragSpot(priority = 3),
+    ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             TreeButton(XnotesIcons.edit, stringResource(R.string.new_note_menu)) { error = null; prompt = TreePrompt.Create(selectedFolder, false) }
             TreeButton(XnotesIcons.folder, stringResource(R.string.new_folder)) { error = null; prompt = TreePrompt.Create(selectedFolder, true) }
@@ -289,25 +333,30 @@ internal fun ExplorerTreePanel(
                 tree.replaceExpanded(emptySet())
                 selected = rootId
             }
-            TreeButton(XnotesIcons.close, stringResource(R.string.explorer_hide_tree)) { tree.show(false) }
+            TreeButton(XnotesIcons.close, stringResource(R.string.explorer_hide_tree)) { onClose() }
         }
-        Hairline()
+        NavHairline()
+        if (tabsSection != null) {
+            tabsSection()
+            NavHairline()
+            NavSectionLabel(stringResource(R.string.nav_files_section))
+        }
         Column(Modifier.weight(1f).fillMaxWidth()) {
-            val shape = MaterialTheme.shapes.small
+            val shape = RoundedCornerShape(10.dp)
             Row(
-                Modifier.fillMaxWidth().background(palette.surface.toComposeColor())
-                    .heightIn(min = 48.dp).clip(shape)
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp).height(44.dp).clip(shape)
+                    .background(if (selectedFolder == rootId) nav.pill.toComposeColor() else Color.Transparent)
                     .explorerDragSpot(destination = ExplorerDestination(rootId), priority = 4)
                     .semantics { this.selected = selectedFolder == rootId }
                     .clickable(role = Role.Button) {
                         selected = rootId
                         onOpenFolder?.invoke(emptyList())
-                    }.padding(horizontal = 12.dp),
+                    }.padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(XnotesIcons.folder, null, Modifier.size(18.dp), tint = palette.accent.toComposeColor())
-                Text(rootName ?: stringResource(R.string.top_folder), color = palette.text.toComposeColor(),
+                Text(rootName ?: stringResource(R.string.top_folder), color = nav.text.toComposeColor(),
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val rowsById = remember(visible) { visible.associateBy { it.id } }
@@ -329,31 +378,16 @@ internal fun ExplorerTreePanel(
                     onRename = { error = null; prompt = TreePrompt.Rename(row.value) },
                 )
             }
-            val rootNotes = remember(visible) { visible.indexOfFirst { !it.folder && it.ancestors.size == 1 } }
-            val topBranches = if (rootNotes >= 0) visible.subList(0, rootNotes) else visible
-            val sections = remember(topBranches) { topBranches.groupBy { it.ancestors.getOrNull(1) ?: it.id } }
+            // Plain items, not sticky headers: a pinned header sits on top of the scroll and swallowed
+            // the long press that starts a drag.
             LazyColumn(state = list, modifier = Modifier.weight(1f).fillMaxWidth().explorerDragScroll(list)) {
-                sections.forEach { (_, branch) ->
-                    val head = branch.first()
-                    stickyHeader(key = head.id, contentType = "tree-folder") { render(head, Modifier, true) }
-                    items(branch.drop(1), key = { it.id }, contentType = { it.folder }) { row ->
-                        render(row, Modifier.animateItem(), false)
-                    }
-                }
-                if (rootNotes >= 0) {
-                    stickyHeader(key = "tree-notes", contentType = "tree-label") {
-                        Text(stringResource(R.string.explorer_root_notes),
-                            Modifier.fillMaxWidth().background(palette.surface.toComposeColor())
-                                .explorerDragSpot(priority = 5).padding(horizontal = 12.dp, vertical = 8.dp),
-                            color = palette.textDim.toComposeColor(), fontSize = 12.sp)
-                    }
-                    items(visible.subList(rootNotes, visible.size), key = { it.id }, contentType = { false }) { row ->
-                        render(row, Modifier.animateItem(), false)
-                    }
+                items(visible, key = { it.id }, contentType = { it.folder }) { row ->
+                    render(row, Modifier.animateItem(), false)
                 }
                 if (loaded[rootId] == null) item { EmptyNote(stringResource(R.string.loading), Modifier.fillMaxWidth()) }
             }
         }
+    }
     }
 
     prompt?.let { operation ->
@@ -424,26 +458,21 @@ private fun TreeEntry(
     onRename: () -> Unit,
 ) {
     val palette = LocalPalette.current
+    val nav = navColorsNow()
     val indent = (row.ancestors.size - 1).coerceAtMost(8)
-    val guide = palette.border.toComposeColor()
-    val shape = MaterialTheme.shapes.small
+    val guide = nav.divider.toComposeColor()
+    val shape = RoundedCornerShape(10.dp)
     val entry = row.value
     var menu by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val chevron by animateFloatAsState(if (expanded) 90f else 0f, tween(160), label = "Tree chevron")
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 4.dp).heightIn(min = 48.dp).clip(shape)
-            .background(when {
-                active -> palette.selectionBackground.toComposeColor()
-                pinned -> palette.surface.toComposeColor()
-                else -> Color.Transparent
-            })
-            .explorerDragSpot(entry,
-                destination = if (row.folder) ExplorerDestination(row.id, row.ancestors.toSet()) else null,
-                priority = if (pinned) 5 else 4, onHold = if (row.folder && !expanded) onHover else null)
+        modifier.fillMaxWidth().padding(horizontal = 6.dp).height(44.dp).clip(shape)
+            .background(if (active) nav.pill.toComposeColor() else Color.Transparent)
+            .explorerDropTargetOrSource(entry, row, expanded, onHover, pinned)
             .drawBehind {
                 repeat(indent) { depth ->
-                    val x = (10 + depth * 12).dp.toPx()
+                    val x = (14 + depth * 14).dp.toPx()
                     drawLine(guide, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
                 }
             }
@@ -461,7 +490,7 @@ private fun TreeEntry(
             }
             .semantics { selected = active }
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = (indent * 12).dp),
+            .padding(start = (indent * 14).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (row.folder) {
@@ -469,16 +498,18 @@ private fun TreeEntry(
                 XnotesIcons.chevronRight,
                 stringResource(if (expanded) R.string.explorer_collapse_folder else R.string.expand_entry),
                 iconModifier = Modifier.rotate(chevron),
+                width = 36.dp,
                 onClick = onExpand,
             )
-        } else Spacer(Modifier.width(44.dp))
+        } else Spacer(Modifier.width(36.dp))
         Icon(kindIcon(entryKind(entry)), null, Modifier.size(17.dp),
-            tint = entry.color?.let { codeTint(it, palette) } ?: palette.textDim.toComposeColor())
+            tint = entry.color?.let { codeTint(it, palette) } ?: if (active) nav.text.toComposeColor() else nav.textDim.toComposeColor())
         Text(
             if (entry.isDir) entry.name else DocumentKind.stripSuffix(entry.name),
-            Modifier.weight(1f).padding(start = 8.dp),
-            color = (if (active) palette.selectionForeground else palette.text).toComposeColor(),
-            fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            Modifier.weight(1f).padding(start = 10.dp),
+            color = (if (active) nav.text else nav.text.withAlpha(0xDD)).toComposeColor(),
+            fontSize = 14.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
         Box {
             TreeButton(XnotesIcons.more, stringResource(R.string.more_for, entry.name)) { menu = true }
@@ -489,30 +520,70 @@ private fun TreeEntry(
     }
 }
 
+/** A tree row is both a thing to pick up and, for a folder, a place to drop; this applies both in one call. */
+@Composable
+private fun Modifier.explorerDropTargetOrSource(
+    entry: BrowseEntry,
+    row: ExplorerTreeRow<BrowseEntry>,
+    expanded: Boolean,
+    onHover: () -> Unit,
+    pinned: Boolean,
+): Modifier = explorerDragSpot(
+    entry,
+    destination = if (row.folder) ExplorerDestination(row.id, row.ancestors.toSet()) else null,
+    priority = if (pinned) 5 else 4,
+    onHold = if (row.folder && !expanded) onHover else null,
+)
+
 @Composable
 private fun TreeButton(
     icon: ImageVector,
     label: String,
     modifier: Modifier = Modifier,
     iconModifier: Modifier = Modifier,
+    width: androidx.compose.ui.unit.Dp = 44.dp,
     onClick: () -> Unit,
 ) {
-    val palette = LocalPalette.current
+    val nav = navColorsNow()
     var focused by remember { mutableStateOf(false) }
     Box(
-        modifier.size(48.dp).clip(MaterialTheme.shapes.small)
+        modifier.size(width, 44.dp).clip(RoundedCornerShape(10.dp))
             .onFocusChanged { focused = it.isFocused }
-            .background(if (focused) palette.selectionBackground.toComposeColor() else Color.Transparent)
+            .background(if (focused) nav.pill.toComposeColor() else Color.Transparent)
             .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, iconModifier.size(18.dp), tint = palette.textDim.toComposeColor())
+        Icon(icon, label, iconModifier.size(18.dp), tint = nav.textDim.toComposeColor())
     }
 }
 
-/** Keeps the file tree beside the note area and uses the same file actions as Home. */
+/** The hairline between the drawer's parts. */
 @Composable
-internal fun EditorExplorerTree(editor: Editor, openNote: (String) -> Unit, content: @Composable () -> Unit) {
+internal fun NavHairline() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(navColorsNow().divider.toComposeColor()))
+}
+
+/** A small quiet label above a section of the drawer. */
+@Composable
+internal fun NavSectionLabel(text: String) {
+    Text(
+        text.uppercase(), Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+        color = navColorsNow().textDim.toComposeColor(), fontSize = 11.sp, fontWeight = FontWeight.Medium,
+        letterSpacing = 0.8.sp,
+    )
+}
+
+/**
+ * The note editor's Files drawer: it slides over the page from the left when the tray's Files entry is
+ * tapped, and shows the open tabs above the folder tree. Opening a note closes it.
+ */
+@Composable
+internal fun EditorExplorerTree(
+    editor: Editor,
+    openNote: (String) -> Unit,
+    onCloseTabs: (List<Long>) -> Unit,
+    content: @Composable () -> Unit,
+) {
     val root = editor.browseRoot
     if (root == null) {
         content()
@@ -520,6 +591,7 @@ internal fun EditorExplorerTree(editor: Editor, openNote: (String) -> Unit, cont
     }
     val tree = rememberExplorerTree(root, editorPane = true)
     val context = LocalContext.current
+    val tray = editor.tray
     var revision by remember(root) { mutableIntStateOf(0) }
     ExplorerDragSurface(
         editor, root, selection = { listOf(it) },
@@ -531,16 +603,20 @@ internal fun EditorExplorerTree(editor: Editor, openNote: (String) -> Unit, cont
         },
         modifier = Modifier.fillMaxSize(),
     ) {
-        ExplorerTreeLayout(tree, panel = {
-            ExplorerTreePanel(editor, root, tree, revision, if (editor.tabs.strip.focusB) editor.secondary?.currentUri else editor.currentUri,
-                onChanged = { revision++ }, onOpenNote = openNote)
-        }) {
-            Row(Modifier.fillMaxSize()) {
-                if (!tree.visible) Column(Modifier.fillMaxHeight().background(LocalPalette.current.surface.toComposeColor())) {
-                    ExplorerTreeToggle(tree)
-                }
-                Box(Modifier.weight(1f).fillMaxHeight()) { content() }
-            }
+        ExplorerTreeLayout(
+            tree,
+            overlay = true,
+            shown = tray.filesOpen,
+            onHide = { tray.filesOpen = false },
+            panel = {
+                ExplorerTreePanel(editor, root, tree, revision, if (editor.tabs.strip.focusB) editor.secondary?.currentUri else editor.currentUri,
+                    onChanged = { revision++ },
+                    onOpenNote = { uri -> tray.filesOpen = false; openNote(uri) },
+                    tabsSection = { NavOpenTabs(editor, onCloseTabs) { tray.filesOpen = false } },
+                    onClose = { tray.filesOpen = false })
+            },
+        ) {
+            Box(Modifier.fillMaxSize()) { content() }
         }
     }
 }

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_files">Files</string>
+    <string name="nav_open_tabs">Open tabs</string>
+    <string name="nav_files_section">Files</string>
+    <string name="nav_close_tab">Close %1$s</string>
+    <string name="nav_untitled">Untitled</string>
+    <string name="nav_panel_colour">Navigation panel</string>
+    <string name="nav_panel_black">Black</string>
+    <string name="nav_panel_graphite">Graphite</string>
+    <string name="nav_panel_theme">Follow theme</string>
+    <string name="nav_panel_custom">Custom</string>
+    <string name="nav_panel_pick">Pick the panel colour</string>
+    <string name="nav_drag_started">Drag onto a folder</string>
+</resources>

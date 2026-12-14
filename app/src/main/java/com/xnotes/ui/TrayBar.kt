@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -110,6 +111,7 @@ internal fun TrayCells(editor: Editor) {
                     TrayItem.HIDE_TOOLBAR -> Cell(stringResource(R.string.tray_hide_toolbar), lit = tray.toolbarHidden, onClick = tray::toggleToolbar) {
                         CellIcon(XnotesIcons.toolbarHide, lit = tray.toolbarHidden)
                     }
+                    TrayItem.FILES -> FilesTrayCell(editor)
                     TrayItem.PREFERENCES -> Cell(stringResource(R.string.preferences), lit = tray.preferencesOpen, onClick = { tray.preferencesOpen = true }) {
                         CellIcon(XnotesIcons.tune, lit = tray.preferencesOpen)
                     }
@@ -117,6 +119,23 @@ internal fun TrayCells(editor: Editor) {
             }
         }
         PlusCell(tray, adding, { adding = !adding }, { adding = false })
+    }
+}
+
+/** The tray's Files entry: opens the drawer, and shows a dot while more than one tab is open. */
+@Composable
+private fun FilesTrayCell(editor: Editor) {
+    val tray = editor.tray
+    val palette = LocalPalette.current
+    val many = editor.tabs.strip.order.size > 1
+    Cell(stringResource(R.string.nav_files), lit = tray.filesOpen, onClick = { tray.filesOpen = !tray.filesOpen }) {
+        Box {
+            CellIcon(XnotesIcons.folderTree, lit = tray.filesOpen)
+            if (many) Box(
+                Modifier.align(Alignment.TopEnd).size(7.dp).offset(x = 3.dp, y = (-2).dp)
+                    .background(palette.accent.toComposeColor(), CircleShape),
+            )
+        }
     }
 }
 
@@ -360,6 +379,7 @@ private fun trayLabel(item: TrayItem): String = stringResource(
         TrayItem.CLOCK -> R.string.tray_clock
         TrayItem.HIDE_TOOLBAR -> R.string.tray_hide_toolbar
         TrayItem.PREFERENCES -> R.string.preferences
+        TrayItem.FILES -> R.string.nav_files
     },
 )
 
@@ -370,6 +390,7 @@ private fun trayIcon(item: TrayItem): ImageVector = when (item) {
     TrayItem.CLOCK -> XnotesIcons.clock
     TrayItem.HIDE_TOOLBAR -> XnotesIcons.toolbarHide
     TrayItem.PREFERENCES -> XnotesIcons.tune
+    TrayItem.FILES -> XnotesIcons.folderTree
 }
 
 // --- the popovers under the cells ---

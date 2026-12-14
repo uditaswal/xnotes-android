@@ -1,0 +1,36 @@
+package com.xnotes.wiring
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The Files drawer, its tray entry, the colour option and the drag modifiers must be called from production code. */
+class NavExplorerReachableTest {
+    @Test fun editorHostsTheDrawer() =
+        Reachability.assertAllUsed("ExplorerTree.kt", "EditorExplorerTree")
+
+    @Test fun trayFilesCellIsListedAndOpensTheDrawer() {
+        assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.FILES -> FilesTrayCell"))
+        assertTrue(Reachability.mentions("TrayBar.kt", "tray.filesOpen"))
+        assertTrue(Reachability.mentions("ExplorerTree.kt", "shown = tray.filesOpen"))
+    }
+
+    @Test fun trayHoldsFilesByDefault() =
+        assertTrue(Reachability.mentions("TrayState.kt", "items = listOf(TrayItem.FILES)"))
+
+    @Test fun preferencesShowTheNavigationPanelOption() =
+        Reachability.assertAllUsed("ExplorerTreeAppearance.kt", "NavPanelPreference", "rememberNavPanelColors")
+
+    @Test fun openTabsSectionIsInTheDrawer() =
+        Reachability.assertAllUsed("ExplorerTreeTabs.kt", "NavOpenTabs")
+
+    @Test fun folderTreeIconIsUsed() =
+        Reachability.assertAllUsed("XnotesIcons.kt", "folderTree")
+
+    @Test fun dragModifiersAreShared() =
+        Reachability.assertAllUsed("ExplorerDrag.kt", "explorerDragSpot", "explorerDragScroll", "ExplorerDragSurface")
+
+    @Test fun homeAndEditorBothHostDragSurface() {
+        assertTrue(Reachability.mentions("Backstage.kt", "ExplorerDragSurface("))
+        assertTrue(Reachability.mentions("ExplorerTree.kt", "ExplorerDragSurface("))
+    }
+}

@@ -180,7 +180,9 @@ internal fun ExplorerDragSurface(
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Final)
                             val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null || !change.pressed || change.isConsumed ||
+                            // A tile or row under the finger is clickable, so it has already consumed the
+                            // touch-down; only leaving the slop, lifting, or a second finger ends the wait.
+                            if (change == null || !change.pressed ||
                                 event.changes.count { it.pressed } != 1 ||
                                 (change.position - down.position).getDistance() > viewConfiguration.touchSlop
                             ) return@withTimeout false
@@ -270,6 +272,25 @@ internal fun Modifier.explorerDragSpot(
     } else Modifier
     return this.onGloballyPositioned { spot.coordinates = it }.then(highlight)
 }
+
+/**
+ * Makes this node something that can be picked up with a long press and dropped on a folder. [onTap]
+ * runs when the press is released without moving, which Home uses to start a selection.
+ */
+@Composable
+internal fun Modifier.explorerDragSource(entry: BrowseEntry, priority: Int = 0, onTap: (() -> Unit)? = null): Modifier =
+    explorerDragSpot(entry = entry, priority = priority, onSelect = onTap)
+
+/**
+ * Makes this node a folder that dragged entries can land on. It lights up while one is over it, and after
+ * 600 ms of hovering [onHover] runs, which opens a closed folder so its children can be reached.
+ */
+@Composable
+internal fun Modifier.explorerDropTarget(
+    destination: ExplorerDestination,
+    priority: Int = 2,
+    onHover: (() -> Unit)? = null,
+): Modifier = explorerDragSpot(destination = destination, priority = priority, onHold = onHover)
 
 @Composable
 internal fun Modifier.explorerDragScroll(
