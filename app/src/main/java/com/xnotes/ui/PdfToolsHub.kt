@@ -79,7 +79,9 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     STAMP(R.string.pdf_tools_stamp, XnotesIcons.textBox),
     BATES(R.string.pdf_tools_bates, XnotesIcons.listOrdered),
     EXHIBIT(R.string.pdf_pages_exhibit, XnotesIcons.sticker),
-    PASSWORD(R.string.pdf_tools_password, XnotesIcons.lock),
+    PASSWORD(R.string.pdf_password_protect, XnotesIcons.lock),
+    SAVE_AS(R.string.save_as, XnotesIcons.download),
+    EXPORT(R.string.export_pdf, XnotesIcons.pdfFile),
 }
 
 private val pdfToolGroups = listOf(
@@ -89,7 +91,7 @@ private val pdfToolGroups = listOf(
         PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE,
     ),
     R.string.pdf_tools_mark_group to listOf(PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT),
-    R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD),
+    R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.SAVE_AS, PdfTool.EXPORT),
 )
 
 internal fun Editor.openPdfToolsEditor(index: Int, redact: Boolean) {
@@ -114,7 +116,9 @@ internal fun PdfToolsButton(editor: Editor) {
 }
 
 @Composable
-internal fun PdfToolsOverlay(editor: Editor, onInsertPdf: (Int) -> Unit) {
+internal fun PdfToolsOverlay(
+    editor: Editor, onSaveAs: (Editor) -> Unit, onExport: (Editor) -> Unit, onInsertPdf: (Int) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val document = remember(editor, editor.contentVersion) { editor.state.document }
@@ -147,6 +151,8 @@ internal fun PdfToolsOverlay(editor: Editor, onInsertPdf: (Int) -> Unit) {
             closeHub()
             when (tool) {
                 PdfTool.IMPORT -> onInsertPdf(index)
+                PdfTool.SAVE_AS -> onSaveAs(editor)
+                PdfTool.EXPORT -> onExport(editor)
                 PdfTool.REORDER -> {
                     editor.sidePanelTab = SidePanelTab.PAGES
                     editor.sidebarVisible = true
@@ -180,7 +186,7 @@ internal fun PdfToolsOverlay(editor: Editor, onInsertPdf: (Int) -> Unit) {
         PdfTool.BATES -> PdfPagesStampDialog(editor, page, startInBates = true, onDismiss = dismiss)
         PdfTool.EXHIBIT -> PdfPagesExhibitDialog(editor, page, onDismiss = dismiss)
         PdfTool.PASSWORD -> PdfToolsPasswordDialog(editor, dismiss)
-        PdfTool.IMPORT, PdfTool.REORDER, PdfTool.IMAGE -> Unit
+        PdfTool.IMPORT, PdfTool.REORDER, PdfTool.IMAGE, PdfTool.SAVE_AS, PdfTool.EXPORT -> Unit
     }
 }
 

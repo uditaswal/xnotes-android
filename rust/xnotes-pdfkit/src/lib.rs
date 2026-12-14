@@ -18,6 +18,7 @@ mod fontx;
 mod jni;
 mod ocr;
 mod preview;
+mod protect;
 
 /// How many earlier states [`Session::undo`] can return to. Documents share unchanged objects,
 /// so a snapshot costs only what the edit touched.

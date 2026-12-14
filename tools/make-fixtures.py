@@ -1,9 +1,19 @@
 #!/usr/bin/env python3
 """Writes the small, license-clean test fixtures used by the on-device UI tests.
 Run: python3 tools/make-fixtures.py   (no third-party packages needed)."""
-import zipfile, pathlib, shutil, sys
+import zipfile, pathlib, shutil, subprocess, sys
 out = pathlib.Path(__file__).resolve().parent.parent / "app/src/androidTest/assets/fixtures"
 out.mkdir(parents=True, exist_ok=True)
+
+if sys.argv[1:] == ["--password-fixture"]:
+    # Use legacy security here so the phone test also exercises rewriting an older PDF as AES-256.
+    subprocess.run([
+        "gs", "-q", "-dBATCH", "-dNOPAUSE", "-sDEVICE=pdfwrite",
+        "-dEncryptionR=3", "-dKeyLength=128", "-dPermissions=-4",
+        "-sUserPassword=1234", "-sOwnerPassword=fixture-owner",
+        f"-sOutputFile={out / 'password-1234.pdf'}", str(out / "text3.pdf"),
+    ], check=True)
+    sys.exit()
 
 def text_pdf(pages):
     objs, kids = [], []

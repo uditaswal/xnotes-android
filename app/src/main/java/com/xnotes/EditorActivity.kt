@@ -99,8 +99,14 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.xnotes.R
 import com.xnotes.canvas.StylusButtonLatch
+import com.xnotes.platform.PdfPassword
+import com.xnotes.platform.PdfProtection
 import com.xnotes.ui.DialogButton
 import com.xnotes.ui.Editor
+import com.xnotes.ui.PdfPasswordHost
+import com.xnotes.ui.PdfPasswordOutputDialog
+import com.xnotes.ui.PdfPasswordOutputRequest
+import com.xnotes.ui.PdfPasswordSessions
 import com.xnotes.ui.Toolbar
 import com.xnotes.ui.ReadingIslands
 import com.xnotes.ui.ToolbarAround
@@ -427,6 +433,14 @@ private fun EditorScreen(
 
     // Which pane a "Save as" writes: the focused one at the moment the picker opened.
     var savePane by remember { mutableStateOf(editor) }
+    var pdfOutputRequest by remember { mutableStateOf<PdfPasswordOutputRequest?>(null) }
+    var saveAsProtection by remember { mutableStateOf<PdfProtection?>(null) }
+    var saveAsDocument by remember { mutableStateOf<com.xnotes.core.model.Document?>(null) }
+
+    fun choosePdfOutput(title: Int, initial: PdfProtection?, cancel: () -> Unit = {}, next: (PdfProtection?) -> Unit) {
+        if (PdfPassword.available) pdfOutputRequest = PdfPasswordOutputRequest(title, initial, cancel, next)
+        else next(null)
+    }
     val createLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
@@ -446,9 +460,15 @@ private fun EditorScreen(
     val createPdfLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
-        uri?.let {
-            runCatching { resolver.takePersistableUriPermission(it, rwFlags) }
-            savePane.savePdfAs(it.toString(), displayNameOf(resolver, it)) { ok ->
+        val protection = saveAsProtection
+        saveAsProtection = null
+        val doc = saveAsDocument
+        saveAsDocument = null
+        if (uri == null || savePane.state.document !== doc) {
+            pendingAfterSave = null
+        } else {
+            runCatching { resolver.takePersistableUriPermission(uri, rwFlags) }
+            savePane.savePdfAs(uri.toString(), displayNameOf(resolver, uri) ?: "${savePane.title}.pdf", protection) { ok ->
                 val p = pendingAfterSave
                 pendingAfterSave = null
                 if (ok) p?.invoke()
@@ -695,10 +715,23 @@ private fun EditorScreen(
     }
 
     /** Open the "Save as" picker for [target], remembering which pane its result belongs to. */
-    fun launchSaveAs(target: Editor) {
+    fun launchSaveAs(target: Editor, asPdf: Boolean = target.openIsPdf) {
         savePane = target
         when {
-            target.openIsPdf -> createPdfLauncher.launch("${target.title}.pdf")
+            asPdf -> {
+                val doc = target.state.document
+                choosePdfOutput(
+                    R.string.save_as, PdfPasswordSessions[doc]?.protection,
+                    cancel = { pendingAfterSave = null },
+                ) { protection ->
+                    if (target.state.document === doc) {
+                        savePane = target
+                        saveAsDocument = doc
+                        saveAsProtection = protection
+                        createPdfLauncher.launch("${target.title}.pdf")
+                    } else pendingAfterSave = null
+                }
+            }
             target.openIsMarkdown -> createLauncher.launch("${target.title}.md")
             else -> createLauncher.launch("${target.title}.xnote")
         }
@@ -718,6 +751,7 @@ private fun EditorScreen(
             // A canvas keeps its own autosave, and dirty/autosaveUri describe the paged buffer
             // underneath it, so asking about those here would prompt over a note nobody is looking at.
             target.canvasOpen -> action()
+            target.autosaveUri != null && target.pdfSaveChoiceNeeded -> target.finishPdfAutosave(action)
             target.autosaveUri != null -> action() // autosaved notes are flushed on doc-swap; no prompt
             target.dirty -> guardAction = GuardRequest(target, action)
             else -> action()
@@ -844,7 +878,11 @@ private fun EditorScreen(
 
     /** Home, every tab set aside; with tabs off in place of what was open, asked about first. */
     fun goHome() {
-        if (tabs.enabled) tabs.showHome() else guardedAll { tabs.closeAll() }
+        if (tabs.enabled) {
+            if (editor.openPanes.any { it.pdfSaveChoiceNeeded && it.autosaveUri != null }) {
+                guardedAll { tabs.showHome() }
+            } else tabs.showHome()
+        } else guardedAll { tabs.closeAll() }
     }
 
     fun stemOf(uriStr: String): String =
@@ -872,6 +910,7 @@ private fun EditorScreen(
         stem: String,
         shareDir: Boolean,
         counting: String = "page",
+        protection: PdfProtection? = null,
         render: (java.io.OutputStream, (Int, Int) -> Unit, () -> Boolean) -> Unit,
         onReady: (java.io.File) -> Unit,
     ) {
@@ -894,6 +933,7 @@ private fun EditorScreen(
                     val o = com.xnotes.platform.CancellableOutputStream(fo) { cancel.get() }
                     render(o, { done, total -> if (!cancel.get()) exportProgress = ExportProgress(done, total, counting) }, { cancel.get() })
                 }
+                if (!cancel.get() && protection != null) PdfPassword.protect(temp, protection)
             }.isSuccess
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 if (exportCancel === cancel) exportProgress = null // only the latest export owns the dialog
@@ -1056,9 +1096,21 @@ private fun EditorScreen(
 
     fun savePagesAsPdf(from: Editor, pages: List<Int>) {
         if (pages.isEmpty()) return
-        runPdfExport(from.title, shareDir = false,
-            render = { o, prog, cancel -> from.exportPagesToPdf(pages, o, prog, cancel) },
-            onReady = { temp -> pendingExportTemp = temp; savePdfLauncher.launch("${from.title}.pdf") })
+        val doc = from.state.document
+        choosePdfOutput(R.string.save_as, PdfPasswordSessions[doc]?.protection) { protection ->
+            if (from.state.document === doc) runPdfExport(from.title, shareDir = false, protection = protection,
+                render = { o, prog, cancel -> from.exportPagesToPdf(pages, o, prog, cancel) },
+                onReady = { temp -> pendingExportTemp = temp; savePdfLauncher.launch("${from.title}.pdf") })
+        }
+    }
+
+    fun exportOpenPdf(from: Editor) {
+        val doc = from.state.document
+        choosePdfOutput(R.string.export_pdf, PdfPasswordSessions[doc]?.protection) { protection ->
+            if (from.state.document === doc) runPdfExport(from.title, shareDir = false, protection = protection,
+                render = { o, prog, cancel -> from.exportPdf(o, prog, cancel) },
+                onReady = { temp -> pendingExportTemp = temp; savePdfLauncher.launch("${from.title}.pdf") })
+        }
     }
 
     // One page -> a single PNG (CreateDocument); several -> a folder the user picks (one PNG per page).
@@ -1076,12 +1128,7 @@ private fun EditorScreen(
             open = { backstageView = com.xnotes.ui.BackstageView.HOME; goHome() },
             save = { saveOrPrompt() },
             saveAs = { launchSaveAs(editor.active) },
-            exportPdf = {
-                val from = editor.active
-                runPdfExport(from.title, shareDir = false,
-                    render = { o, prog, cancel -> from.exportPdf(o, prog, cancel) },
-                    onReady = { temp -> pendingExportTemp = temp; savePdfLauncher.launch("${from.title}.pdf") })
-            },
+            exportPdf = { exportOpenPdf(editor.active) },
             preferences = { backstageView = com.xnotes.ui.BackstageView.PREFERENCES; goHome() },
             fullscreen = onToggleFullscreen,
         )
@@ -1160,9 +1207,11 @@ private fun EditorScreen(
                 },
                 onSaveCopyFile = { uri -> pendingSaveCopyUri = uri; saveCopyLauncher.launch("${stemOf(uri)}${kindOf(uri).suffix}") },
                 onExportFilePdf = { uri ->
-                    runPdfExport(stemOf(uri), shareDir = false, counting = countingOf(uri),
-                        render = { o, prog, cancel -> editor.exportFileToPdf(uri, o, prog, cancel) },
-                        onReady = { temp -> pendingExportTemp = temp; savePdfLauncher.launch("${stemOf(uri)}.pdf") })
+                    choosePdfOutput(R.string.export_pdf, null) { protection ->
+                        runPdfExport(stemOf(uri), shareDir = false, counting = countingOf(uri), protection = protection,
+                            render = { o, prog, cancel -> editor.exportFileToPdf(uri, o, prog, cancel) },
+                            onReady = { temp -> pendingExportTemp = temp; savePdfLauncher.launch("${stemOf(uri)}.pdf") })
+                    }
                 },
                 onOpenSplit = { first, second -> guardedAll { openSplit(first, second) } },
                 onShareFiles = { uris -> shareFiles(uris) },
@@ -1201,7 +1250,7 @@ private fun EditorScreen(
                 BackHandler(enabled = focused.flowEditingActive) { focused.flowText.endSession() }
                 // Otherwise Back goes Home, setting every tab aside; with tabs off it closes that pane, asking about unsaved edits.
                 BackHandler(enabled = focused.editingField == null && !focused.flowEditingActive) {
-                    if (tabs.enabled) tabs.showHome() else guarded(focused) { tabs.tabIn(focused)?.let { tabs.close(listOf(it.id)) } }
+                    if (tabs.enabled) goHome() else guarded(focused) { tabs.tabIn(focused)?.let { tabs.close(listOf(it.id)) } }
                 }
             }
 
@@ -1281,6 +1330,8 @@ private fun EditorScreen(
                     templateFromImageLauncher.launch(arrayOf("image/*"))
                 },
                 onSharePages = { pane, pages, asPdf -> sharePages(pane, pages, asPdf) },
+                onSavePdfAs = { pane -> launchSaveAs(pane, asPdf = true) },
+                onExportOpenPdf = { pane -> exportOpenPdf(pane) },
                 onSavePagesAsPdf = { pane, pages -> savePagesAsPdf(pane, pages) },
                 onSavePagesAsImages = { pane, pages -> savePagesAsImages(pane, pages) },
                 onInsertPdf = { pane, after ->
@@ -1324,8 +1375,13 @@ private fun EditorScreen(
             }
         }
     }
+    pdfOutputRequest?.let { request ->
+        key(request) { PdfPasswordOutputDialog(request, onDismiss = { pdfOutputRequest = null }) }
+    }
     // A PDF another app has written to since xnotes last did: which version it opens as is asked first.
     listOfNotNull(editor, editor.secondary).forEach { pane ->
+        com.xnotes.ui.VaultHost(pane)
+        PdfPasswordHost(pane)
         if (pane.pdfConflict != null) {
             com.xnotes.ui.SheetDialog(
                 title = stringResource(R.string.pdf_changed_title),
@@ -1428,7 +1484,7 @@ private fun EditorScreen(
                         val uri = guarded.currentUri
                         if (uri != null) {
                             // Off-thread: what the prompt was guarding runs once the bytes have landed.
-                            guarded.saveToThen(uri) { action() }
+                            guarded.saveToThen(uri) { ok -> if (ok) action() }
                         } else {
                             pendingAfterSave = action
                             launchSaveAs(guarded)
@@ -1460,7 +1516,8 @@ private fun EditorScreen(
     // Tapping a note reads it off-thread (editor.opening). Only show the spinner once the read has run
     // long enough to matter, so opening a small note never flashes a dialog; a big PDF gets the loader.
     var showOpening by remember { mutableStateOf(false) }
-    val opening = editor.opening || editor.secondary?.opening == true
+    val opening = (editor.opening && editor.pdfPasswordRequest == null) ||
+        editor.secondary?.let { it.opening && it.pdfPasswordRequest == null } == true
     LaunchedEffect(opening) {
         if (opening) { delay(160); showOpening = opening } else showOpening = false
     }
@@ -1564,6 +1621,8 @@ private class PaneActions(
     val onImportTemplate: () -> Unit,
     val onTemplateFromImage: (com.xnotes.core.template.TemplateKind) -> Unit,
     val onSharePages: (Editor, List<Int>, Boolean) -> Unit,
+    val onSavePdfAs: (Editor) -> Unit,
+    val onExportOpenPdf: (Editor) -> Unit,
     val onSavePagesAsPdf: (Editor, List<Int>) -> Unit,
     val onSavePagesAsImages: (Editor, List<Int>) -> Unit,
     val onInsertPdf: (Editor, Int) -> Unit,
@@ -1940,7 +1999,9 @@ private fun EditorPane(
                             panel(if (floatingPanel) clear.padding(8.dp) else clear)
                         }
                         if (menus == null) com.xnotes.ui.glass.GlassMenuLayer(glassMenus)
-                        if (editor.hasPdf) com.xnotes.ui.PdfToolsOverlay(editor) { actions.onInsertPdf(editor, it) }
+                        if (editor.hasPdf) com.xnotes.ui.PdfToolsOverlay(
+                            editor, actions.onSavePdfAs, actions.onExportOpenPdf,
+                        ) { actions.onInsertPdf(editor, it) }
                     }
                 }
                 }

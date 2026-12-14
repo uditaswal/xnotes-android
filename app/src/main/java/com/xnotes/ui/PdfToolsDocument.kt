@@ -1,7 +1,5 @@
 package com.xnotes.ui
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,14 +11,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.xnotes.R
-import com.xnotes.core.util.NameTemplate
-import com.xnotes.platform.PdfOcr
 import com.xnotes.platform.PdfPageOps
+import com.xnotes.platform.PdfOcr
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -92,70 +88,5 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, onDismiss: () -> Unit
 }
 
 @Composable
-internal fun PdfToolsPasswordDialog(editor: Editor, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val document = remember(editor) { editor.state.document }
-    val version = remember(editor) { editor.contentVersion }
-    var password by remember { mutableStateOf("") }
-    var confirmation by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var failed by remember { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
-        if (uri == null) {
-            busy = false
-        } else {
-            val secret = password
-            password = ""
-            confirmation = ""
-            scope.launch {
-                val saved = withContext(Dispatchers.IO) {
-                    val stopped = {
-                        !isActive ||
-                            editor.state.document !== document || editor.contentVersion != version
-                    }
-                    PdfPageOps.saveProtectedCopy(context, uri, secret, stopped) { out ->
-                        editor.exportPagesToPdf(document.pages.indices.toList(), out, isCancelled = stopped)
-                    }
-                }
-                busy = false
-                if (saved) {
-                    editor.message = context.getString(R.string.pdf_tools_password_saved)
-                    onDismiss()
-                } else {
-                    failed = true
-                }
-            }
-        }
-    }
-    val close: () -> Unit = { if (!busy) onDismiss() }
-    val valid = password.isNotBlank() && password == confirmation &&
-        password.toByteArray(Charsets.UTF_8).size <= 127
-    SheetDialog(
-        title = stringResource(R.string.pdf_tools_password),
-        text = stringResource(when {
-            failed -> R.string.pdf_tools_password_failed
-            busy -> R.string.pdf_tools_password_saving
-            else -> R.string.pdf_tools_password_help
-        }),
-        onDismiss = close,
-        foot = {
-            if (!busy) {
-                ConfirmButtons(stringResource(R.string.pdf_tools_password_save), close, enabled = valid) {
-                    failed = false
-                    busy = true
-                    picker.launch(NameTemplate.sanitize(editor.title).take(100) + "-protected.pdf")
-                }
-            }
-        },
-    ) {
-        if (!busy) {
-            DialogField(password, { password = it }, label = stringResource(R.string.pdf_tools_password), password = true)
-            DialogField(
-                confirmation, { confirmation = it },
-                label = stringResource(R.string.pdf_tools_password_repeat),
-                password = true,
-            )
-        }
-    }
-}
+internal fun PdfToolsPasswordDialog(editor: Editor, onDismiss: () -> Unit) =
+    PdfPasswordTool(editor, onDismiss)

@@ -1035,6 +1035,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pdfcraft-crypt"
+version = "0.23.1"
+source = "git+https://github.com/storytold/pdfcraft?rev=fcbf3af54b68511e4baa312036364c8ea4fa7d3b#fcbf3af54b68511e4baa312036364c8ea4fa7d3b"
+dependencies = [
+ "craft-pdf",
+]
+
+[[package]]
 name = "pdfcraft-edit"
 version = "0.23.1"
 source = "git+https://github.com/storytold/pdfcraft?rev=fcbf3af54b68511e4baa312036364c8ea4fa7d3b#fcbf3af54b68511e4baa312036364c8ea4fa7d3b"
@@ -1958,6 +1966,7 @@ dependencies = [
  "jni",
  "pdfcraft-annot",
  "pdfcraft-cos",
+ "pdfcraft-crypt",
  "pdfcraft-edit",
  "pdfcraft-model",
  "pdfcraft-ocr",

@@ -15,7 +15,7 @@ object PdfiumNative {
     @JvmStatic external fun nativeInit()
 
     /** Opens the PDF at [path]: a handle, or 0. [out] receives the FPDF_ERR_* code, then the page count. */
-    @JvmStatic external fun nativeOpen(path: String, out: IntArray): Long
+    @JvmStatic external fun nativeOpen(path: String, out: IntArray, password: ByteArray?): Long
 
     @JvmStatic external fun nativeClose(doc: Long)
 

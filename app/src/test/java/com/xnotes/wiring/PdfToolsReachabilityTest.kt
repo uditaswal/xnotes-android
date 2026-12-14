@@ -7,7 +7,7 @@ class PdfToolsReachabilityTest {
     @Test fun pdfToolsIsPinnedToTheProductionToolbar() {
         assertTrue(Reachability.mentions("EditorActivity.kt", "Toolbar("))
         assertTrue(Reachability.mentions("Toolbar.kt", "if (editor.hasPdf) PdfToolsButton(editor)"))
-        assertTrue(Reachability.mentions("EditorActivity.kt", "if (editor.hasPdf) com.xnotes.ui.PdfToolsOverlay(editor)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "if (editor.hasPdf) com.xnotes.ui.PdfToolsOverlay("))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "editor.pdfToolsDocument = editor.state.document"))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "if (hub)"))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfToolsSheet(canSplit"))
@@ -19,7 +19,7 @@ class PdfToolsReachabilityTest {
             "PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SPLIT",
             "PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE",
             "PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT",
-            "R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD)",
+            "R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.SAVE_AS, PdfTool.EXPORT)",
         )
         for (group in groups) assertTrue(group, Reachability.mentions("PdfToolsHub.kt", group))
 
@@ -51,7 +51,7 @@ class PdfToolsReachabilityTest {
         assertTrue(Reachability.mentions("PdfToolsPages.kt", "editor.openPdfToolsEditor(index, redact)"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "com.xnotes.ui.PdfEditScreen(editor)"))
         assertTrue(Reachability.mentions("PdfToolsDocument.kt", "ocr.run(target.first, key)"))
-        assertTrue(Reachability.mentions("PdfToolsDocument.kt", "PdfPageOps.saveProtectedCopy("))
+        assertTrue(Reachability.mentions("PdfToolsDocument.kt", "PdfPasswordTool("))
     }
 
     @Test fun pageThumbnailMenusStillUseTheSharedDialogs() {

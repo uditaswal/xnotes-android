@@ -247,6 +247,7 @@ internal fun DialogField(
     onDone: (() -> Unit)? = null,
     onEscape: (() -> Unit)? = null,
     password: Boolean = false,
+    showPassword: Boolean = false,
 ) {
     val palette = LocalPalette.current
     val focus = remember { FocusRequester() }
@@ -283,7 +284,7 @@ internal fun DialogField(
                 lines == 1 -> KeyboardOptions(imeAction = ImeAction.Done)
                 else -> KeyboardOptions.Default
             },
-            visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = if (password && !showPassword) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
             cursorBrush = SolidColor(palette.accent.toComposeColor()),
             decorationBox = { inner ->
@@ -329,6 +330,7 @@ internal fun DialogField(
     onDone: (() -> Unit)? = null,
     onEscape: (() -> Unit)? = null,
     password: Boolean = false,
+    showPassword: Boolean = false,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     DialogField(
@@ -345,6 +347,7 @@ internal fun DialogField(
         onDone = onDone,
         onEscape = onEscape,
         password = password,
+        showPassword = showPassword,
     )
 }
 
