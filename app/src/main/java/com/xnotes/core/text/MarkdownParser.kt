@@ -115,6 +115,9 @@ object MarkdownParser {
     /** LaTeX's page breaks, which is how markdown headed for print writes one. */
     private val PAGE_BREAK = Regex("\\s*\\\\(pagebreak|newpage)\\s*")
 
+    /** `[!kind]`, then optionally `+` or `-` and a title: Obsidian's foldable callout. */
+    private val CALLOUT_HEAD = Regex("^\\[!([A-Za-z]+)]([+-])?(?:\\s+(.*))?$")
+
     private val parser by lazy { parserFor(portable = false) }
     private val portableParser by lazy { parserFor(portable = true) }
 
@@ -162,6 +165,9 @@ object MarkdownParser {
         /** The quote or callout being read, which what is emitted goes into where it may. */
         private var quote: FlowQuote? = null
 
+        /** The toggle block the callout just recognised is, until [quoted] takes it up (see Folding.kt). */
+        private var toggleHead: FlowQuote? = null
+
         /** Everything emitted; a break with nothing after it still breaks, on an empty line. */
         fun finish(): List<Paragraph> {
             if (pendingBreak) emit(Paragraph())
@@ -177,7 +183,7 @@ object MarkdownParser {
             // two, and what follows goes into a fresh quote of the same kind.
             quote?.let { q ->
                 val alone = p.codeLang != null || p.rule || p.table != null || (p.runs.size == 1 && p.runs[0].style.mathDisplay)
-                if (alone) quote = FlowQuote(q.kind) else p.quote = q
+                if (alone) quote = FlowQuote(q.kind, q.toggle, q.title, q.startsFolded) else p.quote = q
             }
             paras += p
         }
@@ -185,7 +191,7 @@ object MarkdownParser {
         /** [node]'s blocks inside one new quote, or callout of [kind]; one inside another joins it. */
         private fun quoted(node: Node, kind: CalloutKind?, indent: Int) {
             val outer = quote
-            if (outer == null || kind != null) quote = FlowQuote(kind ?: outer?.kind)
+            if (outer == null || kind != null) quote = toggleHead?.takeIf { kind != null }?.also { toggleHead = null } ?: FlowQuote(kind ?: outer?.kind)
             val before = paras.size
             blocks(node, indent, gaps = true)
             if (portable && kind != null && paras.size == before) emit(Paragraph(indent = indent))
@@ -274,13 +280,19 @@ object MarkdownParser {
             val paragraph = node.firstChild as? MdParagraph ?: return null
             val marker = paragraph.firstChild as? Text ?: return null
             val raw = marker.literal
-            if (!raw.startsWith("[!") || !raw.endsWith(']')) return null
-            val kind = CalloutKind.fromId(raw.substring(2, raw.length - 1)) ?: return null
+            val head = CALLOUT_HEAD.matchEntire(raw) ?: return null
+            val kind = CalloutKind.fromId(head.groupValues[1]) ?: return null
+            // `[!note]- Title` or `+` is a toggle block; a title with no fold sign is not a callout.
+            val sign = head.groupValues[2]
+            val title = head.groupValues[3].trim().takeIf { it.isNotEmpty() }
+            if (sign.isEmpty() && title != null) return null
+            val toggle = if (sign.isEmpty()) null else FlowQuote(kind, toggle = true, title = title, startsFolded = sign == "-")
             when (val next = marker.next) {
                 null -> paragraph.unlink()
                 is SoftLineBreak, is HardLineBreak -> { marker.unlink(); next.unlink() }
                 else -> return null
             }
+            toggleHead = toggle
             return kind
         }
 

@@ -47,7 +47,15 @@ enum class CalloutKind(val id: String, val title: String) {
  * neighbouring paragraphs holding the same one, so two callouts of one kind side
  * by side stay two. Immutable, so a kind never changes under a paragraph.
  */
-class FlowQuote(val kind: CalloutKind? = null)
+class FlowQuote(
+    val kind: CalloutKind? = null,
+    /** A toggle block: a callout with a chevron whose body can be folded away, written `[!note]- Title`. */
+    val toggle: Boolean = false,
+    /** A toggle's own title in place of its kind's name; null shows the kind's name. */
+    val title: String? = null,
+    /** Whether a toggle starts folded on a fresh view, which is what `-` after the marker says. */
+    val startsFolded: Boolean = toggle,
+)
 
 /**
  * Immutable character style for a run. Nullable fields inherit the flow defaults

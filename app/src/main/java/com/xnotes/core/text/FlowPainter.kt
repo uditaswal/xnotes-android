@@ -4,6 +4,7 @@ import com.xnotes.core.geometry.Pt
 import com.xnotes.core.geometry.Rect
 import com.xnotes.core.model.Rgba
 import com.xnotes.core.pal.Mark
+import com.xnotes.core.pal.Pen
 import com.xnotes.core.pal.Renderer
 
 /**
@@ -64,6 +65,9 @@ object FlowPainter {
             if (t.bottom < region.top || t.top > region.bottom) continue
             paintCalloutTitle(r, frame, t)
         }
+        if (chrome) for (c in page.folds) {
+            if (c.hit.bottom >= region.top && c.hit.top <= region.bottom) paintFold(r, frame, c)
+        }
         for (e in page.embeds) FlowEmbedPainter.paint(r, frame, e, region)
         val covered = if (page.embeds.isEmpty()) emptySet() else page.embedCovered
         for (line in bands?.lines?.visible(region) ?: page.lines.asSequence()) {
@@ -105,9 +109,21 @@ object FlowPainter {
         }
     }
 
+    /** A fold chevron: pointing right while folded, down while open, in a quiet tone of the text colour. */
+    private fun paintFold(r: Renderer, frame: FlowFrame, c: FoldChevron) {
+        val b = c.box
+        val cx = b.x + b.w / 2.0
+        val cy = b.y + b.h / 2.0
+        val a = b.w * 0.2
+        val pts = if (c.folded) listOf(Pt(cx - a * 0.6, cy - a), Pt(cx + a * 0.6, cy), Pt(cx - a * 0.6, cy + a))
+        else listOf(Pt(cx - a, cy - a * 0.6), Pt(cx, cy + a * 0.6), Pt(cx + a, cy - a * 0.6))
+        r.strokePolyline(pts, Pen(frame.defaultColor.withAlpha(FOLD_ALPHA), (b.w / 8.0).coerceAtLeast(1.2), cosmetic = false))
+    }
+
     /** A callout's icon and title, in its colour. */
     private fun paintCalloutTitle(r: Renderer, frame: FlowFrame, t: CalloutTitle) {
         val color = calloutColor(t.kind, frame)
+        if (t.bare) r.fillRect(Rect(t.x - FlowLayout.QUOTE_INSET_PX, t.top, QUOTE_BAR, t.bottom - t.top), color)
         if (r.writesText) r.beginMark(Mark.Decoration)
         val s = t.iconSize
         CalloutIcons.paint(r, t.kind, t.x, t.baseline - s * ICON_RISE, s, color)
@@ -423,6 +439,9 @@ object FlowPainter {
 
     /** A quote's bar: this wide, and for a plain quote the text colour toned down this far. */
     internal const val QUOTE_BAR = 4.0
+
+    /** How strong a fold chevron draws against the text. */
+    private const val FOLD_ALPHA = 140
     private const val QUOTE_ALPHA = 90
 
     /** How much of a callout icon stands above its title's baseline. */

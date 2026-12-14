@@ -31,7 +31,13 @@ object MarkdownWriter {
             if (p.quote !== quote) {
                 if (out.isNotEmpty() && !out.endsWith("\n\n")) out.append('\n')
                 quote = p.quote
-                quote?.kind?.let { line("[!${it.id}]") }
+                quote?.kind?.let { kind ->
+                    val toggle = quote?.takeIf { it.toggle }
+                    // A toggle block is Obsidian's foldable callout: `[!note]- Title`.
+                    val fold = if (toggle == null) "" else (if (toggle.startsFolded) "-" else "+") +
+                        (toggle.title?.replace('\n', ' ')?.trim()?.takeIf { it.isNotEmpty() }?.let { " $it" } ?: "")
+                    line("[!${kind.id}]$fold")
+                }
                 lists.clear()
                 numbers.clear()
             }

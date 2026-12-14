@@ -502,6 +502,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private class PublishedFlow(val frame: FlowFrame, val indexOf: Map<Page, Int>)
     private val flowLayout = FlowLayout(textMeasurer, com.xnotes.platform.MathRendering)
 
+    /** What this view has folded in the typed note: per device, never written to the file. */
+    internal val folds: com.xnotes.core.text.FoldState get() = flowLayout.folds
+
     private val treeSitter = com.xnotes.platform.TreeSitterHighlighter(appContext)
     private val highlighter: com.xnotes.core.text.CodeHighlighter? =
         treeSitter.takeIf { com.xnotes.platform.TreeSitterNative.loaded }
@@ -1239,6 +1242,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
         }
         ctrl.onLink = ::activateFlowLink
+        ctrl.onFold = { foldTapped(it) }
         ctrl.onPastedTable = { range, text ->
             range == ctrl.selection.normalized() && tryPasteTable(text)
         }
@@ -4043,6 +4047,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Makes [hit] the current match and brings it into view. */
     fun showSearchHit(hit: SearchHit) {
         searchCurrent = hit
+        unfoldForHit(hit)
         searchReveal = false
         searchTints.show(searchResults, hit)
         searchTints.reveal(hit)
@@ -4069,6 +4074,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (searchCurrent != null) searchKeep = null
         }
         val current = searchCurrent
+        current?.let { unfoldForHit(it) }
         searchTints.show(r, current)
         if (searchReveal && current != null) {
             searchReveal = false
@@ -10392,13 +10398,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * Put the selected paragraph(s) in one new quote, or callout of [kind]. A paragraph already
      * in one is left as it is: a callout's kind is set when it is made and never changed.
      */
-    fun flowStartQuote(kind: com.xnotes.core.text.CalloutKind?) {
+    fun flowStartQuote(kind: com.xnotes.core.text.CalloutKind?, toggle: Boolean = false) {
         if (flowText.box != null) return // a text box holds none of these
         val flow = liveFlow
         val sel = flowText.selection.normalized()
         val paras = (sel.start.para..sel.end.para).mapNotNull { flow.paragraphs.getOrNull(it) }
         if (paras.any { it.quote != null }) return
-        val quote = com.xnotes.core.text.FlowQuote(kind)
+        val quote = if (toggle) newToggleQuote() else com.xnotes.core.text.FlowQuote(kind)
         flowParaOp { if (it.table == null && it.codeLang == null && !it.rule) it.quote = quote }
     }
 
