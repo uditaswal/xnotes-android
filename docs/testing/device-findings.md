@@ -21,7 +21,7 @@ Each entry says what failed, the cause, the fix, and the test that now guards it
 - Selecting or committing a cell leaves the bar empty. It should show the cell's raw content
   (for example `=A1*B1+1`). Cell values and formulas themselves calculate correctly.
 
-## Verified working on a phone (Redmi Note 10, 1080x2400)
+## Verified working on a phone (1080x2400 phone)
 
 - App installs and launches; first-run folder choice; App storage explorer.
 - New-document menu lists New spreadsheet; the Typed note flow offers the bundled templates.

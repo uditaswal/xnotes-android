@@ -20,8 +20,8 @@ Two or three agents work at once, so memory is the scarce resource.
 
 ## 2. Branches and worktrees
 
-- Integration branch: `feat/lawyer-suite`. Each task works on its own `feat/<topic>` branch in
-  its own git worktree under `../xnotes-wt/<topic>`, made from `feat/lawyer-suite`.
+- Integration branch: `feat/pro-suite`. Each task works on its own `feat/<topic>` branch in
+  its own git worktree under `../xnotes-wt/<topic>`, made from `feat/pro-suite`.
 - Branch names are `feat/<topic>` only. They never contain `codex`, `claude`, `ai` or an agent
   name.
 - Stay inside the files your task owns (see the table in section 5). If you must touch a
