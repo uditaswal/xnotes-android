@@ -147,6 +147,7 @@ internal fun ColumnScope.MarkdownNoteInfo(editor: Editor, showHeader: Boolean = 
         PanelGap()
     }
     PanelCard {
+        NoteAppearanceRows(editor)
         if (!editor.readOnly) {
             NavRow(stringResource(R.string.markdown_add_attachment), "", onClick = { picker.launch(arrayOf("*/*")) }) {
                 Icon(XnotesIcons.paperclip, null)

@@ -337,6 +337,8 @@ internal fun ExplorerTreePanel(
             TreeButton(XnotesIcons.close, stringResource(R.string.explorer_hide_tree)) { onClose() }
         }
         NavHairline()
+        NavQuickSwitcherRow()
+        NavFavourites(editor, root, revision, currentUri) { uri -> onOpenNote(uri) }
         if (tabsSection != null) {
             tabsSection()
             NavHairline()
@@ -507,7 +509,7 @@ private fun TreeEntry(
                 onClick = onExpand,
             )
         } else Spacer(Modifier.width(36.dp))
-        Icon(kindIcon(entryKind(entry)), null, Modifier.size(17.dp),
+        NoteGlyph(entry, Modifier.size(17.dp),
             tint = entry.color?.let { codeTint(it, palette) } ?: if (active) nav.text.toComposeColor() else nav.textDim.toComposeColor())
         Text(
             if (entry.isDir) entry.name else DocumentKind.stripSuffix(entry.name),
@@ -521,6 +523,7 @@ private fun TreeEntry(
             TreeButton(XnotesIcons.more, stringResource(R.string.more_for, entry.name)) { menu = true }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 VaultEntryMenu(editor, entry) { menu = false }
+                FavouriteMenuItem(editor, entry) { menu = false }
                 MenuItem(stringResource(R.string.rename), XnotesIcons.edit, onClick = { menu = false; onRename() })
             }
         }

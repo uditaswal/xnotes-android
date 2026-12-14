@@ -1022,6 +1022,7 @@ private fun VerticalScrollbar(listState: LazyListState, modifier: Modifier = Mod
 
 @Composable
 private fun ContentsTab(editor: Editor) {
+    if (editor.openIsMarkdown) { TypedNoteContents(editor); return }
     val palette = LocalPalette.current
     // tocVersion bumps when the off-thread outline parse lands (and to empty on document swap).
     val version = editor.tocVersion

@@ -392,6 +392,7 @@ internal fun Modifier.registered(
 @Composable
 internal fun OpenMark(b: ExplorerBody, e: BrowseEntry, gap: Dp = 7.dp) {
     VaultBadge(b.editor, e, Modifier.padding(end = 4.dp))
+    NoteIconMark(e)
     if (!b.isOpen(e)) return
     val said = stringResource(R.string.tab_open_mark)
     Box(

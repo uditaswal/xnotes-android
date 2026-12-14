@@ -108,6 +108,9 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
         wake.trySend(Unit)
     }
 
+    /** Every indexed note's address and file name under [tree], for the quick switcher; empty until it is scanned. */
+    fun names(tree: String): List<Pair<String, String>> = if (tree != root) emptyList() else index.names(tree)
+
     fun search(tree: String, query: String): List<SearchHit> {
         if (tree != root) return emptyList()
         // A deleted, moved or newly sealed file can still have an old row while a write is queued.

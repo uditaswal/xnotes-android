@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Quick switcher -->
+    <string name="quick_switcher">Quick switcher</string>
+    <string name="quick_switcher_hint">Find a note or run an action</string>
+    <string name="quick_switcher_none">Nothing matches.</string>
+    <string name="quick_switcher_no_folder">Choose a notes folder to find notes by name.</string>
+    <string name="quick_switcher_recent">Recent</string>
+    <string name="quick_switcher_actions">Actions</string>
+    <string name="quick_switcher_notes">Notes</string>
+    <string name="quick_action_new_typed_note">New typed note</string>
+    <string name="quick_action_home">Go to Home</string>
+    <string name="quick_action_files">Show the files drawer</string>
+    <string name="quick_new_failed">Couldn’t create the note.</string>
+
+    <!-- Favourites in the files drawer -->
+    <string name="nav_favourites">Favourites</string>
+    <string name="nav_add_favourite">Add to favourites</string>
+    <string name="nav_remove_favourite">Remove from favourites</string>
+    <string name="nav_favourite_failed">Couldn’t change favourites.</string>
+
+    <!-- Note icon and cover -->
+    <string name="note_appearance_add_icon">Add icon</string>
+    <string name="note_appearance_change_icon">Change icon</string>
+    <string name="note_appearance_remove_icon">Remove icon</string>
+    <string name="note_appearance_add_cover">Add cover</string>
+    <string name="note_appearance_change_cover">Change cover</string>
+    <string name="note_appearance_remove_cover">Remove cover</string>
+    <string name="note_appearance_pick_icon">Pick an icon</string>
+    <string name="note_appearance_pick_cover">Pick a cover</string>
+    <string name="note_appearance_cover_image">Choose an image</string>
+    <string name="note_appearance_cover_colours">Colours</string>
+    <string name="note_appearance_icon_field">Type or paste an emoji</string>
+    <string name="note_appearance_saved_failed">Couldn’t save the change.</string>
+    <string name="note_appearance_cover_description">Cover</string>
+
+    <!-- Contents of a typed note -->
+    <string name="typed_note_contents_empty">Headings you add to this note appear here.</string>
+</resources>

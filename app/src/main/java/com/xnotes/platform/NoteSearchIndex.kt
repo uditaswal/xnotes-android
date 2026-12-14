@@ -97,6 +97,13 @@ internal class NoteSearchIndex(context: Context) :
         stale.forEach { remove(db, it) }
     }
 
+    /** The address and file name of every indexed note under [root], for finding a note by its name. */
+    fun names(root: String): List<Pair<String, String>> = readableDatabase.rawQuery(
+        "SELECT uri, name FROM notes WHERE root=?", arrayOf(root),
+    ).use { rows ->
+        buildList { while (rows.moveToNext()) add(rows.getString(0) to rows.getString(1)) }
+    }
+
     fun search(root: String, input: String, limit: Int = 60): List<SearchHit> {
         val match = NoteSearchQuery.toMatch(input) ?: return emptyList()
         return readableDatabase.rawQuery(

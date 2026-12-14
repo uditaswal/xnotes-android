@@ -123,6 +123,7 @@ internal fun TypedNotePane(
                         }
                         if (onClose != null) ToolbarIcon(XnotesIcons.close, stringResource(R.string.close_pane), onClick = onClose)
                     }
+                    NoteCoverAndIcon(editor)
                     TypedNoteHeader(editor)
                     Box(
                         Modifier.fillMaxWidth().weight(1f).clipToBounds().testTag("typed-note-body"),

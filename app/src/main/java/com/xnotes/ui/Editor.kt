@@ -193,6 +193,8 @@ data class BrowseEntry(
     val created: Long = 0,
     val parentDocId: String = "",
     val color: Rgba? = null,
+    /** The emoji a typed note carries in its frontmatter, drawn in place of the kind icon. */
+    val icon: String? = null,
 )
 
 /** Every note and canvas under a folder, and the names of the folders they sit in, by document id. */
@@ -7608,10 +7610,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val now = System.currentTimeMillis()
         createdStore.stampMissing(out.associate { documentKey(it.documentUri) to (com.xnotes.core.util.DocKeys.inferCreated(now, it.modified) ?: now) })
         val withCreated = out.map {
-            val colour = if (DocumentKind.ofName(it.name) == DocumentKind.MARKDOWN && !it.isDir) {
-                markdownNotes.metadata(it.documentUri, it.modified, it.size).colour
-            } else colors[it.name]
-            it.copy(created = createdStore.get(documentKey(it.documentUri)) ?: now, color = colour)
+            val meta = if (DocumentKind.ofName(it.name) == DocumentKind.MARKDOWN && !it.isDir) {
+                markdownNotes.metadata(it.documentUri, it.modified, it.size)
+            } else null
+            val colour = if (meta != null) meta.colour else colors[it.name]
+            it.copy(created = createdStore.get(documentKey(it.documentUri)) ?: now, color = colour, icon = meta?.icon)
         }
         val result = withCreated.sortedWith(explorerComparator(explorerView.sortKey, explorerView.descending) { it.created })
         browseCache["$treeUri|$parentDocId"] = result
@@ -7826,9 +7829,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         markdownPins = pinned.mapTo(mutableSetOf()) { documentKey(it.second.uri.toString()) }
         for ((parent, entry) in pinned) {
             val uri = entry.uri.toString()
-            val colour = markdownNotes.metadata(uri, entry.modified, entry.bytes).colour
+            val meta = markdownNotes.metadata(uri, entry.modified, entry.bytes)
             out += BrowseEntry(entry.name, uri, false, entry.bytes, entry.modified,
-                created = createdStore.get(documentKey(uri)) ?: entry.modified, parentDocId = parent, color = colour)
+                created = createdStore.get(documentKey(uri)) ?: entry.modified, parentDocId = parent, color = meta.colour, icon = meta.icon)
         }
         return out.distinctBy { documentKey(it.documentUri) }
     }

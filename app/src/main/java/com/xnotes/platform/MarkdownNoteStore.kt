@@ -34,7 +34,7 @@ internal class MarkdownNoteStore(private val context: Context, private val image
     private val imageCodec = AndroidImageCodec()
     private val metadata = android.util.LruCache<String, MarkdownMetadata>(512)
 
-    data class MarkdownMetadata(val colour: Rgba? = null, val pinned: Boolean = false)
+    data class MarkdownMetadata(val colour: Rgba? = null, val pinned: Boolean = false, val icon: String? = null)
 
     internal data class Entry(val uri: Uri, val id: String, val name: String, val folder: Boolean, val modified: Long, val bytes: Long)
 
@@ -66,7 +66,10 @@ internal class MarkdownNoteStore(private val context: Context, private val image
         val key = "$uri@$modified:$bytes"
         if (modified > 0) metadata.get(key)?.let { return it }
         val source = readHeader(uri)
-        val result = MarkdownMetadata(Rgba.fromHex(source?.setting("colour")), source?.setting("pinned") == "true")
+        val result = MarkdownMetadata(
+            Rgba.fromHex(source?.setting("colour")), source?.setting("pinned") == "true",
+            com.xnotes.core.md.NoteAppearance.cleanIcon(source?.setting(com.xnotes.core.md.NoteAppearance.ICON_KEY)),
+        )
         if (modified > 0) metadata.put(key, result)
         return result
     }

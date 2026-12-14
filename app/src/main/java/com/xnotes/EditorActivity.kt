@@ -269,6 +269,11 @@ class EditorActivity : ComponentActivity() {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) tabs.reopenClosed()
             return true
         }
+        // Ctrl/Cmd+K opens the quick switcher, wherever the keyboard is.
+        if (event.keyCode == KeyEvent.KEYCODE_K && (event.isCtrlPressed || event.isMetaPressed) && !event.isShiftPressed) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) com.xnotes.ui.QuickSwitcher.toggle()
+            return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -1411,6 +1416,7 @@ private fun EditorScreen(
     pdfOutputRequest?.let { request ->
         key(request) { PdfPasswordOutputDialog(request, onDismiss = { pdfOutputRequest = null }) }
     }
+    com.xnotes.ui.QuickSwitcherHost(editor, ::openTreeFile)
     // A PDF another app has written to since xnotes last did: which version it opens as is asked first.
     listOfNotNull(editor, editor.secondary).forEach { pane ->
         com.xnotes.ui.VaultHost(pane)
