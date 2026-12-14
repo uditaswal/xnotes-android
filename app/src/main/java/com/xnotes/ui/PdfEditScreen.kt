@@ -77,7 +77,7 @@ internal fun PdfEditScreen(editor: Editor) {
         onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
     ) {
-        PdfEditContent(editor, target.first, target.second, close)
+        PdfEditContent(editor, target.first, target.second, editor.pdfEditStartsInRedact, close)
     }
 }
 
@@ -153,11 +153,11 @@ private class PdfEditModel(val file: File, val pdfPage: Int) {
 }
 
 @Composable
-private fun PdfEditContent(editor: Editor, file: File, pdfPage: Int, close: () -> Unit) {
+private fun PdfEditContent(editor: Editor, file: File, pdfPage: Int, redact: Boolean, close: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
-    val model = remember(file, pdfPage) { PdfEditModel(file, pdfPage) }
+    val model = remember(file, pdfPage, redact) { PdfEditModel(file, pdfPage).apply { redactMode = redact } }
     var confirmRedact by remember { mutableStateOf(false) }
 
     /** Runs [work] off the main thread with the busy flag up, and shows its failure instead of crashing. */

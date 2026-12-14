@@ -114,6 +114,7 @@ fun Toolbar(
     // Pinned outside the scrolling strip, so closing a split pane is always one tap away.
     ToolbarFrame(
         trailing = {
+            if (editor.hasPdf) PdfToolsButton(editor)
             onClosePane?.let {
                 ClosePaneButton(it)
                 BarEndGap()

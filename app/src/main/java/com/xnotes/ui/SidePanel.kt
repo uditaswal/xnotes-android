@@ -760,7 +760,7 @@ private fun PageContextMenu(
                 }
                 MenuItem(stringResource(R.string.insert_pdf), XnotesIcons.importDoc, onClick = { onInsertPdf(index); onDismiss() })
                 if (isPdf && com.xnotes.platform.PdfKit.available) {
-                    MenuItem(stringResource(R.string.pdf_edit_menu), XnotesIcons.edit, onClick = { onDismiss(); editor.pdfEditPage = index })
+                    MenuItem(stringResource(R.string.pdf_edit_menu), XnotesIcons.edit, onClick = { onDismiss(); editor.openPdfToolsEditor(index, redact = false) })
                 }
                 MenuItem(stringResource(R.string.duplicate), XnotesIcons.duplicate, onClick = { onDismiss(); editor.duplicatePages(one) })
                 MenuItem(stringResource(R.string.copy), XnotesIcons.copy, onClick = { editor.copyPages(one); onDismiss() })

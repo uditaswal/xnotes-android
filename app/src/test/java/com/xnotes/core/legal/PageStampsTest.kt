@@ -2,6 +2,7 @@ package com.xnotes.core.legal
 
 import com.xnotes.core.geometry.Pt
 import com.xnotes.core.geometry.Rect
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,6 +15,19 @@ class PageStampsTest {
         assertEquals("CASE-98", bates.label(0))
         assertEquals("CASE-100", bates.label(2))
         assertEquals("CASE-0009", BatesNumbering("CASE-", 9, 4).label(0))
+    }
+
+    @Test fun batesNumbersForThreePagesStartAtTheEnteredNumber() {
+        val bates = BatesNumbering("ABC", 1, 6)
+        assertEquals(listOf("ABC000001", "ABC000002", "ABC000003"), (0..2).map(bates::label))
+    }
+
+    @Test fun stampTrimsCustomTextAndAppendsAnOptionalDate() {
+        val date = LocalDate.of(2026, 12, 14)
+        assertEquals("RECEIVED 2026-12-14", pageStampText(" RECEIVED ", date))
+        assertEquals("For review", pageStampText(" For review ", null))
+        assertEquals("2026-12-14", pageStampText(" ", date))
+        assertEquals("", pageStampText(" ", null))
     }
 
     @Test fun detectsSequenceOverflow() {
@@ -32,6 +46,7 @@ class PageStampsTest {
 
     @Test fun splitAcceptsDisjointRangesInRequestedOrder() {
         assertEquals(listOf(4..5, 0..1, 3..3), parseSplitRanges("5-6, 1-2, 4", 6))
+        assertEquals(listOf(0..1, 2..2), parseSplitRanges("1–2 / 3", 3))
         assertNull(parseSplitRanges("1-3, 3-5", 6))
         assertNull(parseSplitRanges("1-3", 6))
         assertNull(parseSplitRanges("1-3, 7", 6))

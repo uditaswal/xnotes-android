@@ -2338,6 +2338,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     var sheetOpen by mutableStateOf<android.net.Uri?>(null)
 
     var pdfEditPage by mutableStateOf<Int?>(null)
+    internal var pdfEditStartsInRedact = false
+    internal var pdfToolsDocument by mutableStateOf<Document?>(null)
 
     /** The note's PDF file and the PDF page that note page [notePage] shows, null for a page of no PDF. */
     fun pdfEditTarget(notePage: Int): Pair<java.io.File, Int>? {
@@ -2356,6 +2358,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun pdfReplaced() {
         rebuildPdfSource()
         state.document.dirty = true
+        refreshContent()
+        view.requestRender()
     }
 
     private fun rebuildPdfSource() {
@@ -2823,6 +2827,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         insertImageAt(bytes, null, page, 0.28)
     }
 
+    internal fun placePdfImage(page: Page, bytes: ByteArray) {
+        if (!hasPdf || readOnly || pageIndexOf(page) < 0) return
+        insertImageAt(bytes, null, page, 0.6)
+    }
+
     /** Insert an image, centred on [atContent] (or on the target page when null). */
     fun insertImageAt(bytes: ByteArray, atContent: com.xnotes.core.geometry.Pt?) =
         insertImageAt(bytes, atContent, null, 0.6)
@@ -2870,6 +2879,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         history.push(AddItem(page, item))
         state.document.dirty = true
         refreshContent()
+        if (target != null) controller.selectPlaced(index, listOf(item))
         view.requestRender()
     }
 
@@ -8677,7 +8687,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Insert a writable sheet among the source-backed pages. */
     internal fun insertPdfSheet(reference: Page, before: Boolean, template: String) {
         val index = pageIndexOf(reference)
-        if (!hasPdf || index < 0 || (before && reference.cover)) return
+        if (!hasPdf || readOnly || index < 0 || (before && reference.cover)) return
         TemplateLibrary.embed(state.document, template, imageDir)
         val at = insertBlankPageAt(index + if (before) 0 else 1, index, PageStyle(template = template))
         goToPage(at)
