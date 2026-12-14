@@ -1048,6 +1048,22 @@ private fun EditorScreen(
         }
     }
 
+    // Share ▸ Smaller copy: the PDF compressed for sending, behind the export dialog while it works.
+    fun shareSmallerPdf(uriStr: String) {
+        val stem = stemOf(uriStr)
+        val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
+        freshenThen(listOf(uriStr)) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { exportCancel = cancel }
+            val made = com.xnotes.ui.smallerPdfForShare(context, stem, { o -> editor.copyFileTo(uriStr, o) },
+                { p -> if (exportCancel === cancel) exportProgress = p?.let { ExportProgress(it.coerceIn(0, 999), -1, "page") } }, { cancel.get() })
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (exportCancel === cancel) exportProgress = null
+                made.message?.let { editor.message = it }
+                made.file?.let { f -> runCatching { launchShare(f, stem, "application/pdf") }.onFailure { editor.message = context.getString(R.string.err_share_note) } }
+            }
+        }
+    }
+
     // Share several stored files at once, each as the bundle it is (no PDF render for a batch).
     fun shareFiles(uris: List<String>) {
         if (uris.isEmpty()) return
@@ -1237,9 +1253,9 @@ private fun EditorScreen(
                 onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
                 onOpenFile = { uri -> openTreeFile(uri) },
                 onPickRoot = { pickRootLauncher.launch(null) },
-                // A PDF is shared as the file it is; only a note or a canvas has a second form to offer.
+                // A note or a canvas can go out as itself or as a PDF; a PDF as itself or as a smaller copy.
                 onShareFile = { uri ->
-                    if (kindOf(uri) == com.xnotes.core.util.DocumentKind.PDF) {
+                    if (kindOf(uri) == com.xnotes.core.util.DocumentKind.PDF && !com.xnotes.platform.PdfCompress.available) {
                         shareFile(uri, asPdf = false)
                     } else {
                         pendingShareUri = uri
@@ -1480,8 +1496,15 @@ private fun EditorScreen(
             text = stringResource(R.string.share_as, shareUri?.let { stemOf(it) } ?: ""),
             foot = {
                 com.xnotes.ui.DialogButtons {
-                    DialogButton(stringResource(R.string.file_of_kind, shareSuffix), com.xnotes.ui.ButtonKind.CHOICE) { share(false) }
-                    DialogButton("PDF", com.xnotes.ui.ButtonKind.CHOICE) { share(true) }
+                    if (shareSuffix == com.xnotes.core.util.DocumentKind.PDF.suffix) {
+                        DialogButton("PDF", com.xnotes.ui.ButtonKind.CHOICE) { share(false) }
+                        DialogButton(stringResource(R.string.pdf_compress_share_smaller), com.xnotes.ui.ButtonKind.CHOICE) {
+                            showShareChooser = false; pendingShareUri = null; shareUri?.let { shareSmallerPdf(it) }
+                        }
+                    } else {
+                        DialogButton(stringResource(R.string.file_of_kind, shareSuffix), com.xnotes.ui.ButtonKind.CHOICE) { share(false) }
+                        DialogButton("PDF", com.xnotes.ui.ButtonKind.CHOICE) { share(true) }
+                    }
                 }
                 com.xnotes.ui.SheetButton(stringResource(R.string.cancel), Modifier.fillMaxWidth()) { showShareChooser = false; pendingShareUri = null }
             },

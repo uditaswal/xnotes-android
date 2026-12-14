@@ -84,6 +84,7 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     HEADER_FOOTER(R.string.pdf_tools_header_footer, XnotesIcons.margins),
     PAGE_NUMBERS(R.string.pdf_tools_page_numbers, XnotesIcons.contents),
     PASSWORD(R.string.pdf_password_protect, XnotesIcons.lock),
+    COMPRESS(R.string.pdf_compress_tile, XnotesIcons.zoomOut),
     SAVE_AS(R.string.save_as, XnotesIcons.download),
     EXPORT(R.string.export_pdf, XnotesIcons.pdfFile),
 }
@@ -97,7 +98,7 @@ private val pdfToolGroups = listOf(
     R.string.pdf_tools_mark_group to listOf(PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT,
         PdfTool.WATERMARK, PdfTool.HEADER_FOOTER, PdfTool.PAGE_NUMBERS,
     ),
-    R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.SAVE_AS, PdfTool.EXPORT),
+    R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.COMPRESS, PdfTool.SAVE_AS, PdfTool.EXPORT),
 )
 
 internal fun Editor.openPdfToolsEditor(index: Int, redact: Boolean) {
@@ -204,6 +205,7 @@ internal fun PdfToolsOverlay(
         PdfTool.HEADER_FOOTER -> PdfPagesMarksDialog(editor, page, PdfMarkKind.HEADER_FOOTER, dismiss)
         PdfTool.PAGE_NUMBERS -> PdfPagesMarksDialog(editor, page, PdfMarkKind.PAGE_NUMBERS, dismiss)
         PdfTool.PASSWORD -> PdfToolsPasswordDialog(editor, dismiss)
+        PdfTool.COMPRESS -> PdfCompressDialog(editor, dismiss)
         PdfTool.IMPORT, PdfTool.REORDER, PdfTool.IMAGE, PdfTool.SAVE_AS, PdfTool.EXPORT -> Unit
     }
 }

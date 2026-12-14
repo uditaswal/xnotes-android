@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes the small, license-clean test fixtures used by the on-device UI tests.
 Run: python3 tools/make-fixtures.py   (no third-party packages needed)."""
-import zipfile, pathlib, shutil, subprocess, sys
+import zipfile, zlib, pathlib, shutil, subprocess, sys
 out = pathlib.Path(__file__).resolve().parent.parent / "app/src/androidTest/assets/fixtures"
 out.mkdir(parents=True, exist_ok=True)
 
@@ -13,6 +13,38 @@ if sys.argv[1:] == ["--password-fixture"]:
         "-sUserPassword=1234", "-sOwnerPassword=fixture-owner",
         f"-sOutputFile={out / 'password-1234.pdf'}", str(out / "text3.pdf"),
     ], check=True)
+    sys.exit()
+
+def scan_pdf():
+    """A one-page 300 ppi grey "scan", Flate-compressed, under an invisible OCR text layer."""
+    import math
+    w, h = 600, 800
+    rows = bytearray()
+    for y in range(h):
+        for x in range(w):
+            n = ((x * 374761393) ^ (y * 668265263)) & 0xffffffff
+            n = ((n ^ (n >> 13)) * 1274126177) & 0xffffffff
+            v = 150 + 60 * math.sin(x / 23) * math.cos(y / 37) + ((n >> 24) & 3)
+            rows.append(max(0, min(255, int(v))))
+    img = zlib.compress(bytes(rows), 9)
+    content = b"q 144 0 0 192 0 0 cm /Im0 Do Q BT 3 Tr /F1 12 Tf 10 150 Td (Scanned agreement page one) Tj ET"
+    objs = [b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 144 192] /Contents 4 0 R /Resources << /XObject << /Im0 5 0 R >> /Font << /F1 6 0 R >> >> >>",
+            b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+            b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length %d >>\nstream\n" % (w, h, len(img)) + img + b"\nendstream",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    b = b"%PDF-1.4\n"; offs = []
+    for i, body in enumerate(objs):
+        offs.append(len(b)); b += b"%d 0 obj\n" % (i + 1) + body + b"\nendobj\n"
+    x = len(b); b += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    for o in offs: b += b"%010d 00000 n \n" % o
+    b += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, x)
+    return b
+
+if sys.argv[1:] == ["--scan-fixture"]:
+    # Only this one, so the zipped fixtures (which carry the time they were written) stay as they are.
+    (out / "scan-300.pdf").write_bytes(scan_pdf())
     sys.exit()
 
 def text_pdf(pages):
@@ -62,6 +94,7 @@ zipw(out / "sample.xlsx", {
 # pdfcraft's own MIT-licensed form fixture, if the sample repo is at hand.
 form = pathlib.Path.home() / "docker/projects/samples/pdfcraft/crates/ui-egui/tests/data/form.pdf"
 if form.exists(): shutil.copy(form, out / "acroform.pdf")
+(out / "scan-300.pdf").write_bytes(scan_pdf())
 print("fixtures in", out)
 
 # A tiny solid-colour picture, shared into xnotes by the share-in device test.
