@@ -68,6 +68,7 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     REDACT(R.string.pdf_tools_redact, XnotesIcons.eraser),
     OCR(R.string.pdf_tools_ocr, XnotesIcons.textSelect),
     FORMS(R.string.pdf_forms_tile, XnotesIcons.checkboxItem),
+    READ(R.string.read_aloud, XnotesIcons.speaker),
     BLANK(R.string.pdf_tools_blank, XnotesIcons.page),
     TEMPLATE(R.string.pdf_tools_template, XnotesIcons.pages),
     IMPORT(R.string.pdf_tools_import, XnotesIcons.importDoc),
@@ -93,7 +94,7 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
 }
 
 private val pdfToolGroups = listOf(
-    R.string.pdf_tools_edit_group to listOf(PdfTool.EDIT, PdfTool.REDACT, PdfTool.OCR, PdfTool.FORMS),
+    R.string.pdf_tools_edit_group to listOf(PdfTool.EDIT, PdfTool.REDACT, PdfTool.OCR, PdfTool.FORMS, PdfTool.READ),
     R.string.pdf_tools_pages_group to listOf(
         PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SCAN, PdfTool.SPLIT,
         PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE,
@@ -169,6 +170,7 @@ internal fun PdfToolsOverlay(
             closeHub()
             when (tool) {
                 PdfTool.IMPORT -> onInsertPdf(index)
+                PdfTool.READ -> ReadAloud.start(editor)
                 PdfTool.SAVE_AS -> onSaveAs(editor)
                 PdfTool.EXPORT -> onExport(editor)
                 PdfTool.REORDER -> {
@@ -212,7 +214,7 @@ internal fun PdfToolsOverlay(
         PdfTool.COMPRESS -> PdfCompressDialog(editor, dismiss)
         PdfTool.SUMMARY -> AnnotationSummaryDialog(editor, dismiss)
         PdfTool.NOTE_BESIDE -> SourceSplitDialog(editor, dismiss)
-        PdfTool.IMPORT, PdfTool.REORDER, PdfTool.IMAGE, PdfTool.SAVE_AS, PdfTool.EXPORT -> Unit
+        PdfTool.IMPORT, PdfTool.REORDER, PdfTool.IMAGE, PdfTool.SAVE_AS, PdfTool.EXPORT, PdfTool.READ -> Unit
     }
 }
 

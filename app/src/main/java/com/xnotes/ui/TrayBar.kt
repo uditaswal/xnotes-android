@@ -115,6 +115,12 @@ internal fun TrayCells(editor: Editor) {
                     TrayItem.CALENDAR -> Cell(stringResource(R.string.calendar_title), lit = DailyCalendar.open, onClick = DailyCalendar::show) {
                         CellIcon(XnotesIcons.calendar, lit = DailyCalendar.open)
                     }
+                    TrayItem.READ_ALOUD -> Cell(
+                        stringResource(R.string.read_aloud), lit = ReadAloud.active,
+                        onClick = { if (ReadAloud.active) ReadAloud.stop() else ReadAloud.start(editor) },
+                    ) {
+                        CellIcon(XnotesIcons.speaker, lit = ReadAloud.active)
+                    }
                     TrayItem.PREFERENCES -> Cell(stringResource(R.string.preferences), lit = tray.preferencesOpen, onClick = { tray.preferencesOpen = true }) {
                         CellIcon(XnotesIcons.tune, lit = tray.preferencesOpen)
                     }
@@ -384,6 +390,7 @@ private fun trayLabel(item: TrayItem): String = stringResource(
         TrayItem.PREFERENCES -> R.string.preferences
         TrayItem.FILES -> R.string.nav_files
         TrayItem.CALENDAR -> R.string.calendar_title
+        TrayItem.READ_ALOUD -> R.string.read_aloud
     },
 )
 
@@ -396,6 +403,7 @@ private fun trayIcon(item: TrayItem): ImageVector = when (item) {
     TrayItem.PREFERENCES -> XnotesIcons.tune
     TrayItem.FILES -> XnotesIcons.folderTree
     TrayItem.CALENDAR -> XnotesIcons.calendar
+    TrayItem.READ_ALOUD -> XnotesIcons.speaker
 }
 
 // --- the popovers under the cells ---

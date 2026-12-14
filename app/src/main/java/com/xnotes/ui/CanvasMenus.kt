@@ -688,7 +688,7 @@ fun FlowEditMenu(editor: Editor) {
     var pasteOpen by remember { mutableStateOf(false) }
 
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { (5 * 46 + 8).dp.toPx() }
+    val barWidthPx = with(density) { (6 * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     // When pushed below the selection, also clear the teardrop handles hanging there.
     val handleClearance = with(density) { (2 * com.xnotes.canvas.TextHandles.RADIUS_DP).dp.toPx() }
@@ -731,6 +731,9 @@ fun FlowEditMenu(editor: Editor) {
                         pasteOpen = false; editor.pasteAsCodeAtCaret(); editor.dismissFlowContextMenu()
                     })
                 }
+            }
+            ActionIcon(XnotesIcons.speaker, stringResource(R.string.read_aloud_from_here)) {
+                editor.dismissFlowContextMenu(); editor.readAloudFromSelection()
             }
             ActionIcon(XnotesIcons.trash, stringResource(R.string.delete), enabled = hasSelection, shortcut = Keys.DELETE) {
                 editor.flowDeleteSelection(); editor.dismissFlowContextMenu()
@@ -780,6 +783,9 @@ fun PdfSelectionMenu(editor: Editor) {
                 .padding(horizontal = BAR_END),
         ) {
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
+            ActionIcon(XnotesIcons.speaker, stringResource(R.string.read_aloud_from_here)) {
+                editor.readAloudFromSelection(); editor.pdfText.clear(); editor.dismissPdfTextMenu()
+            }
             if (!editor.readOnly) ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) { editor.commentOnPdfSelection() }
             ActionIcon(XnotesIcons.quote, stringResource(R.string.source_split_quote)) { editor.quoteSelectionToNote() }
             for ((type, icon, label) in marks) {

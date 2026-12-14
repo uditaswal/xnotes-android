@@ -4054,6 +4054,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         searchTints.reveal(hit)
     }
 
+    /** Read aloud lights [hit], the sentence being read, like a match and follows it; null puts the search's own tints back. */
+    internal fun showReadAloudHit(results: SearchResults?, hit: SearchHit?) {
+        if (hit == null) return searchTints.show(searchResults, searchCurrent)
+        unfoldForHit(hit)
+        searchTints.show(results, hit)
+        searchTints.reveal(hit)
+    }
+
     private fun runSearch(now: Boolean, keep: SearchHit? = null) {
         val s = search ?: return
         searchKeep = keep

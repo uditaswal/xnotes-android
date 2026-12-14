@@ -8,6 +8,7 @@ enum class TrayItem(val id: String) {
     STOPWATCH("stopwatch"),
     CLOCK("clock"),
     CALENDAR("calendar"),
+    READ_ALOUD("read_aloud"),
     HIDE_TOOLBAR("hide_toolbar"),
     PREFERENCES("preferences");
 
