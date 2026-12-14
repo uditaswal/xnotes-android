@@ -96,6 +96,8 @@ data class Preferences(
     val scrollMomentum: Boolean = true,
     /** An imported Helix code theme's file path, or null for the built-in colours. */
     val codeThemePath: String? = null,
+    /** The name put on comments and replies; blank falls back to "You". */
+    val commentAuthor: String = "",
     /** The imported code theme's original file name, shown in preferences. */
     val codeThemeName: String? = null,
     /** Language "Paste as Code" assigns to pasted blocks; "plain" pastes unhighlighted. */
@@ -204,6 +206,7 @@ data class Preferences(
             if (openInTabs) put("open_in_tabs", true)
             if (keepScreenOn) put("keep_screen_on", true)
             if (!scrollMomentum) put("scroll_momentum", false)
+            if (commentAuthor.isNotEmpty()) put("comment_author", commentAuthor)
             codeThemePath?.let { put("code_theme_path", it) }
             codeThemeName?.let { put("code_theme_name", it) }
             put("default_code_language", defaultCodeLanguage)
@@ -345,6 +348,7 @@ data class Preferences(
                 openInTabs = o.optBoolean("open_in_tabs", false),
                 keepScreenOn = o.optBoolean("keep_screen_on", false),
                 scrollMomentum = o.optBoolean("scroll_momentum", true),
+                commentAuthor = o.optString("comment_author"),
                 codeThemePath = o.optString("code_theme_path").ifEmpty { null },
                 codeThemeName = o.optString("code_theme_name").ifEmpty { null },
                 defaultCodeLanguage = o.optString("default_code_language", "cpp")

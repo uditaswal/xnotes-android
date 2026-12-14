@@ -194,7 +194,7 @@ object PdfExporter {
         val srcDoc = if (file != null) loadSource(file, mem) else null
         // A PDF background we can't parse with PdfBox: keep the working framework rasterizer.
         if (file != null && srcDoc == null) {
-            if (note == null && doc.pages.none { page -> page.items.any { it is com.xnotes.core.model.StickyItem } }) {
+            if (note == null && doc.pages.none { page -> page.items.any { it is com.xnotes.core.model.StickyItem || it is com.xnotes.core.model.CommentThread } }) {
                 exportRasterized(doc, source, sink, paperColor, paintRuling, onProgress, isCancelled, flow)
             } else {
                 rasterizedWithAnnotations(context, doc, source, sink, paperColor, paintRuling, onProgress, isCancelled, flow, mem, note)

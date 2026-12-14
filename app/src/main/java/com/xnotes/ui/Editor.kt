@@ -467,6 +467,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     )
     val history = History()
     internal val stickies = StickyEditorState()
+    internal val comments = CommentEditorState()
     internal val stickyAuthor get() = appContext.getString(R.string.sticky_author_you)
     internal val stickyWidgetAllowed get() = PdfPasswordSessions[state.document]?.protection == null
 
@@ -1264,7 +1265,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         private set
 
     /** The text the caret is in: a text box's while one is being typed in, else the note's own. */
-    private val liveFlow: com.xnotes.core.text.TextFlow get() = flowText.surface.flow
+    internal val liveFlow: com.xnotes.core.text.TextFlow get() = flowText.surface.flow
 
     /** True while a text box is being typed in (drives the format strip and Back). */
     var boxTyping by mutableStateOf(false)
@@ -1539,7 +1540,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** The PDF text of note [pages], read where the cache let it go, handed to [then] on the main thread once all is in. */
-    private fun readPdfTexts(pages: IntRange, then: (Map<Int, com.xnotes.core.pdf.PageText>) -> Unit) {
+    internal fun readPdfTexts(pages: IntRange, then: (Map<Int, com.xnotes.core.pdf.PageText>) -> Unit) {
         val got = HashMap<Int, com.xnotes.core.pdf.PageText>()
         val missing = ArrayList<Int>()
         for (p in pages) {
@@ -9659,6 +9660,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     // --- selection edits ---
 
     override fun deleteSelection() = controller.deleteSelection()
+    override val canCommentOnSelection: Boolean get() = !readOnly && !canvasOpen && !openIsMarkdown
+    override fun commentOnSelection() = commentOnInkSelection()
     fun selectAll() = controller.selectAll()
     override fun arrange(how: com.xnotes.core.model.Arrange) = controller.arrange(how)
     override fun canGroupSelection(): Boolean = controller.canGroupSelection()

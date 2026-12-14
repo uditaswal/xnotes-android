@@ -14,6 +14,7 @@ import java.util.TimeZone
 /** Writes portable PDF comments at the same anchors used by the editor's page flags. */
 internal object StickyPdfAnnotations {
     fun write(page: PDPage, items: List<CanvasItem>, toUser: (Pt) -> Pt) {
+        CommentPdfAnnotations.write(page, items, toUser)
         val notes = items.filterIsInstance<StickyItem>()
         if (notes.isEmpty()) return
         val crop = page.cropBox
