@@ -67,6 +67,7 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     EDIT(R.string.pdf_tools_edit_text, XnotesIcons.edit),
     REDACT(R.string.pdf_tools_redact, XnotesIcons.eraser),
     OCR(R.string.pdf_tools_ocr, XnotesIcons.textSelect),
+    FORMS(R.string.pdf_forms_tile, XnotesIcons.checkboxItem),
     BLANK(R.string.pdf_tools_blank, XnotesIcons.page),
     TEMPLATE(R.string.pdf_tools_template, XnotesIcons.pages),
     IMPORT(R.string.pdf_tools_import, XnotesIcons.importDoc),
@@ -85,7 +86,7 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
 }
 
 private val pdfToolGroups = listOf(
-    R.string.pdf_tools_edit_group to listOf(PdfTool.EDIT, PdfTool.REDACT, PdfTool.OCR),
+    R.string.pdf_tools_edit_group to listOf(PdfTool.EDIT, PdfTool.REDACT, PdfTool.OCR, PdfTool.FORMS),
     R.string.pdf_tools_pages_group to listOf(
         PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SPLIT,
         PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE,
@@ -184,6 +185,7 @@ internal fun PdfToolsOverlay(
     when (tool) {
         PdfTool.EDIT, PdfTool.REDACT -> PdfToolsEditEntry(editor, index, tool == PdfTool.REDACT, dismiss)
         PdfTool.OCR -> PdfToolsOcrDialog(editor, index, ocrAll, dismiss)
+        PdfTool.FORMS -> PdfFormsToolsDialog(editor, page, dismiss)
         PdfTool.BLANK -> PdfPagesInsertDialog(editor, page, before = false, kind = PdfInsertKind.BLANK, onDismiss = dismiss)
         PdfTool.TEMPLATE -> PdfPagesInsertDialog(editor, page, before = false, kind = PdfInsertKind.TEMPLATE, onDismiss = dismiss)
         PdfTool.SPLIT -> PdfPagesSplitDialog(editor, onDismiss = dismiss)

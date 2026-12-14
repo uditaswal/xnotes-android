@@ -15,6 +15,7 @@ use pdfcraft_cos::{Document, SaveOptions, write_full, write_incremental};
 use serde::{Deserialize, Serialize};
 
 mod fontx;
+mod forms;
 mod jni;
 mod ocr;
 mod preview;
