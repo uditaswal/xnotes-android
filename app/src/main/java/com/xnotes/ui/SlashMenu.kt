@@ -54,7 +54,7 @@ fun SlashMenu(editor: Editor) {
     editor.flowSelTick // recompose as the caret moves and the query grows
     editor.contentVersion
     val query = editor.slashQuery() ?: return
-    val entries = SlashCommands.candidates(query)
+    val entries = editor.slashCandidates(query)
     if (entries.isEmpty()) return
     val anchor = editor.slashAnchor() ?: return
     val palette = LocalPalette.current

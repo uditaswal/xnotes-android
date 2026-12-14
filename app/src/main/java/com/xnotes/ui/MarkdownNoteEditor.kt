@@ -6,16 +6,14 @@ import com.xnotes.core.md.MarkdownLinks
 import com.xnotes.core.md.MarkdownSource
 import com.xnotes.core.md.NoteIndex
 import com.xnotes.core.model.Document
-import com.xnotes.core.model.Page
 import com.xnotes.core.model.snapshot
-import com.xnotes.core.text.CellIndex
 import com.xnotes.core.text.FlowEditor
 import com.xnotes.core.text.FlowPos
+import com.xnotes.core.text.FlowRange
 import com.xnotes.core.text.Paragraph
 import com.xnotes.core.util.DocumentKind
 import com.xnotes.platform.MarkdownNoteStore
 import com.xnotes.platform.TemplateLibrary
-import com.xnotes.platform.flowBox
 import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -37,15 +35,8 @@ internal fun Editor.readMarkdownDocument(uri: String, name: String): Document? {
     doc.style = markdownPaper(source)
     TemplateLibrary.embed(doc, doc.style.template, recordingDir)
     doc.flow.paragraphs.addAll(source.flow().paragraphs)
+    if (doc.flow.paragraphs.isEmpty()) doc.flow.paragraphs.add(Paragraph())
     markdownNotes.loadFlowImages(uri, doc.flow.paragraphs)
-    val layout = themedFlowLayout(doc.flow)
-    fun frame() = layout.layout(doc.flow, doc.pages.map { it.flowBox(doc) }, doc.dpi)
-    frame().pages.firstOrNull()?.contentRect?.w?.let { width ->
-        for (table in CellIndex(doc.flow.paragraphs).tables) table.table.widths = layout.fitColumns(doc.flow, table.table, width)
-    }
-    val extra = frame().extraPagesNeeded
-    val first = doc.pages.first()
-    repeat(extra) { doc.pages.add(Page(first.width, first.height)) }
     return doc
 }
 
@@ -203,13 +194,20 @@ internal fun Editor.attachMarkdownFile(uri: Uri) = insertMarkdownAttachment { no
 internal fun Editor.attachMarkdownImage(open: () -> InputStream?) =
     insertMarkdownAttachment { note -> markdownImageParagraph(note, "", open) }
 
+internal fun Editor.attachMarkdownImageAt(range: FlowRange, open: () -> InputStream?, stillCurrent: () -> Boolean) =
+    insertMarkdownAttachment(range, stillCurrent) { note -> markdownImageParagraph(note, "", open) }
+
 private fun Editor.markdownImageParagraph(note: String, label: String, open: () -> InputStream?): Paragraph? =
     markdownNotes.attachFlowImage(note, open)?.let { (image, path) ->
         markdownAttachmentParagraph(label, path, image)
     }
 
-private fun Editor.insertMarkdownAttachment(copy: (String) -> Paragraph?) {
-    if (!openIsMarkdown || readOnly) return
+private fun Editor.insertMarkdownAttachment(
+    range: FlowRange? = null,
+    stillCurrent: () -> Boolean = { true },
+    copy: (String) -> Paragraph?,
+) {
+    if (!openIsMarkdown || readOnly || !stillCurrent()) return
     val doc = state.document
     val uri = doc.path ?: return
     autosaveScope.launch {
@@ -218,13 +216,19 @@ private fun Editor.insertMarkdownAttachment(copy: (String) -> Paragraph?) {
             say(string(R.string.markdown_attachment_failed))
             return@launch
         }
-        if (state.document !== doc || doc.path != uri || readOnly) {
+        if (state.document !== doc || doc.path != uri || readOnly || !stillCurrent()) {
             val style = paragraph.runs.single().style
             val path = MarkdownLinks.imageDestination(style.link) ?: MarkdownLinks.relativeDestination(style.link)
             withContext(Dispatchers.IO) {
                 style.image?.source?.file?.delete()
                 if (path != null) markdownNotes.discardAttachment(uri, path)
             }
+            return@launch
+        }
+        if (range != null) {
+            val run = paragraph.runs.single()
+            flowText.replaceExternal(range, run.text, run.style)
+            if (flowText.active) flowText.requestIme()
             return@launch
         }
         flowText.flushBurst()

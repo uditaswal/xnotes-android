@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.xnotes.R
 import com.xnotes.canvas.CanvasState
 import com.xnotes.canvas.CanvasView
+import com.xnotes.canvas.typedNoteWidth
 import com.xnotes.canvas.EditingField
 import com.xnotes.canvas.FlowTextController
 import com.xnotes.canvas.InitialView
@@ -1871,7 +1872,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         view.debugOverlay.frontHud = { controller.frontInk?.hud }
         view.debugOverlay.autoScrollHud = { if (autoScrollOn) autoScroll.secondsToEnd() else null }
         view.debugOverlay.tabsHud = { tabsHud() }
-        view.afterLayout = { refreshView() }
+        view.onPagelessWidthChanged = { republishFlow(invalidate = false) }
+        view.afterLayout = {
+            if (openIsMarkdown) flowText.ensureCaretVisible()
+            refreshView()
+        }
         view.onScrollbarScrolled = { refreshView() }
         // The canvas starts at built-in defaults; push any non-default global View settings
         // (mode/rotation/scroll direction/scrollbar) into it before the first document lands.
@@ -2690,7 +2695,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val oldPages = publishedPageList
         if (oldPages != doc.pages) doc.pages.forEach { it.syncTextRuling(doc) }
         val (addedW, addedH) = doc.blankPageSize(doc.pages.lastOrNull())
-        val frame = flowLayout.layout(
+        val frame = if (doc.markdownSource != null) {
+            flowLayout.layoutPageless(doc.flow, state.typedNoteWidth, doc.dpi).also {
+                val height = it.pages.single().contentRect.h
+                if (height != state.typedNoteHeight) {
+                    state.typedNoteHeight = height
+                    state.relayout()
+                }
+            }
+        } else flowLayout.layout(
             doc.flow, doc.pages.map { it.flowBox(doc) }, doc.dpi,
             firstPage = flowStart(doc), addedPage = Page(addedW, addedH).flowBox(doc),
         )
@@ -2814,7 +2827,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     internal fun completeFlowImage(uri: android.net.Uri?) {
         val request = flowImageRequest ?: return
         flowImageRequest = null
-        if (uri != null) importFlowImage(request) { appContext.contentResolver.openInputStream(uri) }
+        if (uri == null) return
+        val open = { appContext.contentResolver.openInputStream(uri) }
+        if (openIsMarkdown) {
+            attachMarkdownImageAt(request.range, open) {
+                liveFlow === request.flow && flowStamp() == request.revision
+            }
+        } else importFlowImage(request, open)
     }
 
     private fun importFlowImage(request: FlowImageRequest, open: () -> InputStream?) {
@@ -3075,14 +3094,17 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     ) {
         // A private PdfSource, not the live [pdfSource], which a note switch mid-export would
         // close. A plain note has no PDF and renders identically.
-        val src = state.document.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
+        val doc = state.document.let {
+            if (it.markdownSource != null) it.snapshot().also(::paginateTypedNoteForPaper) else it
+        }
+        val src = doc.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
         try {
             com.xnotes.platform.PdfExporter.export(
-                appContext, state.document, src, out,
-                { exportPaper(state.document, it) },
-                { page, r -> paintExportRuling(state.document, page, r) },
+                appContext, doc, src, out,
+                { exportPaper(doc, it) },
+                { page, r -> paintExportRuling(doc, page, r) },
                 onProgress, isCancelled,
-                flow = flowExportHooks(state.document),
+                flow = flowExportHooks(doc),
                 title = title,
                 headingBookmarks = settings.prefs.pdfHeadingBookmarks,
             )
@@ -5524,6 +5546,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         parentDocId: String,
         name: String,
         mime: String = "application/octet-stream",
+        seal: Boolean = false,
         write: (OutputStream) -> Unit,
     ): String? {
         val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(android.net.Uri.parse(treeUri), parentDocId)
@@ -5533,7 +5556,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return runCatching {
             val folderLocked = DocumentKind.ofName(name) != DocumentKind.PDF &&
                 com.xnotes.platform.VaultFiles.folderOrAncestorLocked(appContext, treeUri, parentDocId)
-            val vault = if (folderLocked) requireNotNull(com.xnotes.platform.VaultSession.get(treeUri)) else null
+            val vault = if (seal || folderLocked) requireNotNull(com.xnotes.platform.VaultSession.get(treeUri)) else null
             requireNotNull(appContext.contentResolver.openOutputStream(uri, "wt")).use { out ->
                 if (vault == null) write(out) else vault.lockingStream(out).use(write)
             }
@@ -5717,6 +5740,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         doc.flow.paragraphs.addAll(
             com.xnotes.core.text.MarkdownParser.parse(markdown, newTableDefaults.style, toolbarInk()),
         )
+        paginateTypedNoteForPaper(doc)
+        val name = uniqueDocumentName(treeUri, parentDocId, rawName, com.xnotes.core.util.DocumentKind.NOTE)
+        return createNoteFile(treeUri, parentDocId, name) { codec.write(doc, it) { importCancelled.get() } }
+    }
+
+    private fun paginateTypedNoteForPaper(doc: Document) {
         val layout = themedFlowLayout(doc.flow)
         fun frame() = layout.layout(doc.flow, doc.pages.map { it.flowBox(doc) }, doc.dpi, firstPage = flowStart(doc))
         frame().pages.firstOrNull()?.contentRect?.w?.let { width ->
@@ -5731,8 +5760,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
             extra = frame().extraPagesNeeded
         }
-        val name = uniqueDocumentName(treeUri, parentDocId, rawName, com.xnotes.core.util.DocumentKind.NOTE)
-        return createNoteFile(treeUri, parentDocId, name) { codec.write(doc, it) { importCancelled.get() } }
+    }
+
+    internal fun writeTypedNoteAsHandwriting(doc: Document, source: String, tree: String, parent: String): String? {
+        doc.markdownSource = null
+        paginateTypedNoteForPaper(doc)
+        val name = uniqueDocumentName(tree, parent, doc.title, DocumentKind.NOTE)
+        return createNoteFile(tree, parent, name, seal = shouldLock(source)) { codec.write(doc, it) }
     }
 
     /** The text of the markdown file at [uri], or null when it cannot be read or is too big to be one. IO. */
@@ -8240,6 +8274,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             return
         }
         val doc = readStoredNote(srcUri, name) ?: return
+        if (doc.markdownSource != null) paginateTypedNoteForPaper(doc)
         val src = doc.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
         try {
             com.xnotes.platform.PdfExporter.export(
@@ -8382,6 +8417,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         clearPageSelection()
         pdfPasswordSaveRequest?.cancel?.invoke()
         state.document = doc
+        if (doc.markdownSource != null) {
+            sidebarVisible = false
+            setPanelCover(0.0)
+            setToolbarCover(0.0, 0.0, 0.0, 0.0)
+            republishFlow(invalidate = false)
+        }
         rebuildPdfSource()
         adoptOpenPdf(doc) // outgoing note's PDF source is now closed; delete its temp file
         history.clear()
@@ -8859,6 +8900,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Toolbar "Add page": insert a blank page right after the current one (sized from it) and go to it. */
     fun addPage() {
+        if (openIsMarkdown) return
         val current = state.currentPageIndex()
         val at = insertBlankPageAt(current + 1, current)
         goToPage(at)
@@ -8869,6 +8911,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * current scroll position so the user is not yanked to the new page; they can scroll to it.
      */
     fun addPageAtEnd() {
+        if (openIsMarkdown) return
         insertBlankPageAt(state.document.pages.size, state.document.pages.lastIndex)
     }
 
@@ -10113,6 +10156,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The caret's viewport rect, which the menu hangs under. */
     fun slashAnchor(): Rect? = flowText.caretViewportRect()
 
+    internal fun slashCandidates(query: SlashCommands.Query): List<SlashCommands.Entry> =
+        SlashCommands.candidates(query).filterNot { openIsMarkdown && it.kind == SlashCommands.Kind.PAGE_BREAK }
+
     /** The canvas viewport in px, so chrome anchored to a point can keep itself on screen. */
     fun viewportSize(): Pt = Pt(state.viewportW.toDouble(), state.viewportH.toDouble())
 
@@ -10190,7 +10236,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Arrow the menu's highlight by [delta], wrapping; false when no menu is open. */
     private fun moveSlashSelection(delta: Int): Boolean {
         val query = slashQuery() ?: return false
-        val count = SlashCommands.candidates(query).size
+        val count = slashCandidates(query).size
         if (count == 0) return false
         val from = if (slashSelected in 0 until count) slashSelected else if (delta > 0) -1 else 0
         slashSelected = ((from + delta) % count + count) % count
@@ -10204,7 +10250,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     private fun commitSlashMenu(): Boolean {
         val q = slashQuery() ?: return false
-        val entry = slashArmed(q, SlashCommands.candidates(q)) ?: return false
+        val entry = slashArmed(q, slashCandidates(q)) ?: return false
         return runSlash(q, entry)
     }
 
@@ -10300,6 +10346,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Break the page at the caret: what follows it starts the next page. Tables cannot hold one. */
     fun flowInsertPageBreak() {
+        if (openIsMarkdown) return
         if (flowText.box != null) return // a text box holds none of these
         if (!flowText.active) return
         val flow = liveFlow

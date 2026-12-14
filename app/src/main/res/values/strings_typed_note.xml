@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="typed_note_title">Note title</string>
+    <string name="typed_note_metadata">%1$s · %2$s</string>
+    <plurals name="typed_note_word_count">
+        <item quantity="one">%d word</item>
+        <item quantity="other">%d words</item>
+    </plurals>
+    <string name="typed_note_start_template">Start from a template</string>
+    <string name="typed_note_template_failed">Couldn’t open that template.</string>
+    <string name="typed_note_draw">Draw</string>
+    <string name="typed_note_draw_details">Create a handwritten copy with space to draw. Keep your typed note alongside it.</string>
+    <string name="typed_note_draw_created">Handwritten copy created.</string>
+    <string name="typed_note_draw_failed">Couldn’t create a handwritten copy.</string>
+    <string name="typed_note_details">Details</string>
+    <string name="typed_note_insert_link">Insert link</string>
+    <string name="typed_note_link_address">Link address</string>
+    <string name="typed_note_highlight">Highlight</string>
+</resources>

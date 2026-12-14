@@ -21,7 +21,6 @@ import com.xnotes.format.DocumentCodec
 import com.xnotes.format.FileWindow
 import com.xnotes.format.XnotesPdf
 import com.xnotes.format.ZipTail
-import com.xnotes.settings.SettingsRepository
 import java.io.File
 import java.io.FileInputStream
 import java.nio.channels.FileChannel
@@ -174,12 +173,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
 
     private fun readMarkdown(file: SearchFile, title: String): ExtractedNote {
         val source = com.xnotes.core.md.MarkdownSource(readBytes(file.uri, 8 * 1024 * 1024).toString(Charsets.UTF_8))
-        val (width, height) = SettingsRepository(context).load().prefs.newPagePixels()
-        val document = Document.blankPixels(1, width, height)
-        document.flow.paragraphs.addAll(source.flow().paragraphs)
-        val extra = layout(document).extraPagesNeeded
-        repeat(extra) { document.pages.add(Page(width, height)) }
-        return extractor.markdown(file.name, source, document).let {
+        return extractor.markdown(file.name, source).let {
             if (it.title == title) it else it.copy(passages = it.passages + NoteText(title, target = NoteText.Target.TITLE))
         }
     }

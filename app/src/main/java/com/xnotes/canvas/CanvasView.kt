@@ -60,6 +60,9 @@ class CanvasView @JvmOverloads constructor(
     /** Hook for overlay drawing (selection/live-stroke/eraser), set by the interaction layer. */
     var drawOverlay: ((renderer: AndroidRenderer, canvas: Canvas) -> Unit)? = null
 
+    /** Rewrap a continuous flow when the reading column changes width. */
+    internal var onPagelessWidthChanged: (() -> Unit)? = null
+
     /** Pointer handler installed by the interaction layer. */
     var input: ((MotionEvent) -> Boolean)? = null
 
@@ -391,11 +394,12 @@ class CanvasView @JvmOverloads constructor(
         val st = state ?: return
         st.viewportW = w
         st.viewportH = h
+        if (st.pageless && w != oldw) onPagelessWidthChanged?.invoke()
         st.relayout()
         st.followEdgeMove(oldw, oldh)
         if (!st.didInitialFit && w > 0 && h > 0) {
             st.establishInitialView()
-        } else if (w != oldw && w > 0) {
+        } else if (!st.pageless && w != oldw && w > 0) {
             st.reflowFitWidthForResize() // sidebar opened/closed: re-fit to the new width
         }
         st.clampScroll()
@@ -406,6 +410,25 @@ class CanvasView @JvmOverloads constructor(
     override fun onDraw(canvas: Canvas) {
         val st = state ?: return
         canvas.drawColor(st.palette.desk.toArgb())
+        if (st.pageless) {
+            val r = AndroidRenderer(canvas).apply { mathPace = MathRendering.Pace.LIVE }
+            val page = st.document.pages.firstOrNull()
+            val rect = st.pageRects.firstOrNull()
+            if (page != null && rect != null) {
+                val origin = st.origin()
+                val band = st.visibleContentRect().translate(-rect.left, -rect.top)
+                r.withSave {
+                    r.translate(origin.x, origin.y)
+                    r.scale(st.zoom, st.zoom)
+                    r.translate(rect.left, rect.top)
+                    st.paintFlow?.invoke(page, r, band)
+                    st.paintMath?.invoke(page, r, band)
+                }
+            }
+            drawOverlay?.invoke(r, canvas)
+            drawScrollbar(canvas, st)
+            return
+        }
         // Room made and its page's caches rebuilt to hold it: the page draws as any other again.
         st.roomView?.let { v -> if (!v.live && st.roomSettled(v.page)) st.roomView = null }
         val room = st.roomView

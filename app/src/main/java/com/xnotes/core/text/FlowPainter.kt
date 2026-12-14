@@ -35,24 +35,36 @@ object FlowPainter {
         marks: Boolean = true,
     ) {
         val page = frame.pages.getOrNull(pageIndex) ?: return
+        val bands = page.paintBands
         if (chrome) {
             for (b in page.breaks) if (b.y >= region.top - b.font.pointSize && b.y <= region.bottom + b.font.pointSize) paintBreak(r, frame, b)
         }
         val tag = r.writesText && marks
         if (tag) r.beginMark(Mark.Decoration)
-        for (table in page.tables) {
+        for (table in bands?.tables?.visible(region) ?: page.tables.asSequence()) {
             if (table.bottom < region.top || table.top > region.bottom) continue
-            paintTableFills(r, table)
-            paintTableRules(r, table)
+            val rows = if (bands != null) table.rowBand.visible(region.outset(table.lineWidth)).toList() else table.rows
+            paintTableFills(r, table, rows)
+            paintTableRules(r, table, rows)
         }
-        paintCodeChips(r, frame, page.lines, region)
-        paintQuoteBars(r, frame, page)
+        if (bands == null) {
+            paintCodeChips(r, frame, page.lines, region)
+            paintQuoteBars(r, frame, page)
+        } else {
+            for (block in bands.code.visible(region)) {
+                r.fillRect(Rect(block.left - CODE_PAD, block.top, block.w + 2 * CODE_PAD, block.h), frame.codeBg ?: CODE_BG)
+            }
+            for (quote in bands.quotes.visible(region)) {
+                val color = quote.kind?.let { calloutColor(it, frame) } ?: frame.defaultColor.withAlpha(QUOTE_ALPHA)
+                r.fillRect(quote.rect, color)
+            }
+        }
         if (tag) r.endMark()
-        for (t in page.callouts) {
+        for (t in bands?.callouts?.visible(region) ?: page.callouts.asSequence()) {
             if (t.bottom < region.top || t.top > region.bottom) continue
             paintCalloutTitle(r, frame, t)
         }
-        for (line in page.lines) {
+        for (line in bands?.lines?.visible(region) ?: page.lines.asSequence()) {
             if (line.bottom < region.top || line.top > region.bottom) continue
             paintLine(r, frame, line, breaks[line.paraIndex], math, marks)
         }
@@ -61,7 +73,7 @@ object FlowPainter {
     /** Only one page's formulas, for the screen, which paints them over the page every frame. */
     fun paintMath(r: Renderer, frame: FlowFrame, pageIndex: Int, region: Rect) {
         val page = frame.pages.getOrNull(pageIndex) ?: return
-        for (line in page.lines) {
+        for (line in page.paintBands?.lines?.visible(region) ?: page.lines.asSequence()) {
             if (line.mathStarts.isEmpty() || line.bottom < region.top || line.top > region.bottom) continue
             for (seg in line.segs) {
                 if (seg.math) drawFormula(r, line, seg, inkOf(seg.style, frame))
@@ -176,9 +188,9 @@ object FlowPainter {
     }
 
     /** Header row and banded rows (bands count from the first body row). */
-    private fun paintTableFills(r: Renderer, t: TableFrag) {
+    private fun paintTableFills(r: Renderer, t: TableFrag, rows: List<RowFrag>) {
         val header = t.headerFill != null
-        for (row in t.rows) {
+        for (row in rows) {
             val body = row.row - if (header) 1 else 0
             val fill = when {
                 header && row.row == 0 -> t.headerFill
@@ -194,14 +206,15 @@ object FlowPainter {
      * width; verticals stop short of them, so a translucent rule never doubles up
      * at a crossing.
      */
-    private fun paintTableRules(r: Renderer, t: TableFrag) {
+    private fun paintTableRules(r: Renderer, t: TableFrag, rows: List<RowFrag>) {
         if (t.borders == TableBorders.NONE) return
+        if (rows.isEmpty()) return
         val w = t.lineWidth
         val half = w / 2.0
         fun h(y: Double) = r.fillRect(Rect(t.left - half, y - half, t.right - t.left + w, w), t.lineColor)
         fun v(x: Double) {
-            var y = t.top + half
-            for (row in t.rows) {
+            var y = rows.first().top + half
+            for (row in rows) {
                 val end = row.bottom - half
                 if (end > y) r.fillRect(Rect(x - half, y, w, end - y), t.lineColor)
                 y = row.bottom + half
@@ -214,9 +227,9 @@ object FlowPainter {
                 v(t.left)
                 v(t.right)
             }
-            TableBorders.HORIZONTAL -> for (row in t.rows) h(row.bottom)
+            TableBorders.HORIZONTAL -> for (row in rows) h(row.bottom)
             else -> {
-                for (row in t.rows) h(row.bottom)
+                for (row in rows) h(row.bottom)
                 for (x in t.colXs) v(x)
             }
         }
@@ -406,7 +419,7 @@ object FlowPainter {
     val MATH_ERROR_RULE = Rgba(214, 74, 68, 190)
 
     /** A quote's bar: this wide, and for a plain quote the text colour toned down this far. */
-    private const val QUOTE_BAR = 4.0
+    internal const val QUOTE_BAR = 4.0
     private const val QUOTE_ALPHA = 90
 
     /** How much of a callout icon stands above its title's baseline. */

@@ -124,6 +124,7 @@ private fun LibrarySearchResults(hits: List<SearchHit>, onOpen: (SearchHit) -> U
             val location = hit.location
             val caption = when {
                 location.target == NoteText.Target.TITLE -> null
+                DocumentKind.ofName(hit.name) == DocumentKind.MARKDOWN -> null
                 DocumentKind.ofName(hit.name) == DocumentKind.SHEET -> location.cell?.let {
                     stringResource(R.string.note_search_sheet_cell, location.page + 1, it.toString())
                 } ?: stringResource(R.string.note_search_sheet, location.page + 1)
