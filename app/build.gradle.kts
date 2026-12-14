@@ -27,6 +27,7 @@ android {
         targetSdk = 36
         versionCode = 74
         versionName = "0.9.13"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // -Pxnotes.abi=arm64-v8a builds one ABI, which a 4 GB machine needs.
             abiFilters += (project.findProperty("xnotes.abi") as String?)?.split(",")
@@ -181,4 +182,11 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.json)
+
+    // On-device UI tests (tap paths); they run once, on the phone, at the end of a round.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.ui.test.junit4)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    debugImplementation(libs.androidx.ui.test.manifest)
 }

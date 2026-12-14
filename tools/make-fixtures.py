@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""Writes the small, license-clean test fixtures used by the on-device UI tests.
+Run: python3 tools/make-fixtures.py   (no third-party packages needed)."""
+import zipfile, pathlib, shutil, sys
+out = pathlib.Path(__file__).resolve().parent.parent / "app/src/androidTest/assets/fixtures"
+out.mkdir(parents=True, exist_ok=True)
+
+def text_pdf(pages):
+    objs, kids = [], []
+    # 1 catalog, 2 pages, 3 font, then (page, content) pairs
+    n = 4
+    for i, lines in enumerate(pages):
+        body = "BT /F1 14 Tf 72 720 Td 18 TL\n" + "".join(f"({l}) Tj T*\n" for l in lines) + "ET"
+        objs.append((n, f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents {n+1} 0 R >>"))
+        objs.append((n+1, f"<< /Length {len(body)} >>\nstream\n{body}\nendstream"))
+        kids.append(f"{n} 0 R"); n += 2
+    allobjs = [(1, "<< /Type /Catalog /Pages 2 0 R >>"),
+               (2, f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"),
+               (3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")] + objs
+    b = b"%PDF-1.4\n"; offs = {}
+    for num, body in allobjs:
+        offs[num] = len(b); b += f"{num} 0 obj\n{body}\nendobj\n".encode()
+    x = len(b); b += f"xref\n0 {len(allobjs)+1}\n0000000000 65535 f \n".encode()
+    for num, _ in allobjs: b += f"{offs[num]:010d} 00000 n \n".encode()
+    b += f"trailer\n<< /Size {len(allobjs)+1} /Root 1 0 R >>\nstartxref\n{x}\n%%EOF\n".encode()
+    return b
+
+(out / "text3.pdf").write_bytes(text_pdf([["Hello page one", "The quick brown fox"],
+                                          ["Second page text", "Agreement between the parties"],
+                                          ["Third page", "Signed and sealed"]]))
+
+def zipw(path, files):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for k, v in files.items(): z.writestr(k, v)
+
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+zipw(out / "sample.docx", {
+ "[Content_Types].xml": '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+ "_rels/.rels": '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+ "word/document.xml": f'<?xml version="1.0"?><w:document xmlns:w="{W}"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Engagement letter</w:t></w:r></w:p><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Bold</w:t></w:r><w:r><w:t xml:space="preserve"> and plain text.</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Item</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Fee</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Filing</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>500</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>'})
+
+S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+zipw(out / "sample.xlsx", {
+ "[Content_Types].xml": '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+ "_rels/.rels": '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+ "xl/workbook.xml": f'<?xml version="1.0"?><workbook xmlns="{S}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Fees" sheetId="1" r:id="rId1"/></sheets></workbook>',
+ "xl/_rels/workbook.xml.rels": '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+ "xl/worksheets/sheet1.xml": f'<?xml version="1.0"?><worksheet xmlns="{S}"><sheetData><row r="1"><c r="A1"><v>6</v></c><c r="B1"><v>5</v></c><c r="C1"><f>A1*B1+1</f><v>31</v></c></row></sheetData></worksheet>'})
+
+(out / "note.md").write_text("# Test note\n\n- [ ] Review draft 📅 2026-12-20\n\nSee [[Other note]] and #client-a.\n")
+
+# pdfcraft's own MIT-licensed form fixture, if the sample repo is at hand.
+form = pathlib.Path.home() / "docker/projects/samples/pdfcraft/crates/ui-egui/tests/data/form.pdf"
+if form.exists(): shutil.copy(form, out / "acroform.pdf")
+print("fixtures in", out)

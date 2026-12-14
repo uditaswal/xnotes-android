@@ -58,13 +58,19 @@ Two or three agents work at once, so memory is the scarce resource.
 - Design: match the app's existing look (`ui/glass`, `XnotesIcons`, theme tokens). It should feel
   premium and quiet: no new colour systems, no stock-looking Material defaults.
 
-## 5. Ownership in the current wave
+## 5. Ownership in the current wave (round 2)
 
-| Branch | Owner | Owns (new files unless noted) |
+The task list, designs and acceptance checks are in `docs/fork/PLAN.md` (local, not published).
+Each branch is `feat/<topic>` in a worktree `../xnotes-wt/<topic>`, made from `feat/pro-suite`.
+
+| Branch | Owner | Task |
 |---|---|---|
-| `feat/pdf-text-edit` | Claude | `rust/`, `platform/PdfKit*.kt`, `core/pdfedit/`, `ui/PdfEdit*.kt`, Gradle wiring for Rust |
-| `feat/pdf-pages-sign-stamps` | Codex A | `core/legal/` (Bates, stamps, exhibits), `ui/PdfPages*.kt`, `ui/Signature*.kt`, `platform/PdfPageOps.kt` |
-| `feat/explorer-tree-dnd` | Codex B | `ui/ExplorerTree*.kt`, `ui/ExplorerDrag*.kt`; small hooks in `ui/ExplorerView.kt` and `ui/ExplorerTiles.kt` |
+| `feat/save-stamps` | Claude | T1 stop false "changed elsewhere" alerts and stray copies |
+| `feat/pdf-tools-hub` | Codex A | T3 PDF tools sheet, `ui/PdfTools*.kt` |
+| `feat/search-all` | Codex B | T2 search across all note kinds, `core/search/`, `platform/NoteSearch*.kt` |
+| `feat/nav-explorer` | Claude (Sonnet) | T4 nav drawer, colour option, drag and drop, `ui/ExplorerTree*.kt`, `ui/ExplorerDrag*.kt` |
+
+Later tasks (T5 to T27) are added to this table as their wave starts.
 
 ## 6. The single final test run (Claude only)
 
@@ -77,7 +83,18 @@ source ~/.local/xnotes-tools/env.sh
 
 Rust: `cargo ndk -t arm64-v8a build --release -j 2`.
 
-## 7. When you finish
+## 7. Every task proves it can be found and works
+
+- Say in the task's report the **tap path** from a cold start to the feature.
+- Write three kinds of test (do not run them, see section 1): JVM unit tests for `core/` logic;
+  a reachability test in `app/src/test/java/com/xnotes/wiring/` (use `Reachability`) that fails if
+  the feature's entry composable or menu item is not called from production code; and a device UI
+  test in `app/src/androidTest/` that performs the tap path (fixtures in
+  `androidTest/assets/fixtures/`, opened with `TestDocs.fixture`).
+- When all coding is done every agent stops. Claude merges into `feat/pro-suite` and asks the user
+  before any build.
+
+## 8. When you finish
 
 End with a short report: what was built, the files touched outside your ownership, what is
 untested or uncertain, and anything the reviewer must check on a device.
