@@ -69,7 +69,7 @@ sealed interface CellValue {
 }
 
 enum class CellAlignment { AUTO, LEFT, CENTER, RIGHT }
-enum class CellNumberFormat { GENERAL, DECIMAL, PERCENT }
+enum class CellNumberFormat { GENERAL, DECIMAL, PERCENT, DATE }
 
 data class CellFormat(
     val bold: Boolean = false,
@@ -92,7 +92,40 @@ class Sheet(val name: String) {
         private set
     val rowCount: Int get() = if (rows.isEmpty()) 0 else rows.lastKey() + 1
     val columnWidths: Map<Int, Double> get() = widths.toMap()
+    /** How many rows at the top stay in view while the rest scroll, such as a header row. */
+    var frozenRows: Int = 0
+        set(value) { field = value.coerceIn(0, MAX_FROZEN_ROWS) }
+    /** One past the last populated column, so exports know how wide the data is. */
+    val columnCount: Int get() = rows.values.maxOfOrNull { it.lastKey() + 1 } ?: 0
     internal var onValueChange: ((CellAddress) -> Unit)? = null
+    /** Called after rows or columns moved or the contents were replaced, so cached results go stale. */
+    internal var onStructureChange: (() -> Unit)? = null
+
+    /** Everything a row or column edit can change, kept so the edit can be undone. */
+    class State internal constructor(
+        internal val cells: List<Pair<CellAddress, SheetCell>>,
+        internal val widths: Map<Int, Double>,
+        internal val frozenRows: Int,
+    )
+
+    fun state(): State = State(cells().toList(), columnWidths, frozenRows)
+
+    fun restore(state: State) = replace(state.cells, state.widths, state.frozenRows)
+
+    /** Swaps the whole contents at once, without per-cell change events, then tells dependants once. */
+    internal fun replace(cells: List<Pair<CellAddress, SheetCell>>, newWidths: Map<Int, Double> = columnWidths, frozen: Int = frozenRows) {
+        rows.clear()
+        widths.clear()
+        cellCount = 0
+        for ((address, cell) in cells) {
+            if (cell.value == null && cell.format == CellFormat()) continue
+            val row = rows.getOrPut(address.row) { TreeMap() }
+            if (row.put(address.column, cell) == null) cellCount++
+        }
+        widths.putAll(newWidths)
+        frozenRows = frozen
+        onStructureChange?.invoke()
+    }
 
     operator fun get(address: CellAddress): SheetCell? = rows[address.row]?.get(address.column)
 
@@ -135,6 +168,7 @@ class Sheet(val name: String) {
         const val DEFAULT_WIDTH = 112.0
         const val MIN_WIDTH = 36.0
         const val MAX_WIDTH = 1800.0
+        const val MAX_FROZEN_ROWS = 10
     }
 }
 
@@ -146,4 +180,12 @@ class SheetBook(val sheets: List<Sheet> = listOf(Sheet("Sheet1"))) {
     }
 
     val formulas by lazy { SheetFormulas(sheets) }
+
+    /** Copies of every sheet's contents, for undoing a change that touches more than one cell range. */
+    fun state(): List<Sheet.State> = sheets.map { it.state() }
+
+    fun restore(state: List<Sheet.State>) {
+        require(state.size == sheets.size)
+        sheets.forEachIndexed { index, sheet -> sheet.restore(state[index]) }
+    }
 }

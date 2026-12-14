@@ -8,6 +8,8 @@ import java.io.File
  * cheap (they only read text) and fail while that is true.
  */
 object Reachability {
+    internal fun root(): File = root
+
     private val root: File = listOf(File("src/main/java"), File("app/src/main/java")).first { it.exists() }
 
     private fun mainFiles(): List<File> = root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()

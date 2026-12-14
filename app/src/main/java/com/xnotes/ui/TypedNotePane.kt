@@ -124,6 +124,7 @@ internal fun TypedNotePane(
                         if (onClose != null) ToolbarIcon(XnotesIcons.close, stringResource(R.string.close_pane), onClick = onClose)
                     }
                     TypedNoteHeader(editor)
+                    ImportedFileBanner(editor, onOpenDrawNote)
                     Box(
                         Modifier.fillMaxWidth().weight(1f).clipToBounds().testTag("typed-note-body"),
                     ) {

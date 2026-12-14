@@ -23,7 +23,9 @@ object SheetJson {
                 cells.put(JSONArray().put(address.toString()).put(type).put(value)
                     .put(cell.format.bold).put(cell.format.number.name).put(cell.format.alignment.name))
             }
-            sheets.put(JSONObject().put("name", sheet.name).put("widths", widths).put("cells", cells))
+            val entry = JSONObject().put("name", sheet.name).put("widths", widths).put("cells", cells)
+            if (sheet.frozenRows > 0) entry.put("frozen", sheet.frozenRows)
+            sheets.put(entry)
         }
         // An explicit field order also keeps the format stable across Android and JVM org.json.
         return """{"format":"xsheet","version":1,"sheets":$sheets}"""
@@ -36,6 +38,7 @@ object SheetJson {
         return SheetBook(List(sheets.length()) { i ->
             val obj = sheets.getJSONObject(i)
             Sheet(obj.getString("name")).also { sheet ->
+                sheet.frozenRows = obj.optInt("frozen", 0)
                 val widths = obj.getJSONArray("widths")
                 repeat(widths.length()) { index ->
                     val width = widths.getJSONArray(index)

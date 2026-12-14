@@ -1164,6 +1164,14 @@ private fun EditorScreen(
         val src = importUri ?: return@LaunchedEffect
         onImportConsumed() // consume once; the body has no suspend point so it runs to completion
         val name = displayNameOf(resolver, src)
+        // A Word, Excel or CSV file is converted by Home's importer, which takes it from this queue.
+        if (com.xnotes.core.ooxml.ImportKind.isOffice(name, runCatching { resolver.getType(src) }.getOrNull())) {
+            if (editor.browseRoot == null) editor.useInternalStorage()
+            com.xnotes.ui.ImportFileQueue.offer(src)
+            backstageView = com.xnotes.ui.BackstageView.HOME
+            goHome()
+            return@LaunchedEffect
+        }
         val markdown = runCatching { resolver.getType(src) }.getOrNull() in MARKDOWN_TYPES ||
             name?.substringAfterLast('.', "")?.lowercase() in MARKDOWN_EXTENSIONS
         val stem = com.xnotes.core.util.Paths.stem(name ?: "Document")
@@ -1245,7 +1253,7 @@ private fun EditorScreen(
             )
 
             // A spreadsheet opens from Home, where no note is open, so its dialog lives out here.
-            com.xnotes.ui.SheetScreen(editor)
+            com.xnotes.ui.SheetScreen(editor, onOpenFile = { openTreeFile(it) })
 
             // TOP LAYER: the open panes (toolbar + canvas each), pushed over backstage. Back acts on
             // the focused pane; its handlers live here so — composed after backstage — they win while
@@ -2198,7 +2206,7 @@ private val MARKDOWN_TYPES = setOf("text/markdown", "text/x-markdown")
 private val MARKDOWN_EXTENSIONS = setOf("md", "markdown")
 
 /** What the import filters take: a PDF becomes a note on its pages, markdown a note of its text. */
-private val IMPORT_TYPES = MARKDOWN_TYPES + "application/pdf"
+private val IMPORT_TYPES = MARKDOWN_TYPES + "application/pdf" + com.xnotes.core.ooxml.ImportKind.officeTypes
 
 private fun displayNameOf(resolver: android.content.ContentResolver, uri: Uri): String? = runCatching {
     resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
