@@ -1,0 +1,17 @@
+# Findings from on-device smoke tests
+
+Each entry says what failed, the cause, the fix, and the test that now guards it.
+
+## 1. A spreadsheet did not open from Home
+
+- **Seen:** tapping a `.xsheet` tile in the explorer did nothing.
+- **Cause:** `SheetScreen` was composed in the layer that only exists while a note is open
+  (`noteOpen && !tabs.home`). Opening from Home sets `sheetOpen`, but no note is open, so the
+  dialog was never composed.
+- **Fix:** `SheetScreen(editor)` is composed in the base layer, outside that gate.
+- **Test:** `EditorActivityLayoutTest` fails if `SheetScreen(` appears after the note-open layer.
+
+## 2. Spreadsheet tile shows a generic file icon (cosmetic, open)
+
+- `ThumbImage` falls back to the note file icon for every kind without a thumbnail. It should use
+  the kind's own icon.
