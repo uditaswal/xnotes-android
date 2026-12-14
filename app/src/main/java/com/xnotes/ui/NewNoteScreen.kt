@@ -678,6 +678,12 @@ internal fun NewNoteScreen(
 
         // The grid's builder is not composable, so its words are looked up here.
         val sImported = stringResource(R.string.templates_imported)
+        val sRecent = stringResource(R.string.template_recently_used)
+        val sAllTemplates = stringResource(R.string.all_templates)
+        val recentCtx = androidx.compose.ui.platform.LocalContext.current
+        val recentPages = remember(pages) {
+            TemplatePreviewRecents.pages(recentCtx).mapNotNull { k -> pages.firstOrNull { it.key == k } }
+        }
         val sNone = stringResource(R.string.none)
 
         fun LazyGridScope.heading(title: String) {
@@ -691,6 +697,13 @@ internal fun NewNoteScreen(
                 fun shown(e: TemplateLibrary.Entry) = tag == null || tag in e.template.tags
                 val listed = pages.filter { (it.source == TemplateLibrary.Source.BUILT_IN || it.source == TemplateLibrary.Source.BUNDLED) && shown(it) }
                 val imported = pages.filter { it.source == TemplateLibrary.Source.IMPORTED && shown(it) }
+                if (tag == null && recentPages.isNotEmpty()) {
+                    heading(sRecent)
+                    items(recentPages, key = { "recent-" + it.key }) { e ->
+                        Tile(e.template.name, pageKey == e.key, { pickPage(e.key) }, null) { w, h -> PageThumb(e, w, h) }
+                    }
+                    heading(sAllTemplates)
+                }
                 if (tag == null) item(key = "none") {
                     Tile(sNone, pageKey == PageTemplates.NONE, { pickPage(PageTemplates.NONE) }, null) { w, h -> Thumb(null, PageTemplates.NONE, TemplateSettings(), look.paper, w, h, keep = true) }
                 }

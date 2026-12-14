@@ -1,11 +1,14 @@
 # Hearing notes
 
+*{{longdate}}*
+
 | Field | Details |
 | --- | --- |
 | Case reference | |
-| Date and time | |
 | Court or tribunal | |
+| Judge or member | |
 | Hearing type | |
+| Started | {{time}} |
 
 ## Appearances
 
@@ -17,6 +20,9 @@
 
 ## Rulings and directions
 
+> [!important]
+> **Order** Record directions exactly as given.
+
 | Direction | Responsible party | Deadline |
 | --- | --- | --- |
 | | | |
@@ -25,3 +31,4 @@
 
 - [ ] Obtain a copy of the order
 - [ ] Record the next hearing or deadline
+- [ ] Report to the client

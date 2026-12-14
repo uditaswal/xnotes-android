@@ -1,0 +1,656 @@
+{
+ "xtemplate": 1,
+ "id": "xnotes.pro.hearing-notes",
+ "name": "Hearing notes",
+ "description": "Appearances, submissions, rulings and directions with deadlines, and follow-up.",
+ "license": "MIT",
+ "tags": [
+  "legal"
+ ],
+ "items": [
+  {
+   "type": "rect",
+   "x": "12mm",
+   "y": "10mm",
+   "w": "9mm",
+   "h": "1.1mm",
+   "rx": "0.55mm",
+   "fill": "accent",
+   "stroke": "none"
+  },
+  {
+   "type": "text",
+   "text": "Hearing notes",
+   "x": "12mm",
+   "y": "21mm",
+   "size": "6.4mm",
+   "weight": "bold"
+  },
+  {
+   "type": "text",
+   "text": "DATE",
+   "x": "100% - 62mm",
+   "y": "20.5mm",
+   "size": "2.3mm",
+   "weight": "bold",
+   "fill": "accent"
+  },
+  {
+   "type": "hline",
+   "y": "21.5mm",
+   "x1": "100% - 52mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.5,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "hline",
+   "y": "26mm",
+   "x1": "12mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.6,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "group",
+   "x": "12mm",
+   "y": "32mm",
+   "w": "100% - 24mm",
+   "h": "100% - 32mm - 12mm",
+   "children": [
+    {
+     "type": "group",
+     "x": "0",
+     "y": "0",
+     "w": "100%",
+     "h": "16% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "14.3mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Hearing",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "(100% / 2) - 4mm",
+         "h": "(100%) / 2",
+         "children": [
+          {
+           "type": "text",
+           "text": "CASE REFERENCE",
+           "x": "0",
+           "y": "3mm",
+           "size": "2.3mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        },
+        {
+         "type": "group",
+         "x": "(100% / 2) * 1",
+         "y": "0",
+         "w": "(100% / 2) - 4mm",
+         "h": "(100%) / 2",
+         "children": [
+          {
+           "type": "text",
+           "text": "COURT OR TRIBUNAL",
+           "x": "0",
+           "y": "3mm",
+           "size": "2.3mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "(100%) / 2 * 1",
+         "w": "(100% / 2) - 4mm",
+         "h": "(100%) / 2",
+         "children": [
+          {
+           "type": "text",
+           "text": "JUDGE OR MEMBER",
+           "x": "0",
+           "y": "3mm",
+           "size": "2.3mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        },
+        {
+         "type": "group",
+         "x": "(100% / 2) * 1",
+         "y": "(100%) / 2 * 1",
+         "w": "(100% / 2) - 4mm",
+         "h": "(100%) / 2",
+         "children": [
+          {
+           "type": "text",
+           "text": "HEARING TYPE",
+           "x": "0",
+           "y": "3mm",
+           "size": "2.3mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "16%",
+     "w": "100%",
+     "h": "14% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "19.9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Appearances",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "6.5mm",
+         "rx": "1.6mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.1
+        },
+        {
+         "type": "text",
+         "text": "Party",
+         "x": "0% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "Representative",
+         "x": "50% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "6.5mm",
+         "w": "100%",
+         "h": "100% - 6.5mm",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "7mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          },
+          {
+           "type": "vline",
+           "x": "50%"
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "30%",
+     "w": "100%",
+     "h": "30% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "46mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Submissions and evidence",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "7.5mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "60%",
+     "w": "100%",
+     "h": "22% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "44mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.24
+      },
+      {
+       "type": "text",
+       "text": "Rulings and directions",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "6.5mm",
+         "rx": "1.6mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.1
+        },
+        {
+         "type": "text",
+         "text": "Direction",
+         "x": "0% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "Responsible",
+         "x": "52% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "Deadline",
+         "x": "78% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "6.5mm",
+         "w": "100%",
+         "h": "100% - 6.5mm",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "8mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          },
+          {
+           "type": "vline",
+           "x": "52%"
+          },
+          {
+           "type": "vline",
+           "x": "78%"
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "82%",
+     "w": "100%",
+     "h": "18%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "17.1mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Follow-up",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "repeat",
+         "axis": "y",
+         "period": "8mm",
+         "fit": "round",
+         "children": [
+          {
+           "type": "rect",
+           "x": "0",
+           "y": "50% - 1.8mm",
+           "w": "3.6mm",
+           "h": "3.6mm",
+           "rx": "1mm"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%",
+             "x1": "6mm"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

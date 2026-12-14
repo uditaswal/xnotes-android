@@ -17,7 +17,8 @@ internal fun Editor.applyTypedNoteTemplate(template: MarkdownNoteTemplate) {
     autosaveScope.launch {
         val paragraphs = withContext(Dispatchers.IO) {
             runCatching {
-                val text = appContext.assets.open("md_templates/$asset").bufferedReader().use { it.readText() }
+                val text = readMarkdownTemplate(appContext.assets, asset)
+                TemplatePreviewRecents.recordTyped(appContext, asset)
                 MarkdownSource(text).flow().paragraphs.also { markdownNotes.loadFlowImages(uri, it) }
             }.getOrNull()
         }

@@ -1,0 +1,493 @@
+{
+ "xtemplate": 1,
+ "id": "xnotes.pro.time-log",
+ "name": "Time log",
+ "description": "Start, end, hours, task and billable circle for each entry, with totals.",
+ "license": "MIT",
+ "tags": [
+  "legal"
+ ],
+ "items": [
+  {
+   "type": "rect",
+   "x": "12mm",
+   "y": "10mm",
+   "w": "9mm",
+   "h": "1.1mm",
+   "rx": "0.55mm",
+   "fill": "accent",
+   "stroke": "none"
+  },
+  {
+   "type": "text",
+   "text": "Time log",
+   "x": "12mm",
+   "y": "21mm",
+   "size": "6.4mm",
+   "weight": "bold"
+  },
+  {
+   "type": "text",
+   "text": "DATE",
+   "x": "100% - 62mm",
+   "y": "20.5mm",
+   "size": "2.3mm",
+   "weight": "bold",
+   "fill": "accent"
+  },
+  {
+   "type": "hline",
+   "y": "21.5mm",
+   "x1": "100% - 52mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.5,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "hline",
+   "y": "26mm",
+   "x1": "12mm",
+   "x2": "100% - 12mm",
+   "opacity": 0.6,
+   "strokeWidth": "0.2mm"
+  },
+  {
+   "type": "group",
+   "x": "12mm",
+   "y": "32mm",
+   "w": "100% - 24mm",
+   "h": "100% - 32mm - 12mm",
+   "children": [
+    {
+     "type": "group",
+     "x": "0",
+     "y": "0",
+     "w": "100%",
+     "h": "16% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "12.9mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Matter",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "(100% / 3) - 4mm",
+         "h": "(100%) / 1",
+         "children": [
+          {
+           "type": "text",
+           "text": "MATTER",
+           "x": "0",
+           "y": "3mm",
+           "size": "2.3mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        },
+        {
+         "type": "group",
+         "x": "(100% / 3) * 1",
+         "y": "0",
+         "w": "(100% / 3) - 4mm",
+         "h": "(100%) / 1",
+         "children": [
+          {
+           "type": "text",
+           "text": "CLIENT",
+           "x": "0",
+           "y": "3mm",
+           "size": "2.3mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        },
+        {
+         "type": "group",
+         "x": "(100% / 3) * 2",
+         "y": "0",
+         "w": "(100% / 3) - 4mm",
+         "h": "(100%) / 1",
+         "children": [
+          {
+           "type": "text",
+           "text": "FEE EARNER",
+           "x": "0",
+           "y": "3mm",
+           "size": "2.3mm",
+           "weight": "bold",
+           "fill": "accent"
+          },
+          {
+           "type": "group",
+           "x": "0",
+           "y": "0",
+           "w": "100%",
+           "h": "100%",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ],
+           "opacity": 0.5,
+           "strokeWidth": "0.2mm"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "16%",
+     "w": "100%",
+     "h": "72% - 3mm",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "rect",
+       "x": "3mm",
+       "y": "2.5mm",
+       "w": "14.3mm",
+       "h": "5mm",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.16
+      },
+      {
+       "type": "text",
+       "text": "Entries",
+       "x": "5.5mm",
+       "y": "5mm",
+       "size": "2.6mm",
+       "weight": "bold",
+       "fill": "accent",
+       "baseline": "middle"
+      },
+      {
+       "type": "group",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "inset": [
+        "10mm",
+        "3mm",
+        "3mm",
+        "3mm"
+       ],
+       "children": [
+        {
+         "type": "rect",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "6.5mm",
+         "rx": "1.6mm",
+         "fill": "accent",
+         "stroke": "none",
+         "opacity": 0.1
+        },
+        {
+         "type": "text",
+         "text": "Start",
+         "x": "0% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "End",
+         "x": "11% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "Hours",
+         "x": "22% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "Task",
+         "x": "33% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "text",
+         "text": "Billable",
+         "x": "88% + 2mm",
+         "y": "6.5mm / 2",
+         "size": "2.4mm",
+         "weight": "bold",
+         "fill": "accent",
+         "baseline": "middle"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "6.5mm",
+         "w": "100%",
+         "h": "100% - 6.5mm",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "9mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "hline",
+             "y": "100%"
+            }
+           ]
+          },
+          {
+           "type": "vline",
+           "x": "11%"
+          },
+          {
+           "type": "vline",
+           "x": "22%"
+          },
+          {
+           "type": "vline",
+           "x": "33%"
+          },
+          {
+           "type": "vline",
+           "x": "88%"
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "6.5mm",
+         "w": "100%",
+         "h": "100% - 6.5mm",
+         "children": [
+          {
+           "type": "repeat",
+           "axis": "y",
+           "period": "9mm",
+           "fit": "round",
+           "children": [
+            {
+             "type": "circle",
+             "cx": "94%",
+             "cy": "50%",
+             "r": "2mm",
+             "opacity": 0.6
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "type": "group",
+     "x": "0",
+     "y": "88%",
+     "w": "100%",
+     "h": "12%",
+     "children": [
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "fill": "accent",
+       "stroke": "none",
+       "opacity": 0.1
+      },
+      {
+       "type": "rect",
+       "x": "0",
+       "y": "0",
+       "w": "100%",
+       "h": "100%",
+       "rx": "2.5mm",
+       "opacity": 0.9,
+       "strokeWidth": "0.3mm"
+      },
+      {
+       "type": "group",
+       "x": "4mm",
+       "y": "100% - 12mm",
+       "w": "40% - 6mm",
+       "h": "10mm",
+       "children": [
+        {
+         "type": "text",
+         "text": "TOTAL HOURS",
+         "x": "0",
+         "y": "3mm",
+         "size": "2.3mm",
+         "weight": "bold",
+         "fill": "accent"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "hline",
+           "y": "100%"
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      },
+      {
+       "type": "group",
+       "x": "50%",
+       "y": "100% - 12mm",
+       "w": "40% - 6mm",
+       "h": "10mm",
+       "children": [
+        {
+         "type": "text",
+         "text": "BILLABLE HOURS",
+         "x": "0",
+         "y": "3mm",
+         "size": "2.3mm",
+         "weight": "bold",
+         "fill": "accent"
+        },
+        {
+         "type": "group",
+         "x": "0",
+         "y": "0",
+         "w": "100%",
+         "h": "100%",
+         "children": [
+          {
+           "type": "hline",
+           "y": "100%"
+          }
+         ],
+         "opacity": 0.5,
+         "strokeWidth": "0.2mm"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

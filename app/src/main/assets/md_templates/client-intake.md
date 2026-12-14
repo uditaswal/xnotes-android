@@ -1,11 +1,17 @@
 # Client intake
 
+*{{longdate}}*
+
 | Field | Details |
 | --- | --- |
-| Intake date | |
 | Client name | |
 | Contact details | |
 | Matter reference | |
+| Referred by | |
+| Intake date | {{date}} |
+
+> [!note]
+> **Instructions** What the client wants, in their words.
 
 ## Parties and contacts
 
@@ -13,9 +19,12 @@
 | --- | --- | --- |
 | | | |
 
-## Instructions and desired outcome
+## Desired outcome
 
 ## Documents received
+
+- [ ] Identification
+- [ ] Papers the client brought
 
 ## Dates and deadlines
 
@@ -23,8 +32,12 @@
 | --- | --- | --- |
 | | | |
 
+> [!warning]
+> **Conflicts** Record the check and who made it.
+
 ## Follow-up
 
 - [ ] Confirm the scope of instructions
 - [ ] Check for conflicts
+- [ ] Send the engagement letter
 - [ ] Request outstanding documents
