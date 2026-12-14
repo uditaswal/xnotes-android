@@ -1,0 +1,248 @@
+package com.xnotes.ui
+
+import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.xnotes.R
+import com.xnotes.canvas.TYPED_NOTE_GUTTER_DP
+import com.xnotes.canvas.TYPED_NOTE_WIDTH_DP
+import com.xnotes.core.text.typedNoteWordCount
+import com.xnotes.ui.glass.GlassMenuLayer
+import com.xnotes.ui.glass.GlassMenus
+import com.xnotes.ui.glass.LocalGlassMenus
+import com.xnotes.ui.icons.XnotesIcons
+import com.xnotes.ui.theme.LocalPalette
+import com.xnotes.ui.theme.toComposeColor
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.launch
+
+@Composable
+internal fun TypedNotePane(
+    editor: Editor,
+    focused: Boolean,
+    onHome: () -> Unit,
+    onClose: (() -> Unit)?,
+    onTakePhoto: () -> Unit,
+    onOpenDrawNote: (String) -> Unit,
+    canvas: () -> View,
+) {
+    val doc = editor.state.document
+    val version = editor.contentVersion
+    val window = LocalView.current
+    val menus = remember(window) { GlassMenus(window) }
+    val palette = LocalPalette.current
+    key(doc) {
+        var templates by remember { mutableStateOf(false) }
+        var info by remember { mutableStateOf(false) }
+        var confirmDraw by remember { mutableStateOf(false) }
+        var drawing by remember { mutableStateOf(false) }
+        val focus = LocalFocusManager.current
+        val empty = remember(version) { doc.flow.isEmpty }
+        CompositionLocalProvider(LocalGlassMenus provides menus) {
+            Box(Modifier.fillMaxSize().testTag("typed-note")) {
+                Column(
+                    Modifier.align(Alignment.TopCenter).widthIn(max = TYPED_NOTE_WIDTH_DP.dp).fillMaxSize(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ToolbarIcon(XnotesIcons.home, stringResource(R.string.home)) {
+                            focus.clearFocus()
+                            onHome()
+                        }
+                        ToolbarIcon(XnotesIcons.search, stringResource(R.string.find_in_note), active = editor.searchOpen) {
+                            editor.flowText.endSession()
+                            if (editor.searchOpen) editor.closeSearch() else editor.openSearch()
+                        }
+                        ToolbarIcon(XnotesIcons.more, stringResource(R.string.markdown_note_info)) { info = true }
+                        Spacer(Modifier.weight(1f))
+                        if (!editor.readOnly) {
+                            MarkdownInsertMenu(editor, onTakePhoto)
+                            Row(
+                                Modifier.clip(CircleShape)
+                                    .clickable(enabled = !drawing, role = Role.Button) {
+                                        focus.clearFocus()
+                                        confirmDraw = true
+                                    }.padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val accent = palette.accent.toComposeColor()
+                                Icon(XnotesIcons.edit, null, tint = accent, modifier = Modifier.size(18.dp))
+                                Text(stringResource(R.string.typed_note_draw), color = accent, fontSize = 14.sp)
+                            }
+                        }
+                        if (onClose != null) ToolbarIcon(XnotesIcons.close, stringResource(R.string.close_pane), onClick = onClose)
+                    }
+                    TypedNoteHeader(editor)
+                    Box(
+                        Modifier.fillMaxWidth().weight(1f).clipToBounds().testTag("typed-note-body"),
+                    ) {
+                        AndroidView(factory = { canvas() }, modifier = Modifier.fillMaxSize(), update = { editor.view.requestRender() })
+                        if (empty && !editor.readOnly && !editor.flowEditingActive) {
+                            Text(
+                                stringResource(R.string.typed_note_start_template),
+                                color = palette.accent.toComposeColor(),
+                                fontSize = 14.sp,
+                                modifier = Modifier.padding(start = TYPED_NOTE_GUTTER_DP.dp, top = 42.dp)
+                                    .clip(CircleShape).clickable(role = Role.Button) { templates = true }
+                                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                            )
+                        }
+                        FlowEditMenu(editor)
+                        SlashMenu(editor)
+                        EmojiMenu(editor)
+                        FlowTableMenu(editor)
+                        TableChrome(editor)
+                        TaskChrome(editor)
+                        FlowImageChrome(editor)
+                        if (editor.searchOpen) Box(
+                            Modifier.align(Alignment.TopEnd).widthIn(max = 360.dp).fillMaxWidth()
+                                .height(200.dp).background(palette.panel.toComposeColor()),
+                        ) {
+                            SearchTab(editor)
+                        }
+                    }
+                    TypedNoteFormatBar(editor, focused)
+                }
+                GlassMenuLayer(menus)
+            }
+        }
+        if (templates) SheetDialog(
+            title = stringResource(R.string.typed_note_start_template),
+            onDismiss = { templates = false },
+        ) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                MarkdownTemplates(MarkdownNoteTemplate.BLANK, showCaption = false) {
+                    templates = false
+                    editor.applyTypedNoteTemplate(it)
+                }
+            }
+        }
+        if (info) SheetDialog(
+            title = stringResource(R.string.markdown_note_info),
+            onDismiss = { info = false },
+        ) {
+            MarkdownNoteInfo(editor, showHeader = false) { info = false }
+        }
+        if (confirmDraw) SheetDialog(
+            title = stringResource(R.string.typed_note_draw),
+            text = stringResource(R.string.typed_note_draw_details),
+            onDismiss = { confirmDraw = false },
+            foot = {
+                ConfirmButtons(stringResource(R.string.create), { confirmDraw = false }) {
+                    confirmDraw = false
+                    drawing = true
+                    editor.drawOnTypedNote(onOpenDrawNote) { drawing = false }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TypedNoteHeader(editor: Editor) {
+    val palette = LocalPalette.current
+    val doc = editor.state.document
+    val version = editor.contentVersion
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+    val title = editor.shownTitle
+    var draft by remember(title) { mutableStateOf(title) }
+    var editing by remember { mutableStateOf(false) }
+    val titleLabel = stringResource(R.string.typed_note_title)
+    val words = remember(version) { typedNoteWordCount(doc.flow) }
+    val count = pluralStringResource(R.plurals.typed_note_word_count, words, words)
+    val date = remember(doc.created) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(doc.created ?: System.currentTimeMillis())) }
+    val titleStyle = TextStyle(color = palette.text.toComposeColor(), fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+    Column(Modifier.fillMaxWidth().padding(horizontal = TYPED_NOTE_GUTTER_DP.dp).padding(top = 8.dp, bottom = 8.dp)) {
+        BasicTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            readOnly = editor.readOnly,
+            singleLine = true,
+            textStyle = titleStyle,
+            cursorBrush = SolidColor(palette.accent.toComposeColor()),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
+            decorationBox = { field ->
+                Box {
+                    if (draft.isEmpty()) Text(title, style = titleStyle.copy(color = palette.textDim.toComposeColor()))
+                    field()
+                }
+            },
+            modifier = Modifier.fillMaxWidth().testTag("typed-note-title").semantics { contentDescription = titleLabel }
+                .onFocusChanged { event ->
+                    if (event.isFocused && !editing) {
+                        editor.flowText.endSession()
+                    } else if (!event.isFocused && editing && draft != title) {
+                        val next = draft.trim()
+                        if (next.isEmpty()) draft = title
+                        else scope.launch {
+                            editor.noteWriteJob?.join()
+                            if (editor.state.document === doc && !editor.renameCurrentDocument(next)) {
+                                draft = title
+                                editor.say(editor.string(R.string.err_rename_note))
+                            }
+                        }
+                    }
+                    editing = event.isFocused
+                },
+        )
+        Text(
+            stringResource(R.string.typed_note_metadata, date, count),
+            color = palette.textDim.toComposeColor(),
+            fontSize = 13.sp,
+            modifier = Modifier.padding(top = 5.dp),
+        )
+    }
+}

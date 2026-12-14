@@ -144,7 +144,11 @@ class CanvasState(
     private val surfaceFactory: SurfaceFactory,
     var palette: Palette,
 ) {
+    internal val pageless: Boolean get() = document.markdownSource != null
+    internal var typedNoteHeight: Double = 0.0
+
     var zoom: Double = 1.0
+        get() = if (pageless) devicePxPerDp * 96.0 / document.dpi else field
     var scrollX: Double = 0.0
     var scrollY: Double = 0.0
     var viewportW: Int = 0
@@ -235,6 +239,7 @@ class CanvasState(
 
     /** How pages group into layout rows (Single / Double / Cover); see [rowRanges]. */
     var viewingMode: ViewingMode = ViewingMode.SINGLE
+        get() = if (pageless) ViewingMode.SINGLE else field
 
     /**
      * True = continuous vertical scrolling (rows stack top-down). False = paginated: rows
@@ -242,6 +247,7 @@ class CanvasState(
      * and the interaction layer flips between rows after a deliberate edge swipe.
      */
     var verticalScroll: Boolean = true
+        get() = pageless || field
 
     /** The row the paginated view is on (its scroll window); moved by flips and [goToPage]. */
     var currentRow: Int = 0
@@ -322,13 +328,14 @@ class CanvasState(
      * [toPageSpace]/[fromPageSpace] at the display boundary.
      */
     var rotationDeg: Int = 0
+        get() = if (pageless) 0 else field
 
     /**
      * [page]'s resolved margins in content px (page override -> document -> none). A margin grows
      * the paper *outside* the page's content box without moving anything on it, so page space keeps
      * its coordinates and simply starts negative on a margined edge — see [footprint].
      */
-    fun insets(page: Page): PageInsets = page.insets(document)
+    fun insets(page: Page): PageInsets = if (pageless) PageInsets.NONE else page.insets(document)
 
     /** Page width including its margins (unrotated), and room still being dragged open on it. */
     fun outerW(page: Page): Double = insets(page).let { it.left + page.width + it.right } + roomGrowth(page, true)
@@ -564,6 +571,7 @@ class CanvasState(
     var zoomLocked: Boolean = false
     /** The View menu toggle: pinches never snap to a fit; vertical scroll lets any page edge reach the clear centre, paginated frees up and down. */
     var freeMovement: Boolean = false
+        get() = !pageless && field
 
     /**
      * True while the view is sitting at fit-to-width. Set when a pinch snaps to fit-width (or
@@ -800,6 +808,17 @@ class CanvasState(
     fun relayout() {
         sharpGen++ // page layout / viewport size changed: the sharp viewport must re-render
         val pages = document.pages
+        if (pageless && pages.isNotEmpty()) {
+            val rect = typedNoteRect()
+            pageRects = listOf(rect)
+            indexOfPage.clear()
+            indexOfPage[pages.first()] = 0
+            contentW = maxOf(rect.right, viewportW / zoom)
+            contentH = maxOf(viewportH / zoom, rect.bottom + 32 * devicePxPerDp / zoom)
+            currentRow = 0
+            clampScroll()
+            return
+        }
         if (pages.isEmpty()) {
             pageRects = emptyList()
             indexOfPage.clear()
@@ -1156,7 +1175,7 @@ class CanvasState(
     // --- zoom ---
 
     fun setZoomAnchored(focusViewport: Pt, newZoom: Double) {
-        if (zoomLocked) return
+        if (zoomLocked || pageless) return
         val z = newZoom.coerceIn(minZoom, maxZoom)
         if (abs(z - zoom) < 1e-9) return
         fitWidthActive = false // an explicit zoom step leaves the fit magnets
@@ -1370,7 +1389,13 @@ class CanvasState(
      */
     fun establishInitialView() {
         if (viewportW <= 0 || viewportH <= 0) return
-        when (val v = pendingInitialView) {
+        if (pageless) {
+            scrollX = 0.0
+            scrollY = (pendingInitialView as? InitialView.Restore)?.scrollY ?: 0.0
+            fitWidthActive = false
+            fitHeightActive = false
+            clampScroll()
+        } else when (val v = pendingInitialView) {
             is InitialView.Restore -> setView(v.zoom, v.scrollX, v.scrollY)
             else -> resetViewToFitWidth()
         }

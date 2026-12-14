@@ -39,11 +39,11 @@ class NoteTextExtractorTest {
             Second [paragraph](long-url)
         """.trimIndent().encodeToByteArray()
         val source = MarkdownSource(bytes.decodeToString())
-        val document = Document.blank().apply { flow.paragraphs.addAll(source.flow().paragraphs) }
-        val note = extractor.markdown("filename.md", source, document)
+        val note = extractor.markdown("filename.md", source)
         assertEquals("Café hearing", note.title)
         assertEquals(source.body, note.passages.single { it.target == NoteText.Target.MARKDOWN }.text)
         assertTrue(note.passages.any { it.text == "First paragraph" && it.target == NoteText.Target.FLOW })
+        assertTrue(note.passages.all { it.page == 0 })
     }
 
     @Test fun bundleReadsFlowAndBoxesOnTheirPagesWithoutBuildingStrokes() {

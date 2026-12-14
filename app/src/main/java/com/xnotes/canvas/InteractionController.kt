@@ -890,6 +890,7 @@ class InteractionController(
         val buttonTool = penButtonToolFor(button)
         val effectiveTool: Tool = when {
             readOnly -> Tool.PAN
+            state.pageless -> Tool.TEXT
             toolType == MotionEvent.TOOL_TYPE_ERASER -> Tool.ERASER
             buttonTool != null -> buttonTool
             // While something is selected, the stylus grabs that selection (resize on a handle,
@@ -1290,6 +1291,7 @@ class InteractionController(
     /** Offer a finger tap at [content] to [onMarkupTap], then as a page + page-space point to [onLinkTap]. */
     /** Toggles the bookmark of the page whose top-right corner [viewport] lands in; true when one did. */
     private fun tryBookmarkCorner(viewport: Pt): Boolean {
+        if (state.pageless) return false
         val toggle = onBookmarkCorner ?: return false
         val dp = state.devicePxPerDp
         for (i in state.drawablePageRange()) {
@@ -4409,8 +4411,8 @@ class InteractionController(
 
     // When zoom is locked, the zoomLockPan preference decides which pan gestures still move the
     // viewport: "single" keeps both, "double" drops the single finger, "none" freezes the page.
-    private fun singleFingerPanAllowed(): Boolean = !(state.zoomLocked && zoomLockPan != "single")
-    private fun pinchPanAllowed(): Boolean = !(state.zoomLocked && zoomLockPan == "none")
+    private fun singleFingerPanAllowed(): Boolean = state.pageless || !(state.zoomLocked && zoomLockPan != "single")
+    private fun pinchPanAllowed(): Boolean = state.pageless || !(state.zoomLocked && zoomLockPan == "none")
 
     private fun beginPan(vx: Double, vy: Double, fromPenButton: Boolean = false) {
         mode = PointerMode.PAN
@@ -4453,7 +4455,7 @@ class InteractionController(
         // spuriously arming add-page (seen on first open, even on long PDFs). isDocumentEndVisible()
         // checks the last page's bottom against the viewport through the same transform that draws the
         // frame, so the affordance can never appear while the user can still see more document below.
-        if (leftoverY > 0.0 && !readOnly && state.isDocumentEndVisible()) {
+        if (leftoverY > 0.0 && !readOnly && !state.pageless && state.isDocumentEndVisible()) {
             state.overscrollY = (state.overscrollY + leftoverY * OVERSCROLL_RESIST).coerceAtMost(OVERSCROLL_MAX)
             updateOverscrollArmed()
         }
@@ -4861,7 +4863,7 @@ class InteractionController(
         val raw = (pinchInitZoom * (dist / pinchInitDist)).coerceIn(state.minZoom, state.maxZoom)
         // Magnetic fit: the live zoom sticks to fit-width, and paginated fit-height, while within
         // the band (pinch past it to break free). A locked pinch is pan-only, so it never snaps.
-        val z = if (state.zoomLocked) pinchInitZoom else state.snapZoomToFit(raw)
+        val z = if (state.zoomLocked || state.pageless) pinchInitZoom else state.snapZoomToFit(raw)
         // A two-finger pan held at its zoom (locked, or on a fit magnet) keeps prefetching like a one-finger one.
         if (z != pinchInitZoom) state.zoomingInProgress = true
         state.zoom = z
@@ -4873,7 +4875,7 @@ class InteractionController(
             state.clampScroll()
             // Only a pan-only (zoom-locked) pinch works the elastics. While the zoom is changing the
             // clamp rejects scroll for reasons that have nothing to do with reaching past the end.
-            if (state.zoomLocked) applyPinchElastic(targetX - state.scrollX, targetY - state.scrollY)
+            if (state.zoomLocked && !state.pageless) applyPinchElastic(targetX - state.scrollX, targetY - state.scrollY)
         }
         lastPan = mid
         onViewChanged() // live zoom %: refresh the toolbar each pinch frame, not just at the end
@@ -5122,7 +5124,7 @@ class InteractionController(
         // Note icons: chrome of one size at any zoom, so in viewport space.
         noteIcons?.draw(r)
 
-        drawBookmarkRibbons(r)
+        if (!state.pageless) drawBookmarkRibbons(r)
 
         // Each room's close button while Insert space is armed, and the room's height beside the pen while it drags.
         if ((tool == Tool.INSERT_SPACE && !readOnly) || insertSpace.active) insertSpace.drawViewport(r)

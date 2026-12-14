@@ -539,6 +539,20 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         throughPage: Int = Int.MAX_VALUE,
         firstPage: Int = 0,
         addedPage: PageBox? = null,
+    ): FlowFrame = layoutFlow(flow, pageBoxes, dpi, throughPage, firstPage, addedPage)
+
+    /** Lay out one continuous reading surface without paper margins, ruling or page breaks. */
+    fun layoutPageless(flow: TextFlow, width: Double, dpi: Int): FlowFrame =
+        layoutFlow(flow, listOf(PageBox(width, Double.POSITIVE_INFINITY)), dpi, pageless = true)
+
+    private fun layoutFlow(
+        flow: TextFlow,
+        pageBoxes: List<PageBox>,
+        dpi: Int,
+        throughPage: Int = Int.MAX_VALUE,
+        firstPage: Int = 0,
+        addedPage: PageBox? = null,
+        pageless: Boolean = false,
     ): FlowFrame {
         val defColor = flow.defaultColor ?: autoColor() ?: TextFlow.DEFAULT_COLOR
         val cells = CellIndex(flow.paragraphs)
@@ -546,7 +560,9 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         pass++
         math?.beginLayout()
         pruneCaches(flow)
-        val contentRects = pageBoxes.map { contentRectOf(it, flow.margins, dpi) }
+        val contentRects = pageBoxes.map {
+            if (pageless) Rect(0.0, 0.0, it.width, it.height) else contentRectOf(it, flow.margins, dpi)
+        }
         val spare = addedPage?.let { contentRectOf(it, flow.margins, dpi) } ?: contentRects.last()
         fun ruling(page: Int): RuledSnap? = if (flow.snapToRuling) {
             if (page in pageBoxes.indices) pageBoxes[page].ruling else (addedPage ?: pageBoxes.last()).ruling
@@ -578,7 +594,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                 skipTo = block.last + 1
                 continue
             }
-            if (para.breakBefore) {
+            if (para.breakBefore && !pageless) {
                 val here = contentRects.getOrElse(page) { spare }
                 // Already at the top of a page, the break has nothing to push: its mark goes
                 // in the margin above, so it can still be seen and taken out.
@@ -672,7 +688,12 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         }
         val extra = (page - (pageBoxes.size - 1)).coerceAtLeast(0)
         val pages = pageBoxes.indices.map {
-            PageFlow(contentRects[it], pageLines[it], pageTables[it], pageBreaks[it], pageCallouts[it], ruling(it))
+            val rect = contentRects[it]
+            PageFlow(
+                if (pageless) Rect(rect.left, rect.top, rect.w, y) else rect,
+                pageLines[it], pageTables[it], pageBreaks[it], pageCallouts[it], ruling(it),
+                pageless = pageless,
+            )
         }
         val emptyMetrics = if (pages.any { it.ruling != null }) measurer.metrics(FontSpec(flow.defaultSizePt, flow.defaultFace)) else null
         return FlowFrame(pages, flow.rev, extra, defColor, codeBackground(), cells, firstPage.coerceIn(0, pageBoxes.lastIndex), emptyMetrics)

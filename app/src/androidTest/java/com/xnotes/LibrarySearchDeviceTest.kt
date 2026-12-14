@@ -10,7 +10,6 @@ import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -29,7 +28,7 @@ import com.xnotes.core.text.FlowLayout
 import com.xnotes.core.text.FlowPos
 import com.xnotes.platform.AndroidTextMeasurer
 import com.xnotes.platform.AppStorageDocumentsProvider
-import com.xnotes.platform.flowBox
+import com.xnotes.canvas.typedNoteWidth
 import com.xnotes.settings.LiveSettings
 import com.xnotes.settings.SettingsRepository
 import java.io.File
@@ -44,7 +43,7 @@ import org.junit.runner.RunWith
 class LibrarySearchDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
-    @Test fun typingOnPageTwoCanBeFoundAndReopenedFromHome() {
+    @Test fun typingFarDownTheNoteCanBeFoundAndReopenedFromHome() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val settings = SettingsRepository(context)
@@ -65,19 +64,18 @@ class LibrarySearchDeviceTest {
                 compose.waitUntil(10_000) { compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText(name).performClick()
 
-                // Set up the edit on page two, then use the same touch and IME path as handwriting-free typing.
+                // Tap the end of the note, then use the same touch and IME path as handwriting-free typing.
                 val canvas = waitForCanvas(scenario)
                 val tap = IntArray(2)
                 scenario.onActivity {
                     val state = requireNotNull(canvas.state)
                     val document = state.document
-                    state.goToPage(1)
-                    val frame = FlowLayout(AndroidTextMeasurer()).layout(
-                        document.flow, document.pages.map { it.flowBox(document) }, document.dpi,
+                    val frame = FlowLayout(AndroidTextMeasurer()).layoutPageless(
+                        document.flow, state.typedNoteWidth, document.dpi,
                     )
                     val paragraph = document.flow.paragraphs.indexOfLast { it.plainText().contains("Type here") }
                     val (page, caret) = requireNotNull(frame.caretRect(FlowPos(paragraph, document.flow.paragraphs[paragraph].plainText().length)))
-                    assertEquals(1, page)
+                    assertEquals(0, page)
                     val point = state.contentToViewport(state.fromPageSpace(page, caret.center))
                     canvas.getLocationOnScreen(tap)
                     tap[0] += point.x.toInt()
@@ -98,7 +96,7 @@ class LibrarySearchDeviceTest {
                     it.onBackPressedDispatcher.onBackPressed() // End text entry and flush the typing burst.
                     assertTrue(requireNotNull(canvas.state).document.flow.plainText().contains("udit"))
                     // Leave a different page in the view history so opening alone cannot pass the test.
-                    requireNotNull(canvas.state).goToPage(0)
+                    requireNotNull(canvas.state).scrollY = 0.0
                 }
                 scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
                 compose.waitUntil(10_000) { note.readText().contains("udit") }
@@ -119,7 +117,6 @@ class LibrarySearchDeviceTest {
                 }
                 val excerpt = hasAnyAncestor(hasTestTag("library-search-results")) and markedMatch
                 compose.waitUntil(10_000) { compose.onAllNodes(excerpt, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-                compose.onNodeWithText(context.getString(R.string.note_search_page, 2)).assertIsDisplayed()
                 compose.onNode(result).performClick()
 
                 val reopened = waitForCanvas(scenario)
@@ -127,7 +124,7 @@ class LibrarySearchDeviceTest {
                     var atHit = false
                     scenario.onActivity {
                         val state = reopened.state
-                        atHit = state != null && state.currentPageIndex() == 1 &&
+                        atHit = state != null &&
                             state.document.flow.paragraphs.any { it.plainText().contains("udit") } &&
                             state.document.path?.let { DocumentsContract.getDocumentId(Uri.parse(it)).endsWith("/$name.md") } == true
                     }

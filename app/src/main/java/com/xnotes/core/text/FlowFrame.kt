@@ -160,6 +160,7 @@ class TableFrag(
     val headerFill: Rgba?,
     val bandFill: Rgba?,
 ) {
+    internal val rowBand by lazy { FlowBand(rows, RowFrag::top, RowFrag::bottom) }
     val left: Double get() = colXs.first()
     val right: Double get() = colXs.last()
     val top: Double get() = rows.first().top
@@ -215,7 +216,10 @@ class PageFlow(
     val breaks: List<BreakMark> = emptyList(),
     val callouts: List<CalloutTitle> = emptyList(),
     val ruling: RuledSnap? = null,
-)
+    pageless: Boolean = false,
+) {
+    internal val paintBands = if (pageless) FlowPaintBands(this) else null
+}
 
 /** What a text-tool tap landed on. */
 sealed class FlowHit {

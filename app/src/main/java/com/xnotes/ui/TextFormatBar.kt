@@ -197,7 +197,7 @@ private fun shortLangLabel(lang: String): String = when (lang) {
  * markdown marker so the bar also teaches the shortcut it duplicates.
  */
 @Composable
-private fun HeadingButton(editor: Editor, level: Int, enabled: Boolean) {
+internal fun HeadingButton(editor: Editor, level: Int, enabled: Boolean) {
     val palette = LocalPalette.current
     var menuOpen by remember { mutableStateOf(false) }
     // The letter carries no meaning for a screen reader, so name the control instead.

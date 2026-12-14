@@ -83,10 +83,10 @@ internal fun MarkdownNoteType(typed: Boolean, enabled: Boolean, onSelect: (Boole
 }
 
 @Composable
-internal fun MarkdownTemplates(selected: MarkdownNoteTemplate, onSelect: (MarkdownNoteTemplate) -> Unit) {
+internal fun MarkdownTemplates(selected: MarkdownNoteTemplate, showCaption: Boolean = true, onSelect: (MarkdownNoteTemplate) -> Unit) {
     Column(Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 16.dp, vertical = 8.dp)) {
         val palette = LocalPalette.current
-        Text(stringResource(R.string.markdown_start_from), color = palette.textDim.toComposeColor(), modifier = Modifier.padding(10.dp))
+        if (showCaption) Text(stringResource(R.string.markdown_start_from), color = palette.textDim.toComposeColor(), modifier = Modifier.padding(10.dp))
         for (template in MarkdownNoteTemplate.entries) {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -133,7 +133,7 @@ internal fun MarkdownInsertMenu(editor: Editor, onTakePhoto: () -> Unit) {
 }
 
 @Composable
-internal fun ColumnScope.MarkdownNoteInfo(editor: Editor, onBack: () -> Unit) {
+internal fun ColumnScope.MarkdownNoteInfo(editor: Editor, showHeader: Boolean = true, onBack: () -> Unit) {
     val uri = editor.currentUri
     val backlinks by produceState<List<NoteIndex.Note>?>(null, uri, editor.browseRoot) {
         value = null
@@ -142,8 +142,10 @@ internal fun ColumnScope.MarkdownNoteInfo(editor: Editor, onBack: () -> Unit) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked ->
         picked?.let(editor::attachMarkdownFile)
     }
-    PanelHeader(stringResource(R.string.markdown_note_info), onBack)
-    PanelGap()
+    if (showHeader) {
+        PanelHeader(stringResource(R.string.markdown_note_info), onBack)
+        PanelGap()
+    }
     PanelCard {
         if (!editor.readOnly) {
             NavRow(stringResource(R.string.markdown_add_attachment), "", onClick = { picker.launch(arrayOf("*/*")) }) {

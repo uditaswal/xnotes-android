@@ -27,8 +27,12 @@ internal class NoteTextExtractor(
     private val codec: DocumentCodec,
     private val layout: (Document) -> com.xnotes.core.text.FlowFrame,
 ) {
-    fun markdown(name: String, source: MarkdownSource, document: Document): ExtractedNote {
-        val typed = typed(document)
+    fun markdown(name: String, source: MarkdownSource): ExtractedNote {
+        val typed = source.flow().paragraphs.mapIndexedNotNull { index, paragraph ->
+            paragraph.plainText().takeIf(String::isNotBlank)?.let {
+                NoteText(it, target = NoteText.Target.FLOW, paragraph = index)
+            }
+        }
         return ExtractedNote(
             source.title() ?: DocumentKind.stripSuffix(name),
             typed + NoteText(source.body, target = NoteText.Target.MARKDOWN),

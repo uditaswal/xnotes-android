@@ -68,7 +68,7 @@ class FlowTextController(
 
         override fun grow(): List<Command> = autoAppendPages()
 
-        override fun fillHeight(): Double = slotHeight()
+        override fun fillHeight(): Double = if (state.pageless) 0.0 else slotHeight()
     }
 
     /** What is being typed in: the note's pages, unless a text box has taken the session. */
@@ -189,6 +189,7 @@ class FlowTextController(
 
     // one coalesced typing burst: a single paragraph edited since the last flush
     private var burstPara: Paragraph? = null
+    internal val hasTypingBurst: Boolean get() = burstPara != null
     private var burstBefore: ParaSnapshot? = null
     private val burstExtras = mutableListOf<Command>()
 

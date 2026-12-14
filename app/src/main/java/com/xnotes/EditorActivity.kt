@@ -1288,6 +1288,11 @@ private fun EditorScreen(
                         .onFailure { editor.message = context.getString(R.string.err_share_image) }
                 },
                 onOpenFile = { _, uri -> openTreeFile(uri) },
+                onOpenDrawNote = { uri ->
+                    val ink: (Editor) -> Unit = { it.selectTool(com.xnotes.core.tools.Tool.PEN) }
+                    if (tabs.enabled) tabs.open(uri, onShown = ink)
+                    else guardedAll { tabs.openOnly(uri, onShown = ink) }
+                },
                 onAddStickers = { addStickersLauncher.launch(arrayOf("image/*")) },
                 onInsertAudio = { pane ->
                     pendingAudioPane = pane
@@ -1627,6 +1632,7 @@ private class PaneActions(
     val onShareImage: (java.io.File) -> Unit,
     /** Open a stored note in [Editor]'s pane, as a tap on it in the explorer would. */
     val onOpenFile: (Editor, String) -> Unit,
+    val onOpenDrawNote: (String) -> Unit,
     val onImportTemplate: () -> Unit,
     val onTemplateFromImage: (com.xnotes.core.template.TemplateKind) -> Unit,
     val onSharePages: (Editor, List<Int>, Boolean) -> Unit,
@@ -1702,7 +1708,9 @@ private fun SplitHost(editor: Editor, actions: PaneActions) {
 
     val sideBySide = LocalConfiguration.current.orientation ==
         android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    val shared = split && sideBySide
+    editor.contentVersion
+    second?.contentVersion
+    val shared = split && sideBySide && !editor.openIsMarkdown && second?.openIsMarkdown != true
     val splitBar = remember { com.xnotes.ui.SplitBar() }
     val firstSeat = remember(splitBar) { com.xnotes.ui.SplitSeat(splitBar, first = true) }
     val secondSeat = remember(splitBar) { com.xnotes.ui.SplitSeat(splitBar, first = false) }
@@ -1919,6 +1927,13 @@ private fun EditorPane(
                     }
                 }
                 }
+            } else if (editor.openIsMarkdown) {
+                com.xnotes.ui.TypedNotePane(
+                    editor, focused, actions.onOpenBackstage, onClose,
+                    onTakePhoto = { actions.onTakePhoto(editor) },
+                    onOpenDrawNote = actions.onOpenDrawNote,
+                    canvas = { detached(editor.surfaces) },
+                )
             } else {
                 // The format bar runs along the bottom of the resized column, so right over the soft keyboard.
                 val strip: @Composable () -> Unit = { com.xnotes.ui.TextFormatBar(editor) }
