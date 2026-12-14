@@ -148,7 +148,7 @@ import kotlinx.coroutines.withContext
 enum class BackstageView { HOME, PREFERENCES, ABOUT, TRASH }
 
 /** Whether the Home explorer is awaiting a new file/folder name. */
-private enum class CreateMode { NONE, FILE, CANVAS, FOLDER, SHEET }
+private enum class CreateMode { NONE, FILE, CANVAS, FOLDER, SHEET, IMPORT }
 
 /** Entries copied or cut in the explorer; each remembers the folder it was listed in. */
 private data class ClipItem(val entries: List<BrowseEntry>, val isCut: Boolean)
@@ -809,6 +809,7 @@ private fun NewItemMenuItems(
     item(XnotesIcons.canvas, stringResource(R.string.new_canvas_menu)) { onCreateMode(CreateMode.CANVAS) }
     item(XnotesIcons.tableEdit, stringResource(R.string.new_sheet_menu)) { onCreateMode(CreateMode.SHEET) }
     item(XnotesIcons.importDoc, stringResource(R.string.import_pdf)) { onImportPdf() }
+    item(XnotesIcons.importDoc, stringResource(R.string.import_file_menu)) { onCreateMode(CreateMode.IMPORT) }
     item(XnotesIcons.newFolder, stringResource(R.string.new_folder_menu)) { onCreateMode(CreateMode.FOLDER) }
 }
 
@@ -1816,6 +1817,13 @@ private fun ExplorerSection(
         }
     }
 
+    ImportFileHost(
+        editor, root, currentDocId,
+        picking = createMode == CreateMode.IMPORT,
+        onPicked = { onCreateMode(CreateMode.NONE) },
+        onImported = { refreshKey++ },
+        onOpen = { callsNow.value.openFile(it) },
+    )
     val pendingImport = editor.pendingImport
     // Clear any stale error when a fresh name dialog opens for a new operation.
     LaunchedEffect(createMode, pendingImport) { fieldError = null }

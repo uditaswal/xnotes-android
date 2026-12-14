@@ -26,7 +26,17 @@ class SheetFormulas internal constructor(private val sheets: List<Sheet>) {
     private val active = mutableSetOf<Key>()
 
     init {
-        sheets.forEachIndexed { index, sheet -> sheet.onValueChange = { invalidate(Key(index, it)) } }
+        sheets.forEachIndexed { index, sheet ->
+            sheet.onValueChange = { invalidate(Key(index, it)) }
+            sheet.onStructureChange = ::invalidateAll
+        }
+    }
+
+    /** Forgets every cached result; rows or columns moved, so no dependency is trustworthy. */
+    private fun invalidateAll() {
+        cache.clear()
+        dependants.clear()
+        rangeDependants.clear()
     }
 
     fun value(sheet: Int, address: CellAddress): CellValue? {
@@ -152,6 +162,10 @@ class SheetFormulas internal constructor(private val sheets: List<Sheet>) {
         val args = expr.args
         fun arg(index: Int) = scalar(args[index], sheet, deps)
         when (expr.name) {
+            "TODAY" -> {
+                if (args.isNotEmpty()) return CellValue.Error.VALUE
+                return number(SheetFormatting.serial(java.time.LocalDate.now()))
+            }
             "IF" -> {
                 if (args.size !in 2..3) return CellValue.Error.VALUE
                 val condition = arg(0)

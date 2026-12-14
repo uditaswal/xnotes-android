@@ -209,7 +209,7 @@ internal fun kindLabel(k: EntryKind): String = when (k) {
 @Composable
 internal fun EntryThumb(editor: Editor, entry: BrowseEntry, shape: ThumbShape, modifier: Modifier = Modifier) {
     val whole = shape == ThumbShape.PAGE
-    ThumbImage(rememberThumb(editor, entry, whole), whole, modifier)
+    ThumbImage(rememberThumb(editor, entry, whole), whole, modifier, kindIcon(entryKind(entry)))
 }
 
 /** The top of [entry]'s first page as a square, or with [whole] the page entire; seeded from memory, null until loaded. */
@@ -244,7 +244,7 @@ internal fun pageFit(ratio: Float, maxW: Dp, maxH: Dp): DpSize =
 
 /** A thumbnail on the page colour: cropped to its top, or with [whole] fitted in entire; a file icon until it loads. */
 @Composable
-internal fun ThumbImage(img: ImageBitmap?, whole: Boolean, modifier: Modifier = Modifier) {
+internal fun ThumbImage(img: ImageBitmap?, whole: Boolean, modifier: Modifier = Modifier, icon: ImageVector = XnotesIcons.file) {
     val palette = LocalPalette.current
     Box(modifier.background(palette.paper.toComposeColor())) {
         if (img != null) {
@@ -255,7 +255,7 @@ internal fun ThumbImage(img: ImageBitmap?, whole: Boolean, modifier: Modifier = 
                 modifier = Modifier.fillMaxSize().testTag("explorer-thumbnail"),
             )
         } else {
-            Icon(XnotesIcons.file, null, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(28.dp).align(Alignment.Center))
+            Icon(icon, null, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(28.dp).align(Alignment.Center))
         }
     }
 }
@@ -657,7 +657,7 @@ internal fun GalleryItem(b: ExplorerBody, e: BrowseEntry, shelf: Dp) {
                 if (pages > 8) Box(Modifier.offset(8.dp, 0.dp).size(pageW, pageH).clip(sheet).background(palette.paper.toComposeColor()).border(1.dp, edge, sheet))
                 if (pages > 1) Box(Modifier.offset(4.dp, 4.dp).size(pageW, pageH).clip(sheet).background(palette.paper.toComposeColor()).border(1.dp, edge, sheet))
                 Box(Modifier.offset(0.dp, 8.dp).size(pageW, pageH).clip(sheet).border(if (selected) 2.dp else 1.dp, edge, sheet)) {
-                    ThumbImage(img, whole = true, Modifier.fillMaxSize())
+                    ThumbImage(img, whole = true, Modifier.fillMaxSize(), kindIcon(b.kind(e)))
                     if (selected) Box(Modifier.fillMaxSize().background(palette.selectionBackground.withAlpha(77).toComposeColor()))
                     if (selecting) CheckRing(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
                     ExportRing(e, Modifier.align(Alignment.TopEnd).padding(6.dp))
@@ -894,7 +894,7 @@ internal fun PinnedCard(b: ExplorerBody, e: BrowseEntry, whole: Boolean) {
             val sheet = RoundedCornerShape(3.dp)
             Box(Modifier.size(width, width / A4_RATIO), contentAlignment = Alignment.BottomStart) {
                 Box(Modifier.size(pageW, pageH).clip(sheet).border(if (selected) 2.dp else 1.dp, if (selected) palette.accent.toComposeColor() else (code ?: palette.paperBorder.toComposeColor()), sheet)) {
-                    ThumbImage(img, whole = true, Modifier.fillMaxSize())
+                    ThumbImage(img, whole = true, Modifier.fillMaxSize(), kindIcon(b.kind(e)))
                     if (selected) Box(Modifier.fillMaxSize().background(palette.selectionBackground.withAlpha(77).toComposeColor()))
                     ThumbBadges(b, e, 6.dp)
                     if (selecting) CheckRing(selected, Modifier.align(Alignment.TopStart).padding(6.dp))

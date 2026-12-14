@@ -1,10 +1,13 @@
 package com.xnotes.ui
 
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,9 +17,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -26,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
@@ -34,8 +38,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xnotes.R
 import com.xnotes.core.sheet.CellAddress
+import com.xnotes.core.sheet.SheetAxis
 import com.xnotes.core.sheet.SheetBook
 import com.xnotes.platform.OfficeFiles
+import com.xnotes.platform.OfficeFormat
+import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import kotlinx.coroutines.Dispatchers
@@ -43,11 +50,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * A spreadsheet note, full screen: the grid, a formula bar for the selected cell, and undo/redo.
+ * A spreadsheet note, full screen: the grid, a formula bar for the selected cell, undo/redo, a
+ * menu of row, column, sort and export commands, and a tab for each sheet of a workbook.
  * Edits are saved when the sheet is closed and after each change settles, so closing never loses work.
+ * [onOpenFile] opens another file (the PDF made by Annotate as PDF) the way the explorer does.
  */
 @Composable
-internal fun SheetScreen(editor: Editor) {
+internal fun SheetScreen(editor: Editor, onOpenFile: (String) -> Unit = {}) {
     val uri = editor.sheetOpen ?: return
     val hit = editor.sheetSearchHit?.takeIf { it.uri == uri.toString() }
     val close = { editor.sheetOpen = null; editor.sheetSearchHit = null }
@@ -55,79 +64,169 @@ internal fun SheetScreen(editor: Editor) {
         onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
     ) {
-        key(uri, hit) { SheetContent(uri, hit?.location?.page ?: 0, hit?.location?.cell, close) }
+        key(uri, hit) { SheetContent(editor, uri, hit?.location?.page ?: 0, hit?.location?.cell, close, onOpenFile) }
     }
 }
 
+private class LoadedSheet(val book: SheetBook, val sealed: Boolean, val title: String)
+
 @Composable
-private fun SheetContent(uri: Uri, sheet: Int, cell: CellAddress?, close: () -> Unit) {
+private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress?, close: () -> Unit, onOpenFile: (String) -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val files = remember { OfficeFiles(context) }
     val scope = rememberCoroutineScope()
-    val loaded by produceState<Pair<SheetBook, Boolean>?>(null, uri) {
+    val loaded by produceState<LoadedSheet?>(null, uri) {
         value = withContext(Dispatchers.IO) {
-            runCatching { files.readSheet(uri) to false }.getOrNull()
+            runCatching { LoadedSheet(files.readSheet(uri), false, files.name(uri)?.substringBeforeLast('.').orEmpty().ifBlank { "Sheet" }) }.getOrNull()
         }
     }
     val pair = loaded
-    Column(Modifier.fillMaxSize().background(palette.bg.toComposeColor()).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(palette.bg.toComposeColor()).statusBarsPadding().testTag("sheet-screen")) {
         if (pair == null) {
             Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = close) { Text(stringResource(R.string.sheet_close)) }
             }
             return@Column
         }
-        val session = remember(pair) { SheetSession(files, uri, pair.first, pair.second) }
-        val index = sheet.coerceIn(pair.first.sheets.indices)
-        var selected by remember { mutableStateOf(cell ?: CellAddress(0, 0)) }
-        var camera by remember { mutableStateOf(SheetCamera()) }
-        var size by remember { mutableStateOf(IntSize.Zero) }
-        var fillTarget by remember { mutableStateOf<CellAddress?>(null) }
-        var resizing by remember { mutableStateOf<SheetResize?>(null) }
-        var draft by remember { mutableStateOf("") }
-        val density = LocalDensity.current.density
-        val view = remember(session.widths, camera, size, density) {
-            SheetViewport(SheetColumns(session.widths[index]), camera, size, density)
-        }
-        val rows = view.rows
-        val columns = view.visibleColumns
-        val cells by produceState(emptyMap(), session.revision, rows, columns, selected) {
-            value = session.display(index, rows, columns, selected)
-        }
-        LaunchedEffect(selected, session.revision, cells[selected]) { draft = cells[selected]?.content?.inputText().orEmpty() }
-        LaunchedEffect(cell, size) { if (cell != null && size != IntSize.Zero) camera = view.jump(cell) }
+        val session = remember(pair) { SheetSession(files, uri, pair.book, pair.sealed) }
+        var tab by remember { mutableIntStateOf(sheet.coerceIn(pair.book.sheets.indices)) }
+        var busy by remember { mutableStateOf(false) }
         // Save shortly after edits settle.
         LaunchedEffect(session.revision) {
             kotlinx.coroutines.delay(800)
             session.save()
         }
         val closeAndSave: () -> Unit = { scope.launch { session.save(); close() } }
+        key(tab) {
+            SheetSurface(
+                session = session,
+                index = tab,
+                initial = cell.takeIf { tab == sheet },
+                title = pair.title,
+                commands = SheetCommands(
+                    close = closeAndSave,
+                    run = { work -> scope.launch { busy = true; work(); busy = false } },
+                    exportExcel = { dest -> session.export(dest, tab, OfficeFormat.XLSX) },
+                    exportPdf = { dest -> session.exportPdf(dest) },
+                    annotate = {
+                        session.save()
+                        val tree = checkNotNull(editor.browseRoot)
+                        val parent = checkNotNull(editor.markdownNotes.parentId(uri.toString(), Uri.parse(tree)))
+                        val made = session.createPdf(tree, parent, pair.title)
+                        onOpenFile(made.toString())
+                        close()
+                    },
+                    say = { editor.message = it },
+                ),
+                tabs = { SheetTabs(session.names, tab) { tab = it } },
+            )
+        }
+        if (busy) ProgressDialog(
+            title = stringResource(R.string.sheet_working),
+            detail = pair.title,
+            onCancel = null,
+        )
+    }
+}
 
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(selected.toString(), color = palette.textDim.toComposeColor(), modifier = Modifier.padding(end = 8.dp))
-            Box(Modifier.weight(1f)) {
+/** What the sheet's menu can ask of its screen: leaving, and the exports that need a file or the explorer. */
+private class SheetCommands(
+    val close: () -> Unit,
+    val run: (suspend () -> Unit) -> Unit,
+    val exportExcel: suspend (Uri) -> Unit,
+    val exportPdf: suspend (Uri) -> Unit,
+    val annotate: suspend () -> Unit,
+    val say: (String) -> Unit,
+)
+
+@Composable
+private fun ColumnScope.SheetSurface(
+    session: SheetSession,
+    index: Int,
+    initial: CellAddress?,
+    title: String,
+    commands: SheetCommands,
+    tabs: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val palette = LocalPalette.current
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableStateOf(initial ?: CellAddress(0, 0)) }
+    var camera by remember { mutableStateOf(SheetCamera()) }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var fillTarget by remember { mutableStateOf<CellAddress?>(null) }
+    var resizing by remember { mutableStateOf<SheetResize?>(null) }
+    var draft by remember { mutableStateOf("") }
+    val density = LocalDensity.current.density
+    val frozen = session.frozen.getOrElse(index) { 0 }
+    val view = remember(session.widths, camera, size, density, frozen) {
+        SheetViewport(SheetColumns(session.widths[index]), camera, size, density, frozen)
+    }
+    val rows = view.rows
+    val pinned = view.frozenRows
+    val columns = view.visibleColumns
+    val cells by produceState<Map<CellAddress, SheetDisplayCell>>(emptyMap(), session.revision, rows, pinned, columns, selected) {
+        value = session.display(index, rows, columns, selected) + session.display(index, pinned, columns, selected)
+    }
+    // The bar always shows what the selected cell holds, read from the sheet rather than from what happens to be drawn.
+    LaunchedEffect(selected, session.revision) { draft = session.input(index, selected) }
+    LaunchedEffect(initial, size) { if (initial != null && size != IntSize.Zero) camera = view.jump(initial) }
+    val exportExcel = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(OfficeFormat.XLSX.mime)) { dest ->
+        if (dest != null) commands.run {
+            val ok = runCatching { commands.exportExcel(dest) }.isSuccess
+            commands.say(context.getString(if (ok) R.string.sheet_exported_excel else R.string.sheet_export_failed))
+        }
+    }
+    val exportPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { dest ->
+        if (dest != null) commands.run {
+            val ok = runCatching { commands.exportPdf(dest) }.isSuccess
+            commands.say(context.getString(if (ok) R.string.sheet_exported_pdf else R.string.sheet_export_failed))
+        }
+    }
+
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(selected.toString(), color = palette.textDim.toComposeColor(), modifier = Modifier.padding(end = 8.dp).testTag("sheet-cell-name"))
+        Box(Modifier.weight(1f).testTag("sheet-formula-bar")) {
+            key(selected, session.revision) {
                 DialogField(draft, { draft = it }, placeholder = stringResource(R.string.sheet_formula_hint),
                     onDone = { scope.launch { session.entry(index, selected, draft) } })
             }
-            TextButton(onClick = { scope.launch { session.undo() } }, enabled = session.canUndo) { Text(stringResource(R.string.undo)) }
-            TextButton(onClick = { scope.launch { session.redo() } }, enabled = session.canRedo) { Text(stringResource(R.string.redo)) }
-            TextButton(onClick = closeAndSave) { Text(stringResource(R.string.sheet_close)) }
         }
-        SheetGrid(
-            view = view,
-            cells = cells,
-            selected = selected,
-            fillTarget = fillTarget,
-            resizing = resizing,
-            onCamera = { camera = it },
-            onSelect = { selected = it },
-            onEdit = { /* the formula bar holds focus for typing */ },
-            onFillPreview = { fillTarget = it },
-            onFill = { target -> fillTarget = null; scope.launch { session.fill(index, selected, target) } },
-            onResizePreview = { resizing = it },
-            onResize = { r -> resizing = null; scope.launch { session.resize(index, r.column, r.width) } },
-            modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { size = it },
+        SheetIconButton(XnotesIcons.undo, stringResource(R.string.sheet_undo), session.canUndo) { scope.launch { session.undo() } }
+        SheetIconButton(XnotesIcons.redo, stringResource(R.string.sheet_redo), session.canRedo) { scope.launch { session.redo() } }
+        SheetOptionsMenu(
+            frozen = frozen > 0,
+            onInsertRow = { after -> scope.launch { session.insertLine(index, SheetAxis.ROW, selected.row, after) } },
+            onDeleteRow = { scope.launch { session.deleteLine(index, SheetAxis.ROW, selected.row) } },
+            onInsertColumn = { after -> scope.launch { session.insertLine(index, SheetAxis.COLUMN, selected.column, after) } },
+            onDeleteColumn = { scope.launch { session.deleteLine(index, SheetAxis.COLUMN, selected.column) } },
+            onFreeze = { scope.launch { session.freeze(index, if (frozen > 0) 0 else 1) } },
+            onSort = { ascending -> scope.launch { session.sortColumn(index, selected.column, ascending) } },
+            onExportExcel = { exportExcel.launch("$title.xlsx") },
+            onExportPdf = { exportPdf.launch("$title.pdf") },
+            onAnnotate = {
+                commands.run {
+                    runCatching { commands.annotate() }.onFailure { commands.say(context.getString(R.string.sheet_annotate_failed)) }
+                }
+            },
         )
+        TextButton(onClick = commands.close) { Text(stringResource(R.string.sheet_close)) }
     }
+    SheetGrid(
+        view = view,
+        cells = cells,
+        selected = selected,
+        fillTarget = fillTarget,
+        resizing = resizing,
+        onCamera = { camera = it },
+        onSelect = { selected = it },
+        onEdit = { /* the formula bar holds focus for typing */ },
+        onFillPreview = { fillTarget = it },
+        onFill = { target -> fillTarget = null; scope.launch { session.fill(index, selected, target) } },
+        onResizePreview = { resizing = it },
+        onResize = { r -> resizing = null; scope.launch { session.resize(index, r.column, r.width) } },
+        modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { size = it },
+    )
+    tabs()
 }

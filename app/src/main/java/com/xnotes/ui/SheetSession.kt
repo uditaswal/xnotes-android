@@ -8,10 +8,15 @@ import com.xnotes.core.history.Command
 import com.xnotes.core.history.History
 import com.xnotes.core.sheet.CellAddress
 import com.xnotes.core.sheet.CellFormat
+import com.xnotes.core.sheet.CellNumberFormat
 import com.xnotes.core.sheet.CellValue
 import com.xnotes.core.sheet.Sheet
 import com.xnotes.core.sheet.SheetBook
+import com.xnotes.core.sheet.SheetAxis
 import com.xnotes.core.sheet.SheetCell
+import com.xnotes.core.sheet.delete
+import com.xnotes.core.sheet.insert
+import com.xnotes.core.sheet.sortRows
 import com.xnotes.core.sheet.filledFrom
 import com.xnotes.platform.OfficeFiles
 import com.xnotes.platform.OfficeFormat
@@ -37,6 +42,9 @@ internal class SheetSession(
     private val history = History(limit = 100)
 
     var widths by mutableStateOf(book.sheets.map { it.columnWidths })
+        private set
+    /** How many rows each sheet keeps pinned at the top. */
+    var frozen by mutableStateOf(book.sheets.map { it.frozenRows })
         private set
     var revision by mutableStateOf(0)
         private set
@@ -68,10 +76,36 @@ internal class SheetSession(
             }
         }
 
+    /** The text that rebuilds the cell: its value, or its formula with the equals sign. Empty for a blank cell. */
+    suspend fun input(index: Int, address: CellAddress): String =
+        mutex.withLock { book.sheets[index][address]?.inputText().orEmpty() }
+
     suspend fun entry(index: Int, address: CellAddress, input: String) = edit(index) { sheet ->
         val old = sheet[address]
         if (old?.inputText().orEmpty() == input) return@edit null
-        cellChange(sheet, mapOf(address to SheetCell(CellValue.input(input), old?.format ?: CellFormat())))
+        val value = CellValue.input(input)
+        val base = old?.format ?: CellFormat()
+        // A date formula reads as a date without the user having to ask for it.
+        val format = if (value is CellValue.Formula && base.number == CellNumberFormat.GENERAL &&
+            value.expression.trimStart().startsWith("TODAY(", ignoreCase = true)) base.copy(number = CellNumberFormat.DATE) else base
+        cellChange(sheet, mapOf(address to SheetCell(value, format)))
+    }
+
+    /** Inserts a row or column before [at] (or, with [after], after it). */
+    suspend fun insertLine(index: Int, axis: SheetAxis, at: Int, after: Boolean = false) =
+        whole { insert(index, axis, if (after) at + 1 else at); true }
+
+    suspend fun deleteLine(index: Int, axis: SheetAxis, at: Int) = whole { delete(index, axis, at); true }
+
+    suspend fun sortColumn(index: Int, column: Int, ascending: Boolean) = whole { sortRows(index, column, ascending) }
+
+    suspend fun freeze(index: Int, rows: Int) = edit(index, refreshWidths = true) { sheet ->
+        val old = sheet.frozenRows
+        val next = rows.coerceIn(0, Sheet.MAX_FROZEN_ROWS)
+        if (old == next) null else object : Command {
+            override fun redo() { sheet.frozenRows = next }
+            override fun undo() { sheet.frozenRows = old }
+        }
     }
 
     suspend fun format(index: Int, address: CellAddress, change: (CellFormat) -> CellFormat) = edit(index) { sheet ->
@@ -103,6 +137,23 @@ internal class SheetSession(
         }
     }
 
+    /** A change that moves rows or columns: undone by putting every sheet's contents back as they were. */
+    private suspend fun whole(change: SheetBook.() -> Boolean) {
+        mutex.withLock {
+            val changed = withContext(NonCancellable + Dispatchers.Default) {
+                val before = book.state()
+                if (!book.change()) return@withContext false
+                val after = book.state()
+                history.push(object : Command {
+                    override fun redo() = book.restore(after)
+                    override fun undo() = book.restore(before)
+                })
+                true
+            }
+            if (changed) update(refreshWidths = true)
+        }
+    }
+
     suspend fun undo() = historyChange(undo = true)
     suspend fun redo() = historyChange(undo = false)
 
@@ -127,7 +178,10 @@ internal class SheetSession(
     }
 
     private fun update(refreshWidths: Boolean) {
-        if (refreshWidths) widths = book.sheets.map { it.columnWidths }
+        if (refreshWidths) {
+            widths = book.sheets.map { it.columnWidths }
+            frozen = book.sheets.map { it.frozenRows }
+        }
         canUndo = history.canUndo
         canRedo = history.canRedo
         revision++
@@ -154,6 +208,16 @@ internal class SheetSession(
             }
         }
     }
+
+    /** Writes every sheet as a PDF grid to [destination], a file the user chose. */
+    suspend fun exportPdf(destination: Uri) {
+        require(destination != uri)
+        mutex.withLock { withContext(Dispatchers.IO) { files.exportSheetPdf(destination, book) } }
+    }
+
+    /** Draws the workbook as a PDF named [name] beside the sheet; the new file's uri. */
+    suspend fun createPdf(tree: String, parent: String, name: String): Uri =
+        mutex.withLock { withContext(Dispatchers.IO) { files.createSheetPdf(tree, parent, name, book) } }
 
     suspend fun export(destination: Uri, index: Int, format: OfficeFormat) {
         require(destination != uri)

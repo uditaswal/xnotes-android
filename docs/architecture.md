@@ -54,6 +54,18 @@ revision, so undo cuts it off and redo appends it again. The full-screen editor 
 Insert blank or template sheets, reusable signatures, Bates numbering, page and date stamps,
 exhibit labels, and splitting a PDF.
 
+### Word and Excel (`core/ooxml/`, `core/sheet/`, `platform/OfficeImport*.kt`, `ui/ImportFile*.kt`, `ui/Sheet*.kt`)
+Home, New, Import file… (and "Open with" or Share from another app) converts a file into a note in
+the folder on screen. A `.docx` becomes a typed `.md` note with its pictures in `attachments/` and
+`xnotes: imported-from: word` in its frontmatter; that mark makes the note show a banner with
+Export to Word, Export to PDF and Annotate as PDF (the note's own PDF export, saved beside it and
+opened as a PDF note, so signatures, stamps and Bates numbers apply). A `.xlsx` or `.csv` becomes an
+`.xsheet`. The sheet screen has tabs per sheet, a menu (insert and delete rows and columns, freeze
+the first row, sort a column, export to Excel or PDF, annotate as PDF) and drag fill. Row and
+column edits rewrite every formula's references (`SheetFormulaParser.shift`) and undo by restoring a
+snapshot. The PDF of a workbook is drawn by `SheetPdf`: gridlines, column letters and row
+numbers, shrunk to the page width and split into bands of columns when it is wider.
+
 ### Explorer tree and drag and drop (`ui/ExplorerTree*.kt`, `ui/ExplorerDrag*.kt`, `core/util/ExplorerTree.kt`)
 An Obsidian-style folder tree, breadcrumbs, and long-press drag and drop of notes and folders
 across the explorer layouts, tree nodes and breadcrumbs.

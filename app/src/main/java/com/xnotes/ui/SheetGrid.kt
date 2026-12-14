@@ -33,12 +33,11 @@ import androidx.compose.ui.unit.sp
 import com.xnotes.R
 import com.xnotes.core.sheet.CellAddress
 import com.xnotes.core.sheet.CellAlignment
-import com.xnotes.core.sheet.CellNumberFormat
 import com.xnotes.core.sheet.CellValue
 import com.xnotes.core.sheet.Sheet
+import com.xnotes.core.sheet.SheetFormatting
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
-import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.floor
 
@@ -57,33 +56,49 @@ internal class SheetColumns(widths: Map<Int, Double>) {
 
 internal data class SheetCamera(val x: Double = 0.0, val y: Double = 0.0, val zoom: Float = 1f)
 
+/**
+ * What part of the sheet is on screen. The first [frozen] rows stay pinned under the column
+ * letters; the camera's y counts only the rows below them, so scrolling never moves the pinned ones.
+ */
 internal class SheetViewport(
     val columns: SheetColumns,
     val camera: SheetCamera,
     val size: IntSize,
     private val density: Float,
+    val frozen: Int = 0,
 ) {
     val scale = density * camera.zoom
     val gutter = density * 54
     val header = density * 32
+    /** The height the pinned rows take. */
+    val pinned = (frozen * ROW_HEIGHT * scale).toFloat()
+    /** The whole grid area, pinned rows included. */
     val bounds = Rect(gutter, header, maxOf(gutter, size.width.toFloat()), maxOf(header, size.height.toFloat()))
+    /** The part that scrolls: everything under the pinned rows. */
+    val body = Rect(gutter, minOf(header + pinned, bounds.bottom), bounds.right, bounds.bottom)
+    val frozenRows: IntRange get() = 0 until frozen
     val rows: IntRange
-        get() = if (bounds.height <= 0) IntRange.EMPTY else
-            rowAt(camera.y)..rowAt(camera.y + bounds.height / scale)
+        get() = if (body.height <= 0) IntRange.EMPTY else
+            (frozen + rowAt(camera.y)).coerceAtMost(CellAddress.ROWS - 1)..
+                (frozen + rowAt(camera.y + body.height / scale)).coerceAtMost(CellAddress.ROWS - 1)
     val visibleColumns: IntRange
         get() = if (bounds.width <= 0) IntRange.EMPTY else
             columns.at(camera.x)..columns.at(camera.x + bounds.width / scale)
 
     fun left(column: Int) = gutter + ((columns[column] - camera.x) * scale).toFloat()
-    fun top(row: Int) = header + ((row * ROW_HEIGHT - camera.y) * scale).toFloat()
+    fun top(row: Int) =
+        if (row < frozen) header + (row * ROW_HEIGHT * scale).toFloat()
+        else header + pinned + (((row - frozen) * ROW_HEIGHT - camera.y) * scale).toFloat()
 
     fun rect(at: CellAddress) = Rect(left(at.column), top(at.row), left(at.column + 1), top(at.row + 1))
     fun handle(at: CellAddress) = rect(at).bottomRight
 
-    fun cell(point: Offset): CellAddress = CellAddress(
-        rowAt(camera.y + (point.y.coerceIn(bounds.top, bounds.bottom) - header) / scale),
-        columns.at(camera.x + (point.x.coerceIn(bounds.left, bounds.right) - gutter) / scale),
-    )
+    fun cell(point: Offset): CellAddress {
+        val y = point.y.coerceIn(bounds.top, bounds.bottom)
+        val row = if (y < header + pinned) rowAt(((y - header) / scale).toDouble()).coerceAtMost(maxOf(frozen - 1, 0))
+        else frozen + rowAt(camera.y + (y - header - pinned) / scale)
+        return CellAddress(row.coerceAtMost(CellAddress.ROWS - 1), columns.at(camera.x + (point.x.coerceIn(bounds.left, bounds.right) - gutter) / scale))
+    }
 
     fun resizeColumn(point: Offset): Int? {
         if (point.y >= header || point.x < gutter) return null
@@ -96,7 +111,7 @@ internal class SheetViewport(
         val nextZoom = (camera.zoom * zoom).coerceIn(0.6f, 2.4f)
         val nextScale = nextZoom * density
         val x = centroid.x - gutter
-        val y = centroid.y - header
+        val y = centroid.y - header - pinned
         return constrained(SheetCamera(
             camera.x + x / scale - (x + pan.x) / nextScale,
             camera.y + y / scale - (y + pan.y) / nextScale,
@@ -104,12 +119,15 @@ internal class SheetViewport(
         ))
     }
 
-    fun jump(address: CellAddress) = constrained(camera.copy(x = columns[address.column], y = address.row * ROW_HEIGHT))
+    fun jump(address: CellAddress) = constrained(camera.copy(
+        x = columns[address.column],
+        y = if (address.row < frozen) camera.y else (address.row - frozen) * ROW_HEIGHT,
+    ))
 
     fun constrained(next: SheetCamera): SheetCamera {
         val nextScale = next.zoom * density
         val endX = (columns.width - bounds.width / nextScale).coerceAtLeast(0.0)
-        val endY = (CellAddress.ROWS * ROW_HEIGHT - bounds.height / nextScale).coerceAtLeast(0.0)
+        val endY = ((CellAddress.ROWS - frozen) * ROW_HEIGHT - body.height / nextScale).coerceAtLeast(0.0)
         return next.copy(x = next.x.coerceIn(0.0, endX), y = next.y.coerceIn(0.0, endY))
     }
 
@@ -187,7 +205,7 @@ internal fun SheetGrid(
                     if (!moved) moved = multiple || translated.getDistance() > viewConfiguration.touchSlop
                     if (!moved) continue
                     val point = event.changes.first { it.pressed }.position
-                    val frame = SheetViewport(origin.columns, camera, origin.size, density)
+                    val frame = SheetViewport(origin.columns, camera, origin.size, density, origin.frozen)
                     when {
                         column != null && startWidth != null && !multiple -> {
                             width = SheetResize(column, (startWidth + (point.x - start.x) / frame.scale)
@@ -249,37 +267,50 @@ internal fun SheetGrid(
             }
         }
         val hairline = 1.dp.toPx()
-        clipRect(bounds.left, bounds.top, bounds.right, bounds.bottom) {
-            val active = view.rect(selected)
-            fillTarget?.let {
-                val end = view.rect(it)
-                val left = minOf(active.left, end.left)
-                val top = minOf(active.top, end.top)
-                drawRect(accent.copy(alpha = 0.13f), Offset(left, top),
-                    Size(maxOf(active.right, end.right) - left, maxOf(active.bottom, end.bottom) - top))
+        val active = view.rect(selected)
+        // Draws a run of rows inside the part of the grid they live in: the pinned rows, or the ones that scroll.
+        fun drawRows(range: IntRange, area: Rect) {
+            if (range.isEmpty() || area.height <= 0f) return
+            clipRect(area.left, area.top, area.right, area.bottom) {
+                fillTarget?.let {
+                    val end = view.rect(it)
+                    val left = minOf(active.left, end.left)
+                    val top = minOf(active.top, end.top)
+                    drawRect(accent.copy(alpha = 0.13f), Offset(left, top),
+                        Size(maxOf(active.right, end.right) - left, maxOf(active.bottom, end.bottom) - top))
+                }
+                for (row in range) {
+                    val y = view.top(row + 1)
+                    drawLine(border, Offset(bounds.left, y), Offset(bounds.right, y), hairline)
+                }
+                for (column in columns) {
+                    val x = view.left(column + 1)
+                    drawLine(border, Offset(x, area.top), Offset(x, area.bottom), hairline)
+                }
+                for (row in range) for (column in columns) {
+                    val at = CellAddress(row, column)
+                    val cell = cells[at] ?: continue
+                    val format = cell.content.format
+                    val align = if (format.alignment == CellAlignment.AUTO && cell.result is CellValue.Number) CellAlignment.RIGHT
+                        else format.alignment
+                    val style = bodyStyle.copy(
+                        color = if (cell.result is CellValue.Error) palette.danger.toComposeColor() else foreground,
+                        fontWeight = if (format.bold) FontWeight.SemiBold else FontWeight.Normal,
+                    )
+                    label(cell.formatted(), view.rect(at), style, align)
+                }
+                if (selected.row in range) {
+                    drawRect(accent, active.topLeft, active.size, style = Stroke(2.dp.toPx()))
+                    drawCircle(accent, 4.5.dp.toPx(), active.bottomRight)
+                }
             }
-            for (row in rows) {
-                val y = view.top(row + 1)
-                drawLine(border, Offset(bounds.left, y), Offset(bounds.right, y), hairline)
-            }
-            for (column in columns) {
-                val x = view.left(column + 1)
-                drawLine(border, Offset(x, bounds.top), Offset(x, bounds.bottom), hairline)
-            }
-            for (row in rows) for (column in columns) {
-                val at = CellAddress(row, column)
-                val cell = cells[at] ?: continue
-                val format = cell.content.format
-                val align = if (format.alignment == CellAlignment.AUTO && cell.result is CellValue.Number) CellAlignment.RIGHT
-                    else format.alignment
-                val style = bodyStyle.copy(
-                    color = if (cell.result is CellValue.Error) palette.danger.toComposeColor() else foreground,
-                    fontWeight = if (format.bold) FontWeight.SemiBold else FontWeight.Normal,
-                )
-                label(cell.formatted(), view.rect(at), style, align)
-            }
-            drawRect(accent, active.topLeft, active.size, style = Stroke(2.dp.toPx()))
-            drawCircle(accent, 4.5.dp.toPx(), active.bottomRight)
+        }
+        drawRows(rows, view.body)
+        drawRows(view.frozenRows, Rect(view.gutter, view.header, bounds.right, minOf(view.header + view.pinned, bounds.bottom)))
+        if (view.frozen > 0) {
+            // A heavier line under the pinned rows, so it reads as a divider between header and data.
+            val y = view.header + view.pinned
+            drawLine(border, Offset(bounds.left, y), Offset(bounds.right, y), 2.dp.toPx())
         }
         drawRect(header, size = Size(size.width, view.header))
         drawRect(header, Offset(0f, view.header), Size(view.gutter, (size.height - view.header).coerceAtLeast(0f)))
@@ -293,16 +324,21 @@ internal fun SheetGrid(
                 drawLine(border, Offset(right, 0f), Offset(right, view.header), hairline)
             }
         }
-        clipRect(0f, view.header, view.gutter, size.height) {
-            for (row in rows) {
-                val top = view.top(row)
-                val bottom = view.top(row + 1)
-                val rect = Rect(0f, top, view.gutter, bottom)
-                if (row == selected.row) drawRect(accent.copy(alpha = 0.12f), rect.topLeft, rect.size)
-                label((row + 1).toString(), rect, headerStyle, CellAlignment.CENTER)
-                drawLine(border, Offset(0f, bottom), Offset(view.gutter, bottom), hairline)
+        fun gutterRows(range: IntRange, top: Float, bottom: Float) {
+            clipRect(0f, top, view.gutter, bottom) {
+                for (row in range) {
+                    val rowTop = view.top(row)
+                    val rowBottom = view.top(row + 1)
+                    val rect = Rect(0f, rowTop, view.gutter, rowBottom)
+                    drawRect(header, rect.topLeft, rect.size)
+                    if (row == selected.row) drawRect(accent.copy(alpha = 0.12f), rect.topLeft, rect.size)
+                    label((row + 1).toString(), rect, headerStyle, CellAlignment.CENTER)
+                    drawLine(border, Offset(0f, rowBottom), Offset(view.gutter, rowBottom), hairline)
+                }
             }
         }
+        gutterRows(rows, view.body.top, size.height.toFloat())
+        gutterRows(view.frozenRows, view.header, minOf(view.header + view.pinned, size.height.toFloat()))
         drawLine(border, Offset(0f, view.header), Offset(size.width, view.header), hairline)
         drawLine(border, Offset(view.gutter, 0f), Offset(view.gutter, size.height), hairline)
         resizing?.let {
@@ -312,14 +348,4 @@ internal fun SheetGrid(
     }
 }
 
-private fun SheetDisplayCell.formatted(): String {
-    val number = result as? CellValue.Number ?: return result?.display().orEmpty()
-    return when (content.format.number) {
-        CellNumberFormat.GENERAL -> number.display()
-        CellNumberFormat.DECIMAL -> NumberFormat.getNumberInstance().apply {
-            minimumFractionDigits = 2
-            maximumFractionDigits = 2
-        }.format(number.number)
-        CellNumberFormat.PERCENT -> NumberFormat.getPercentInstance().apply { maximumFractionDigits = 2 }.format(number.number)
-    }
-}
+private fun SheetDisplayCell.formatted(): String = SheetFormatting.text(result, content.format)

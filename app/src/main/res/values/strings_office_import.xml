@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Home, New: import a file -->
+    <string name="import_file_menu">Import file…</string>
+    <string name="import_file_title">Importing</string>
+    <string name="import_file_done_one">Imported %1$s</string>
+    <plurals name="import_file_done">
+        <item quantity="one">Imported %d file</item>
+        <item quantity="other">Imported %d files</item>
+    </plurals>
+    <string name="import_file_failed">Could not import %1$s</string>
+    <string name="import_file_locked">Unlock this folder to import into it</string>
+    <string name="import_file_unsupported">%1$s is not a file xnotes can import</string>
+
+    <!-- Typed note banner for a Word import -->
+    <string name="imported_from_word">Imported from Word</string>
+    <string name="imported_export_word">Export to Word</string>
+    <string name="imported_export_pdf">Export to PDF</string>
+    <string name="imported_annotate_pdf">Annotate as PDF</string>
+    <string name="imported_working">Preparing</string>
+    <string name="imported_exported_word">Saved as a Word file</string>
+    <string name="imported_exported_pdf">Saved as a PDF</string>
+    <string name="imported_export_failed">Could not save the file</string>
+    <string name="imported_annotate_failed">Could not make the PDF</string>
+
+    <!-- Spreadsheet editing -->
+    <string name="sheet_more">Sheet options</string>
+    <string name="sheet_undo">Undo</string>
+    <string name="sheet_redo">Redo</string>
+    <string name="sheet_row_above">Insert row above</string>
+    <string name="sheet_row_below">Insert row below</string>
+    <string name="sheet_row_delete">Delete row</string>
+    <string name="sheet_column_left">Insert column left</string>
+    <string name="sheet_column_right">Insert column right</string>
+    <string name="sheet_column_delete">Delete column</string>
+    <string name="sheet_freeze_row">Freeze first row</string>
+    <string name="sheet_unfreeze_row">Unfreeze first row</string>
+    <string name="sheet_sort_ascending">Sort column A to Z</string>
+    <string name="sheet_sort_descending">Sort column Z to A</string>
+    <string name="sheet_export_excel">Export to Excel</string>
+    <string name="sheet_export_pdf">Export to PDF</string>
+    <string name="sheet_annotate_pdf">Annotate as PDF</string>
+    <string name="sheet_exported_excel">Saved as an Excel file</string>
+    <string name="sheet_exported_pdf">Saved as a PDF</string>
+    <string name="sheet_export_failed">Could not save the file</string>
+    <string name="sheet_annotate_failed">Could not make the PDF</string>
+    <string name="sheet_working">Preparing</string>
+    <string name="sheet_tab_label">Sheet %1$s</string>
+    <string name="sheet_tabs">Sheets</string>
+</resources>

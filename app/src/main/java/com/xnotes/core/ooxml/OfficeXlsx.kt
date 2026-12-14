@@ -44,6 +44,12 @@ object OfficeXlsx {
         return SheetBook(sheets)
     }
 
+    /** A custom format is a date when it spells a year or a day outside quoted text and colour or locale brackets. */
+    private fun isDateCode(code: String): Boolean {
+        val bare = code.replace(Regex("\"[^\"]*\"|\\[[^\\]]*\\]|\\\\."), "")
+        return bare.any { it == 'y' || it == 'Y' || it == 'd' || it == 'D' }
+    }
+
     private fun sharedStrings(pack: OfficePackage, path: String): List<String> = buildList {
         val text = StringBuilder()
         var phonetic = false
@@ -76,6 +82,7 @@ object OfficeXlsx {
                     val id = attrs.attr("numFmtId")?.toIntOrNull()
                     val code = attrs.attr("formatCode").orEmpty()
                     if (id != null) custom[id] = when {
+                        isDateCode(code) -> CellNumberFormat.DATE
                         '%' in code -> CellNumberFormat.PERCENT
                         ".0" in code -> CellNumberFormat.DECIMAL
                         else -> CellNumberFormat.GENERAL
@@ -88,6 +95,7 @@ object OfficeXlsx {
                         custom[id] ?: when (id) {
                             2, 4 -> CellNumberFormat.DECIMAL
                             9, 10 -> CellNumberFormat.PERCENT
+                            14, 15, 16, 17, 22 -> CellNumberFormat.DATE
                             else -> CellNumberFormat.GENERAL
                         },
                     )
@@ -157,6 +165,9 @@ object OfficeXlsx {
                     shared = null
                     value = null
                     inline.clear()
+                }
+                "pane" -> if (attrs.attr("state")?.startsWith("frozen") == true) {
+                    sheet.frozenRows = attrs.attr("ySplit")?.toDoubleOrNull()?.toInt() ?: 0
                 }
                 "f" -> if (attrs.attr("t") == "shared") shared = attrs.attr("si")
                 "rPh" -> phonetic = true
@@ -250,6 +261,7 @@ object OfficeXlsx {
                 CellNumberFormat.GENERAL -> 0
                 CellNumberFormat.DECIMAL -> 2
                 CellNumberFormat.PERCENT -> 10
+                CellNumberFormat.DATE -> 14
             }
             append("<xf numFmtId=\"$number\" fontId=\"$font\" fillId=\"0\" borderId=\"0\" xfId=\"0\"")
             if (font != 0) append(" applyFont=\"1\"")
@@ -262,6 +274,11 @@ object OfficeXlsx {
 
     private fun Writer.writeSheet(sheet: Sheet, strings: Map<String, Int>, styles: Map<CellFormat, Int>) {
         append("<worksheet xmlns=\"$NS\">")
+        if (sheet.frozenRows > 0) {
+            val n = sheet.frozenRows
+            append("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"$n\" topLeftCell=\"A${n + 1}\" ")
+            append("activePane=\"bottomLeft\" state=\"frozen\"/><selection pane=\"bottomLeft\"/></sheetView></sheetViews>")
+        }
         val widths = sheet.columnWidths
         if (widths.isNotEmpty()) {
             append("<cols>")

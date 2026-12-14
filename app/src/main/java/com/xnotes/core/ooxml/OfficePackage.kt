@@ -17,8 +17,10 @@ import org.xml.sax.helpers.DefaultHandler
 internal const val OFFICE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 internal const val CONTENT_TYPES = "http://schemas.openxmlformats.org/package/2006/content-types"
 
-internal class OfficePackage(input: InputStream) {
+/** The parts of an Office zip. XML parts are always kept; [binary] picks other parts to keep, such as images. */
+internal class OfficePackage(input: InputStream, binary: (String) -> Boolean = { false }) {
     private val parts = mutableMapOf<String, ByteArray>()
+    private val blobs = mutableMapOf<String, ByteArray>()
 
     init {
         ZipInputStream(input).use { zip ->
@@ -28,22 +30,26 @@ internal class OfficePackage(input: InputStream) {
             while (true) {
                 val entry = zip.nextEntry ?: break
                 require(++entries <= 4096) { "Too many Office package parts" }
-                val keep = !entry.isDirectory && (entry.name.endsWith(".xml") || entry.name.endsWith(".rels"))
-                val body = if (keep) ByteArrayOutputStream() else null
+                val xmlPart = !entry.isDirectory && (entry.name.endsWith(".xml") || entry.name.endsWith(".rels"))
+                val blob = !entry.isDirectory && !xmlPart && binary(entry.name)
+                val body = if (xmlPart || blob) ByteArrayOutputStream() else null
                 while (true) {
                     val size = zip.read(buffer)
                     if (size < 0) break
                     total += size
                     require(total <= 96 * 1024 * 1024) { "Office package is too large" }
                     if (body != null) {
-                        require(body.size() + size <= 32 * 1024 * 1024) { "Office XML part is too large" }
+                        require(body.size() + size <= (if (blob) MAX_BLOB else 32 * 1024 * 1024)) { "Office part is too large" }
                         body.write(buffer, 0, size)
                     }
                 }
-                if (body != null) require(parts.put(entry.name, body.toByteArray()) == null)
+                if (body != null) require((if (blob) blobs else parts).put(entry.name, body.toByteArray()) == null)
             }
         }
     }
+
+    /** A kept non-XML part, such as an image, or null. */
+    fun blob(path: String): ByteArray? = blobs[path]
 
     fun parse(
         path: String,
@@ -88,6 +94,8 @@ internal class OfficePackage(input: InputStream) {
             .newSAXParser().parse(InputSource(StringReader(xml)), handler)
         return true
     }
+
+    private companion object { const val MAX_BLOB = 16 * 1024 * 1024 }
 
     data class Relationship(val type: String, val path: String)
 
@@ -143,10 +151,18 @@ internal class OfficeZip(output: OutputStream) : AutoCloseable {
         append("</Relationships>")
     }
 
-    fun contentTypes(overrides: Map<String, String>) = part("[Content_Types].xml") {
+    /** Adds a part that is not XML, such as an image. Call it between [part] calls, never inside one. */
+    fun binary(path: String, bytes: ByteArray) {
+        zip.putNextEntry(ZipEntry(path))
+        zip.write(bytes)
+        zip.closeEntry()
+    }
+
+    fun contentTypes(overrides: Map<String, String>, defaults: Map<String, String> = emptyMap()) = part("[Content_Types].xml") {
         append("<Types xmlns=\"$CONTENT_TYPES\"><Default Extension=\"rels\" ")
         append("ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>")
         append("<Default Extension=\"xml\" ContentType=\"application/xml\"/>")
+        for ((extension, type) in defaults) append("<Default Extension=\"$extension\" ContentType=\"$type\"/>")
         for ((path, type) in overrides) append("<Override PartName=\"/$path\" ContentType=\"$type\"/>")
         append("</Types>")
     }

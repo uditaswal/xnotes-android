@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.xnotes.core.crypt.Vault
+import com.xnotes.core.ooxml.DocxImageSource
 import com.xnotes.core.ooxml.OfficeCsv
 import com.xnotes.core.ooxml.OfficeDocx
 import com.xnotes.core.ooxml.OfficeXlsx
@@ -20,7 +21,8 @@ internal enum class OfficeFormat(val extension: String, val mime: String) {
     CSV("csv", "text/csv"),
     DOCX("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
     SHEET("xsheet", "application/octet-stream"),
-    MARKDOWN("md", "text/markdown");
+    MARKDOWN("md", "text/markdown"),
+    PDF("pdf", "application/pdf");
 
     companion object {
         val imports = arrayOf(XLSX.mime, CSV.mime, "text/comma-separated-values", DOCX.mime, SHEET.mime)
@@ -50,7 +52,7 @@ internal class OfficeFiles(private val context: Context) {
     fun import(uri: Uri, tree: String, parent: String): Uri {
         val filename = name(uri).orEmpty().ifBlank { uri.lastPathSegment.orEmpty().substringAfterLast('/') }
         val format = OfficeFormat.fromName(filename) ?: OfficeFormat.entries.firstOrNull { it.mime == resolver.getType(uri) &&
-            it != OfficeFormat.SHEET && it != OfficeFormat.MARKDOWN }
+            it != OfficeFormat.SHEET && it != OfficeFormat.MARKDOWN && it != OfficeFormat.PDF }
             ?: error("Unrecognized Office file")
         val title = filename.substringBeforeLast('.').ifBlank { "Untitled" }
         return when (format) {
@@ -64,11 +66,8 @@ internal class OfficeFiles(private val context: Context) {
                 }
                 createSheet(tree, parent, title, book)
             }
-            OfficeFormat.DOCX -> {
-                val markdown = read(uri, OfficeDocx::read)
-                create(tree, parent, title, OfficeFormat.MARKDOWN) { it.write(markdown.toByteArray()) }
-            }
-            OfficeFormat.MARKDOWN -> error("Not an Office import")
+            OfficeFormat.DOCX -> OfficeImport(context, this).word(uri, tree, parent, title, filename)
+            OfficeFormat.MARKDOWN, OfficeFormat.PDF -> error("Not an Office import")
         }
     }
 
@@ -83,12 +82,29 @@ internal class OfficeFiles(private val context: Context) {
         }
     }
 
+    fun exportSheetPdf(destination: Uri, book: SheetBook) = staged(destination) { SheetPdf.write(book, it) }
+
+    fun createSheetPdf(tree: String, parent: String, name: String, book: SheetBook): Uri =
+        create(tree, parent, name, OfficeFormat.PDF) { SheetPdf.write(book, it) }
+
     fun exportWord(source: Uri, destination: Uri) {
         val markdown = read(source, ::text)
         staged(destination) { OfficeDocx.write(markdown, it) }
     }
 
-    private fun create(tree: String, parent: String, raw: String, format: OfficeFormat, write: (OutputStream) -> Unit): Uri {
+    /** Writes [markdown], the text of an open note, as a Word file; [images] finds the pictures it links. */
+    fun exportWordText(markdown: String, destination: Uri, images: DocxImageSource) =
+        staged(destination) { OfficeDocx.write(markdown, it, images) }
+
+    /** Replaces the text of the note at [uri], sealed again when it is locked. */
+    fun saveText(uri: Uri, text: String) {
+        val vault = if (VaultFiles.isLocked(context, uri.toString())) VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked() else null
+        staged(uri) { out -> writePlainOrSealed(out, vault) { it.write(text.toByteArray()) } }
+        NoteSearchIndexer.saved(context, uri.toString())
+    }
+
+    /** Creates a file under [parent] in [tree] named [raw] (made unique) and fills it; its uri. */
+    internal fun create(tree: String, parent: String, raw: String, format: OfficeFormat, write: (OutputStream) -> Unit): Uri {
         val treeUri = Uri.parse(tree)
         val ext = ".${format.extension}"
         val base = raw.trim().let { if (it.endsWith(ext, true)) it.dropLast(ext.length) else it }
@@ -102,7 +118,7 @@ internal class OfficeFiles(private val context: Context) {
         var name = base + ext
         var index = 1
         while (name.lowercase() in taken) name = "${base}_${index++}$ext"
-        val vault = if (VaultFiles.folderOrAncestorLocked(context, tree, parent)) VaultSession.get(tree) ?: throw OfficeVaultLocked() else null
+        val vault = if (format != OfficeFormat.PDF && VaultFiles.folderOrAncestorLocked(context, tree, parent)) VaultSession.get(tree) ?: throw OfficeVaultLocked() else null // PDFs are never sealed
         val directory = DocumentsContract.buildDocumentUriUsingTree(treeUri, parent)
         val uri = checkNotNull(DocumentsContract.createDocument(resolver, directory, format.mime, name))
         try {
@@ -129,7 +145,7 @@ internal class OfficeFiles(private val context: Context) {
         if (vault == null) write(out) else vault.lockingStream(out).use(write)
     }
 
-    private fun <T> read(uri: Uri, read: (InputStream) -> T): T =
+    internal fun <T> read(uri: Uri, read: (InputStream) -> T): T =
         checkNotNull(resolver.openInputStream(uri)).buffered().use { input ->
             input.mark(8)
             val head = ByteArray(7)

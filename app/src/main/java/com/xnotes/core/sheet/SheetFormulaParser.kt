@@ -65,6 +65,76 @@ internal object SheetFormulaParser {
         }
     }
 
+    /**
+     * Rewrites the references in [source], a formula on the sheet called [home], after rows
+     * ([rows]) or columns were inserted ([delta] above zero) at index [at] or deleted
+     * (negative [delta], that many starting at [at]) on the sheet called [target]. References to
+     * deleted cells become `#REF!`; ranges shrink or grow; other sheets' references are untouched.
+     */
+    fun shift(source: String, home: String, target: String, rows: Boolean, at: Int, delta: Int): String {
+        val matches = tokens.findAll(source).filter { it.value.isNotBlank() }.toList()
+        fun unquote(token: String) = if (token.startsWith('\'')) token.drop(1).dropLast(1).replace("''", "'") else token
+        fun sheetAt(index: Int) = if (index >= 2 && matches[index - 1].value == "!") unquote(matches[index - 2].value) else home
+        fun lineOf(a: CellAddress) = if (rows) a.row else a.column
+        val limit = if (rows) CellAddress.ROWS else CellAddress.COLUMNS
+        fun one(n: Int): Int? = when {
+            delta > 0 -> if (n >= at) (n + delta).takeIf { it < limit } else n
+            n < at -> n
+            n < at - delta -> null
+            else -> n + delta
+        }
+        fun text(token: String, a: CellAddress, line: Int): String {
+            val absoluteColumn = token.startsWith('$')
+            val absoluteRow = '$' in token.drop(1)
+            val row = if (rows) line else a.row
+            val column = if (rows) a.column else line
+            return (if (absoluteColumn) "$" else "") + CellAddress.columnName(column) + (if (absoluteRow) "$" else "") + (row + 1)
+        }
+        fun address(index: Int): CellAddress? {
+            val next = matches.getOrNull(index + 1)?.value
+            return if (next == "(" || next == "!") null else CellAddress.parse(matches[index].value)
+        }
+        return buildString {
+            var end = 0
+            var i = 0
+            while (i < matches.size) {
+                val first = address(i)
+                if (first == null) { i++; continue }
+                val second = if (matches.getOrNull(i + 1)?.value == ":") matches.getOrNull(i + 2)?.let { CellAddress.parse(it.value) } else null
+                val last = if (second != null) i + 2 else i
+                if (!sheetAt(i).equals(target, ignoreCase = true)) { i = last + 1; continue }
+                val replacement = if (second == null) {
+                    one(lineOf(first))?.let { text(matches[i].value, first, it) } ?: "#REF!"
+                } else {
+                    val a = lineOf(first)
+                    val b = lineOf(second)
+                    val lo = minOf(a, b)
+                    val hi = maxOf(a, b)
+                    val range = if (delta > 0) one(lo)?.let { l -> (one(hi) ?: (limit - 1)).let { h -> l..h } }
+                    else when {
+                        hi < at -> lo..hi
+                        lo >= at - delta -> (lo + delta)..(hi + delta)
+                        else -> {
+                            val newLo = if (lo < at) lo else at
+                            val newHi = if (hi >= at - delta) hi + delta else at - 1
+                            if (newLo <= newHi) newLo..newHi else null
+                        }
+                    }
+                    range?.let { r ->
+                        // Keep the ends in the order the formula had them.
+                        val (x, y) = if (a <= b) r.first to r.last else r.last to r.first
+                        text(matches[i].value, first, x) + ":" + text(matches[last].value, second, y)
+                    } ?: "#REF!"
+                }
+                append(source, end, matches[i].range.first)
+                append(replacement)
+                end = matches[last].range.last + 1
+                i = last + 1
+            }
+            append(source, end, source.length)
+        }
+    }
+
     private class Parser(private val tokens: List<String>) {
         private var index = 0
         private fun peek() = tokens.getOrNull(index)
