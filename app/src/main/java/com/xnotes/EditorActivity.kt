@@ -1,5 +1,6 @@
 package com.xnotes
 
+import com.xnotes.ui.revealWidgetSticky
 import com.xnotes.ui.glass.glassSource
 import android.content.Context
 import android.content.Intent
@@ -166,6 +167,8 @@ class EditorActivity : ComponentActivity() {
     private var editor: Editor? = null
     // A PDF or markdown file handed to us by another app ("Open with" / Share); consumed once the editor is ready.
     private var pendingImport by mutableStateOf<Uri?>(null)
+    // A sticky opened from the home-screen widget; consumed once the editor is ready.
+    private var pendingSticky by mutableStateOf<com.xnotes.platform.StickyWidgetLink?>(null)
     // Whether the editor has composed; the first frame, and with it the system splash, waits for it.
     private var launched = false
 
@@ -180,7 +183,10 @@ class EditorActivity : ComponentActivity() {
         // The intent that started the task comes back whenever Android rebuilds it, from a saved state
         // or from Recents after the process died or the app was updated; it was handled the first time.
         val rebuilt = savedInstanceState != null || (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-        if (!rebuilt) pendingImport = importUri(intent)
+        if (!rebuilt) {
+            pendingImport = importUri(intent)
+            pendingSticky = com.xnotes.platform.StickyWidgetProvider.link(this, intent)
+        }
         // An editor that a destroyed activity left behind may still be saving. This activity's is
         // built once that is done; on a cold start nothing is pending and the content is set at once.
         lifecycleScope.launch {
@@ -229,6 +235,8 @@ class EditorActivity : ComponentActivity() {
                                 onToggleFullscreen = ed::toggleFullscreen,
                                 importUri = pendingImport,
                                 onImportConsumed = { pendingImport = null },
+                                stickyLink = pendingSticky,
+                                onStickyConsumed = { pendingSticky = null },
                             )
                             SideEffect { launched = true }
                         }
@@ -291,6 +299,7 @@ class EditorActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         importUri(intent)?.let { pendingImport = it }
+        com.xnotes.platform.StickyWidgetProvider.link(this, intent)?.let { pendingSticky = it }
     }
 
     // The PDF or markdown uri carried by an inbound VIEW ("Open with") or SEND ("Share") intent, else null.
@@ -394,6 +403,8 @@ private fun EditorScreen(
     onToggleFullscreen: () -> Unit,
     importUri: Uri? = null,
     onImportConsumed: () -> Unit = {},
+    stickyLink: com.xnotes.platform.StickyWidgetLink? = null,
+    onStickyConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -1173,6 +1184,15 @@ private fun EditorScreen(
         goHome()
     }
 
+    // A sticky tapped in the home-screen widget: open its file and show the note.
+    LaunchedEffect(stickyLink) {
+        val link = stickyLink ?: return@LaunchedEffect
+        onStickyConsumed()
+        val reveal: (Editor) -> Unit = { it.revealWidgetSticky(link) }
+        if (editor.tabs.enabled) editor.tabs.open(link.uri, null, reveal)
+        else guardedAll { editor.tabs.openOnly(link.uri, null, reveal) }
+    }
+
     // In fullscreen the window runs edge to edge and the swipe-in system bars are transient, so
     // zero the content insets: otherwise their inset animates 0 -> N -> 0 and resizes the canvas,
     // forcing a re-render every time the bars hide. Non-fullscreen keeps the normal bar insets.
@@ -1904,11 +1924,13 @@ private fun EditorPane(
                 CompositionLocalProvider(com.xnotes.ui.glass.LocalGlassLook provides com.xnotes.ui.glass.GlassLook()) {
                 ToolbarAround(bar, onCover = canvas::setToolbarCover, onPlace = app::placeToolbar, seat = seat, hidden = barAway) { floatingBar ->
                     Box(modifier = Modifier.fillMaxSize().clipToBounds()) {
-                        AndroidView(
-                            factory = { detached(canvas.surfaces) },
-                            modifier = Modifier.fillMaxSize(),
-                            update = { canvas.view.publish() },
-                        )
+                        com.xnotes.ui.StickySurface(canvas) { surface ->
+                            AndroidView(
+                                factory = { detached(canvas.surfaces) },
+                                modifier = surface,
+                                update = { canvas.view.publish() },
+                            )
+                        }
                         canvas.editingField?.let { field ->
                             com.xnotes.ui.TextEditorOverlay(canvas, field)
                         }
@@ -1924,6 +1946,7 @@ private fun EditorPane(
                         com.xnotes.ui.LongPressMenu(canvas, onInsertImageAt = { c -> actions.onInsertCanvasImage(editor, c) })
                         ZoomPill(canvas)
                         com.xnotes.ui.CanvasDebugOverlay(canvas)
+                        com.xnotes.ui.CanvasStickyPanel(canvas, Modifier.padding(com.xnotes.ui.LocalToolbarCover.current))
                     }
                 }
                 }
@@ -1975,12 +1998,14 @@ private fun EditorPane(
                     }
                     val page: @Composable (Modifier) -> Unit = { m ->
                         Box(modifier = m.fillMaxHeight().clipToBounds().endsPageSelection(editor)) {
-                            Box(Modifier.fillMaxSize().then(if (glassShown) Modifier.glassSource(backdrop) else Modifier)) {
-                                AndroidView(
-                                    factory = { detached(editor.surfaces) },
-                                    modifier = Modifier.fillMaxSize(),
-                                    update = { editor.view.requestRender() }, // repaint on (re)attach so a push never flashes blank
-                                )
+                            com.xnotes.ui.StickySurface(editor) { surface ->
+                                Box(surface.then(if (glassShown) Modifier.glassSource(backdrop) else Modifier)) {
+                                    AndroidView(
+                                        factory = { detached(editor.surfaces) },
+                                        modifier = Modifier.fillMaxSize(),
+                                        update = { editor.view.requestRender() }, // repaint on (re)attach so a push never flashes blank
+                                    )
+                                }
                             }
                             editor.editingField?.let { field ->
                                 com.xnotes.ui.TextEditorOverlay(editor, field)

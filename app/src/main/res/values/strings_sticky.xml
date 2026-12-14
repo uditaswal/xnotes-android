@@ -1,4 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="sticky_note_add">Add sticky note</string>
+    <string name="sticky_note_add">Sticky note</string>
+    <string name="sticky_author_you">You</string>
+    <string name="sticky_byline">%1$s · %2$s</string>
+    <string name="sticky_flag_description">Open sticky note: %1$s</string>
+    <string name="sticky_more_flags">%d more sticky notes</string>
+    <string name="sticky_text_hint">Write a note…</string>
+    <string name="sticky_collapse">Collapse sticky note</string>
+    <string name="sticky_move">Move sticky note</string>
+    <string name="sticky_delete">Delete sticky note</string>
+    <string name="sticky_color_yellow">Yellow</string>
+    <string name="sticky_color_peach">Peach</string>
+    <string name="sticky_color_pink">Pink</string>
+    <string name="sticky_color_lilac">Lilac</string>
+    <string name="sticky_color_blue">Blue</string>
+    <string name="sticky_color_mint">Mint</string>
+    <string name="sticky_widget_title">Stickies</string>
+    <string name="sticky_widget_quick">Quick sticky</string>
+    <string name="sticky_widget_new">New sticky</string>
+    <string name="sticky_widget_open">Open Stickies</string>
+    <string name="sticky_widget_pin">Show on home screen</string>
+    <string name="sticky_widget_pinned">Sticky shown in the home screen widget</string>
+    <string name="sticky_widget_pin_failed">Add the Stickies widget first, or choose a saved, unlocked note</string>
+    <string name="sticky_widget_save_failed">Couldn’t write Stickies.md in the notes folder</string>
+    <string name="sticky_widget_description">Capture a quick note or display a pinned sticky.</string>
+    <string name="sticky_widget_unpin">Unpin sticky</string>
+    <string name="sticky_widget_wide_title">Stickies (wide)</string>
+    <string name="sticky_widget_plus_symbol" translatable="false">+</string>
+    <string name="sticky_widget_clear_symbol" translatable="false">×</string>
 </resources>

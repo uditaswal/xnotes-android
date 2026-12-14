@@ -34,6 +34,7 @@ internal fun InsertButton(
     imageRows: List<InsertRow>,
     onAudioFromFile: () -> Unit,
     onRecord: () -> Unit,
+    onSticky: (() -> Unit)? = null,
     popups: @Composable () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -41,6 +42,10 @@ internal fun InsertButton(
     Box {
         ToolbarIcon(XnotesIcons.paperclip, stringResource(R.string.insert), active = expanded) { expanded = true }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (onSticky != null) {
+                InsertMenuRow(XnotesIcons.sticker, stringResource(R.string.sticky_note_add)) { expanded = false; onSticky() }
+                MenuDivider()
+            }
             MenuCaption(stringResource(R.string.insert_group_image))
             for (row in imageRows) InsertMenuRow(row.icon, row.label, row.more) { expanded = false; row.onPick() }
             MenuDivider()

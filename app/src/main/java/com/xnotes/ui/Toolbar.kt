@@ -490,6 +490,7 @@ private fun NoteInsertMenu(editor: Editor, onInsertImage: () -> Unit, onTakePhot
         ),
         onAudioFromFile = onInsertAudio,
         onRecord = onRecordAudio,
+        onSticky = if (editor.canAddSticky) ({ editor.insertSticky() }) else null,
     ) {
         if (stickersOpen) StickersMenu(editor, onAddStickers) { stickersOpen = false }
     }

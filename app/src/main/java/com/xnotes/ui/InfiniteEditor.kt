@@ -91,6 +91,33 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         private set
 
     val history = History()
+    internal val stickies = StickyEditorState()
+
+    override val canAddSticky get() = true
+
+    override fun addStickyNoteAt(content: Pt) {
+        val note = com.xnotes.core.model.StickyItem(content, appContext.getString(com.xnotes.R.string.sticky_author_you))
+        commitItem(note)
+        stickies.show(note, focus = true)
+    }
+
+    internal fun applyStickyEdit(command: com.xnotes.core.history.Command?) {
+        if (command != null) {
+            command.redo()
+            history.push(command)
+        }
+        markDirty()
+        refresh()
+        view.publish()
+    }
+
+    internal fun openCanvasSticky(note: com.xnotes.core.model.StickyItem) {
+        val at = note.anchor
+        viewport.centerOn(at.x, at.y)
+        onViewChanged()
+        view.publish()
+        stickies.show(note)
+    }
 
     val view = InfiniteCanvasView(appContext)
 
@@ -135,7 +162,6 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
         devicePxPerDp = { devicePxPerDp },
         onMinimapPress = { vx, vy -> minimapTap(vx, vy) },
         onContextMenu = { vp, content, locked -> contextMenu = ContextMenuTarget(vp.x, vp.y, content, locked) },
-        hasPasteContent = { hasClipboardItems || clipboardHasImage },
         onToolChanged = { adoptTool(it) },
         onDoubleTap = { vp, toolType, selectedBefore -> onDoubleTap(vp, toolType, selectedBefore) },
         isEditingText = { editingLabel != null },
@@ -2248,6 +2274,8 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     // --- documents ---
 
     fun replaceDocument(next: InfiniteDocument) {
+        stickies.close()
+        stickies.canvasPanel = false
         AudioRecording.stopFor(this) // closing the canvas places its recording
         AudioPlayback.closeFor(this)
         clearFading() // whatever was melting belongs to the outgoing canvas
@@ -2382,6 +2410,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     // upright and leaves the box turned over it. The paged editor drops the selection for the same
     // reason, so both surfaces behave alike.
     fun undo() {
+        stickies.close()
         commitText() // a label being typed is the first thing undo takes back
         history.undo()
         interaction.clearSelection()
@@ -2391,6 +2420,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     }
 
     fun redo() {
+        stickies.close()
         commitText()
         history.redo()
         interaction.clearSelection()
@@ -2400,6 +2430,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     }
 
     private fun onViewChanged() {
+        stickies.viewChanged()
         if (editingLabel != null) refreshField()
         // The connection marks are sized for the screen and only cover what is on it.
         if (interaction.marking) publishOverlay()
@@ -2412,6 +2443,7 @@ class InfiniteEditor(context: Context) : ToolPopupHost, SelectionMenuHost, LongP
     }
 
     private fun refresh() {
+        stickies.canvasChanged()
         title = document.title
         canUndo = history.canUndo
         canRedo = history.canRedo

@@ -657,7 +657,7 @@ fun LongPressMenu(host: LongPressMenuHost, onInsertImageAt: (com.xnotes.core.geo
                 MenuItem(stringResource(R.string.paste_image), XnotesIcons.image) { host.pasteClipboardImageAt(target.content); host.dismissContextMenu() }
             }
             MenuItem(stringResource(R.string.insert_image_ellipsis), XnotesIcons.plus) { onInsertImageAt(target.content); host.dismissContextMenu() }
-            if (host.canAddSticky) MenuItem(stringResource(R.string.sticky_note_add), XnotesIcons.text) { host.addStickyNoteAt(target.content); host.dismissContextMenu() }
+            if (host.canAddSticky) MenuItem(stringResource(R.string.sticky_note_add), XnotesIcons.sticker) { host.addStickyNoteAt(target.content); host.dismissContextMenu() }
         }
     }
 }
