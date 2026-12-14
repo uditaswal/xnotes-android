@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -48,16 +49,18 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun SheetScreen(editor: Editor) {
     val uri = editor.sheetOpen ?: return
+    val hit = editor.sheetSearchHit?.takeIf { it.uri == uri.toString() }
+    val close = { editor.sheetOpen = null; editor.sheetSearchHit = null }
     Dialog(
-        onDismissRequest = { editor.sheetOpen = null },
+        onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
     ) {
-        SheetContent(uri) { editor.sheetOpen = null }
+        key(uri, hit) { SheetContent(uri, hit?.location?.page ?: 0, hit?.location?.cell, close) }
     }
 }
 
 @Composable
-private fun SheetContent(uri: Uri, close: () -> Unit) {
+private fun SheetContent(uri: Uri, sheet: Int, cell: CellAddress?, close: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val files = remember { OfficeFiles(context) }
@@ -76,7 +79,8 @@ private fun SheetContent(uri: Uri, close: () -> Unit) {
             return@Column
         }
         val session = remember(pair) { SheetSession(files, uri, pair.first, pair.second) }
-        var selected by remember { mutableStateOf(CellAddress(0, 0)) }
+        val index = sheet.coerceIn(pair.first.sheets.indices)
+        var selected by remember { mutableStateOf(cell ?: CellAddress(0, 0)) }
         var camera by remember { mutableStateOf(SheetCamera()) }
         var size by remember { mutableStateOf(IntSize.Zero) }
         var fillTarget by remember { mutableStateOf<CellAddress?>(null) }
@@ -84,14 +88,15 @@ private fun SheetContent(uri: Uri, close: () -> Unit) {
         var draft by remember { mutableStateOf("") }
         val density = LocalDensity.current.density
         val view = remember(session.widths, camera, size, density) {
-            SheetViewport(SheetColumns(session.widths[0]), camera, size, density)
+            SheetViewport(SheetColumns(session.widths[index]), camera, size, density)
         }
         val rows = view.rows
         val columns = view.visibleColumns
         val cells by produceState(emptyMap(), session.revision, rows, columns, selected) {
-            value = session.display(0, rows, columns, selected)
+            value = session.display(index, rows, columns, selected)
         }
-        LaunchedEffect(selected, session.revision) { draft = cells[selected]?.content?.inputText().orEmpty() }
+        LaunchedEffect(selected, session.revision, cells[selected]) { draft = cells[selected]?.content?.inputText().orEmpty() }
+        LaunchedEffect(cell, size) { if (cell != null && size != IntSize.Zero) camera = view.jump(cell) }
         // Save shortly after edits settle.
         LaunchedEffect(session.revision) {
             kotlinx.coroutines.delay(800)
@@ -103,7 +108,7 @@ private fun SheetContent(uri: Uri, close: () -> Unit) {
             Text(selected.toString(), color = palette.textDim.toComposeColor(), modifier = Modifier.padding(end = 8.dp))
             Box(Modifier.weight(1f)) {
                 DialogField(draft, { draft = it }, placeholder = stringResource(R.string.sheet_formula_hint),
-                    onDone = { scope.launch { session.entry(0, selected, draft) } })
+                    onDone = { scope.launch { session.entry(index, selected, draft) } })
             }
             TextButton(onClick = { scope.launch { session.undo() } }, enabled = session.canUndo) { Text(stringResource(R.string.undo)) }
             TextButton(onClick = { scope.launch { session.redo() } }, enabled = session.canRedo) { Text(stringResource(R.string.redo)) }
@@ -119,9 +124,9 @@ private fun SheetContent(uri: Uri, close: () -> Unit) {
             onSelect = { selected = it },
             onEdit = { /* the formula bar holds focus for typing */ },
             onFillPreview = { fillTarget = it },
-            onFill = { target -> fillTarget = null; scope.launch { session.fill(0, selected, target) } },
+            onFill = { target -> fillTarget = null; scope.launch { session.fill(index, selected, target) } },
             onResizePreview = { resizing = it },
-            onResize = { r -> resizing = null; scope.launch { session.resize(0, r.column, r.width) } },
+            onResize = { r -> resizing = null; scope.launch { session.resize(index, r.column, r.width) } },
             modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged { size = it },
         )
     }

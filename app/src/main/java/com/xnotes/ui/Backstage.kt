@@ -842,7 +842,7 @@ private fun HomePane(
     // A tap on empty space anywhere in the pane drops focus from the search field, dismissing it
     // (children like tiles and buttons consume their own taps, so this only fires "outside").
     Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } }) {
-        ExplorerSection(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link)
+        SearchHome(editor) { ExplorerSection(editor, calls, createMode, onCreateMode, sidebarOpen, onShowSidebar, link) }
     }
 }
 

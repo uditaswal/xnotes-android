@@ -44,6 +44,12 @@ class MarkdownSource(val text: String) {
 
     fun update(settings: Map<String, String>): String? = patch(settings)?.let { bom + it + body }
 
+    /** The top-level title in a portable note's frontmatter, if supplied. */
+    fun title(): String? = lines.takeWhile { it.range.first < frontmatter.length }
+        .map { it.value.lineBody() }
+        .firstOrNull { it.substringBefore(':').trimEnd() == "title" && ':' in it }
+        ?.let { scalar(it.substringAfter(':')).takeIf(String::isNotBlank) }
+
     fun setting(key: String): String? {
         val section = section() ?: return null
         val inline = inlineMap(section.header.value)

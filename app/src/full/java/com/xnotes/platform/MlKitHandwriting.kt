@@ -20,7 +20,7 @@ import kotlin.coroutines.suspendCoroutine
  * on Wi-Fi, when the user first converts handwriting; after that recognition runs on the device
  * and the recogniser is created only while a conversion is running, so idle cost is nil.
  */
-internal class MlKitHandwriting(@Suppress("unused") private val context: Context) : HandwritingEngine {
+internal class MlKitHandwriting(private val context: Context) : HandwritingEngine {
     private val model: DigitalInkRecognitionModel by lazy {
         val id = DigitalInkRecognitionModelIdentifier.fromLanguageTag("en-US")
             ?: error("No English ink model")
@@ -34,6 +34,7 @@ internal class MlKitHandwriting(@Suppress("unused") private val context: Context
     override suspend fun prepare() {
         val conditions = DownloadConditions.Builder().requireWifi().build()
         RemoteModelManager.getInstance().download(model, conditions).await()
+        NoteSearchIndexer.handwritingReady(context)
     }
 
     override suspend fun recognizeLine(line: List<InkStroke>): String {
@@ -51,7 +52,7 @@ internal class MlKitHandwriting(@Suppress("unused") private val context: Context
     }
 
     /** Frees the recogniser once a conversion is over. */
-    fun close() {
+    override fun close() {
         recognizer?.close()
         recognizer = null
     }

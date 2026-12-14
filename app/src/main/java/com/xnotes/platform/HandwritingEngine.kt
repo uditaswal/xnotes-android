@@ -16,6 +16,9 @@ interface HandwritingEngine {
 
     /** Recognises one line of strokes, left to right, and returns its text. */
     suspend fun recognizeLine(line: List<InkStroke>): String
+
+    /** Releases any recognition session held by the engine. */
+    fun close() = Unit
 }
 
 // `HandwritingProvider.create(context)` is declared once per flavour (src/foss, src/full), so the

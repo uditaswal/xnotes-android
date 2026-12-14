@@ -1040,7 +1040,23 @@ class DocumentCodec(
         return if (isNote) NotePeek(pages, hasPdf, created) else null
     }
 
-    private fun parseManifest(p: JsonPull): ParsedManifest {
+    /** Reads just the manifest and typed flow for indexing. Ink is decoded only for recognition. */
+    internal fun readSearchDocument(ch: java.nio.channels.FileChannel, includeInk: Boolean = false): Document {
+        val manifest = ZipTail.readEntry(ch, "manifest.json") {
+            parseManifest(JsonPull(InputStreamReader(it, Charsets.UTF_8)), searchInk = includeInk)
+        } ?: throw XNoteFormatException(NOT_XNOTE)
+        if (!manifest.formatOk) throw XNoteFormatException(NOT_XNOTE)
+        return Document(dpi = manifest.dpi).apply {
+            style = manifest.style
+            margins = manifest.margins
+            newPageSize = manifest.newPageSize
+            pages.addAll(manifest.pages)
+            if (pages.isEmpty()) pages.add(Page.blank(PageSize.A4, Orientation.PORTRAIT, dpi))
+            ZipTail.readEntry(ch, FlowXml.ENTRY_NAME) { FlowXml.readInto(flow, it.readBytes()) }
+        }
+    }
+
+    private fun parseManifest(p: JsonPull, searchInk: Boolean? = null): ParsedManifest {
         val m = ParsedManifest()
         p.beginObject()
         while (p.hasNext()) {
@@ -1057,7 +1073,7 @@ class DocumentCodec(
                 "margins" -> m.margins = parseMargins(p)
                 "new_page_size" -> m.newPageSize = parseNewPageSize(p)
                 "bookmarks" -> parseBookmarks(p, m.bookmarks)
-                "pages" -> parsePages(p, m)
+                "pages" -> parsePages(p, m, searchInk)
                 else -> p.skipValue()
             }
         }
@@ -1089,7 +1105,7 @@ class DocumentCodec(
         p.endArray()
     }
 
-    private fun parsePages(p: JsonPull, m: ParsedManifest) {
+    private fun parsePages(p: JsonPull, m: ParsedManifest, searchInk: Boolean?) {
         if (p.peek() != JsonPull.Token.BEGIN_ARRAY) return p.skipValue()
         val (fallbackW, fallbackH) = PageSize.A4.pixels(Orientation.PORTRAIT, m.dpi)
         p.beginArray()
@@ -1120,7 +1136,7 @@ class DocumentCodec(
                     "style" -> style = parseStyle(p)
                     "margins" -> margins = parseMargins(p)
                     "rooms" -> rooms = parseRooms(p)
-                    "items" -> parseItems(p, items, pending, glue)
+                    "items" -> parseItems(p, items, pending, glue, searchInk)
                     else -> p.skipValue()
                 }
             }
@@ -1146,10 +1162,12 @@ class DocumentCodec(
         p.endArray()
     }
 
-    private fun parseItems(p: JsonPull, items: MutableList<CanvasItem>, pending: MutableList<Pending>, glue: GlueRead) {
+    private fun parseItems(
+        p: JsonPull, items: MutableList<CanvasItem>, pending: MutableList<Pending>, glue: GlueRead, searchInk: Boolean?,
+    ) {
         if (p.peek() != JsonPull.Token.BEGIN_ARRAY) return p.skipValue()
         p.beginArray()
-        while (p.hasNext()) parseItem(p, items, pending, glue)
+        while (p.hasNext()) parseItem(p, items, pending, glue, searchInk)
         p.endArray()
     }
 
@@ -1242,12 +1260,24 @@ class DocumentCodec(
         var opacity: Double? = null
     }
 
-    private fun parseItem(p: JsonPull, items: MutableList<CanvasItem>, pending: MutableList<Pending>, glue: GlueRead) {
+    private val searchTextFields = setOf(
+        "kind", "pos", "width", "text", "flow", "rgba", "point_size", "font_face", "auto_color", "auto_width",
+    )
+    private val searchInkFields = setOf("tool", "config", "samples", "speed_scale", "smooth_scale", "straight", "cuts")
+
+    private fun parseItem(
+        p: JsonPull, items: MutableList<CanvasItem>, pending: MutableList<Pending>, glue: GlueRead, searchInk: Boolean?,
+    ) {
         if (p.peek() != JsonPull.Token.BEGIN_OBJECT) return p.skipValue()
         val s = ItemScratch()
         p.beginObject()
         while (p.hasNext()) {
-            when (p.nextName()) {
+            val name = p.nextName()
+            if (searchInk != null && name !in searchTextFields && !(searchInk && name in searchInkFields)) {
+                p.skipValue()
+                continue
+            }
+            when (name) {
                 "kind" -> s.kind = stringOr(p, "")
                 "id" -> s.id = intOrNull(p)
                 "connector" -> s.connector = parseConnector(p)
@@ -1314,6 +1344,7 @@ class DocumentCodec(
             }
         }
         p.endObject()
+        if (searchInk != null && s.kind != TextItem.KIND && !(searchInk && s.kind == Stroke.KIND)) return
         val before = items.size
         val sync = s.rec?.let { SyncMark(it, s.recMs) }
         when (s.kind) {
