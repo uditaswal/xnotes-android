@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Filling PDF forms: the in-place field editor and PDF tools ▸ Forms. -->
+    <string name="pdf_forms_tile">Forms</string>
+    <string name="pdf_forms_has_form">This PDF has a form. Tap a field to fill it.</string>
+    <string name="pdf_forms_changed">The PDF changed on disk. Tap the field again.</string>
+    <string name="pdf_forms_failed">The form could not be changed.</string>
+    <string name="pdf_forms_previous">Previous field</string>
+    <string name="pdf_forms_next">Next field</string>
+    <string name="pdf_forms_apply">Apply</string>
+    <string name="pdf_forms_engine_missing">Filling forms is unavailable in this build.</string>
+    <string name="pdf_forms_fill">Fill form</string>
+    <string name="pdf_forms_fill_detail">%1$d fields, in the order the form sets</string>
+    <string name="pdf_forms_no_fields">This PDF has no fields yet. Make fillable adds them on the lines and boxes of a printed form.</string>
+    <string name="pdf_forms_make_fillable">Make fillable</string>
+    <string name="pdf_forms_make_fillable_detail">Add fields on the lines and boxes of this page</string>
+    <string name="pdf_forms_detecting">Looking for lines and boxes on this page…</string>
+    <string name="pdf_forms_found">Found %1$d places to write on this page. They become fields you can fill, and Flatten makes the text part of the page.</string>
+    <string name="pdf_forms_found_none">No lines or boxes to fill were found on this page.</string>
+    <string name="pdf_forms_added">Added %1$d fields</string>
+    <string name="pdf_forms_flatten">Flatten</string>
+    <string name="pdf_forms_flatten_detail">Burn the values into the pages, as courts often require</string>
+    <string name="pdf_forms_flatten_confirm">Every field becomes plain page content. The values stay visible but can no longer be changed. Undo brings the fields back.</string>
+    <string name="pdf_forms_flattened">Form flattened</string>
+    <string name="pdf_forms_clear">Clear form</string>
+    <string name="pdf_forms_clear_detail">Put every field back to its default</string>
+    <string name="pdf_forms_clear_confirm">Every field goes back to its default value.</string>
+    <string name="pdf_forms_cleared">Form cleared</string>
+    <string name="pdf_forms_profile">Your details</string>
+    <string name="pdf_forms_profile_detail">Name, address and enrolment number, offered as you fill</string>
+    <string name="pdf_forms_profile_name">Name</string>
+    <string name="pdf_forms_profile_address">Address</string>
+    <string name="pdf_forms_profile_enrolment">Enrolment number</string>
+    <string name="pdf_forms_profile_email">Email</string>
+    <string name="pdf_forms_profile_phone">Phone</string>
+    <string name="pdf_forms_profile_saved">Details saved</string>
+</resources>

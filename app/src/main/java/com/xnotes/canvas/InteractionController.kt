@@ -203,6 +203,9 @@ class InteractionController(
     /** A Text tool tap at [Pt] (page px) on PDF page [Int]: true when it opened the PDF's own text for editing in place, so no box is made. */
     var onPdfTextTap: ((Int, Pt) -> Boolean)? = null
 
+    /** A tap at [Pt] (page px) on PDF page [Int]: true when it landed on a form field, which opens for filling. */
+    var onPdfFormTap: ((Int, Pt) -> Boolean)? = null
+
     /** A hand pan or pinch moved the view past tap range: once a gesture, unlike [onUserMovedView]. */
     var onUserDraggedView: (() -> Unit)? = null
 
@@ -1363,6 +1366,7 @@ class InteractionController(
             // A tape lies over whatever else the tap could reach, so it takes the tap first.
             if (peelTapeAt(i, state.toPageSpace(i, content))) return true
             if (onAudioTap?.invoke(i, state.toPageSpace(i, content)) == true) return true
+            if (onPdfFormTap?.invoke(i, state.toPageSpace(i, content)) == true) return true
         }
         if (onMarkupTap?.invoke(state.contentToViewport(content), true) == true) return true
         val cb = onLinkTap ?: return false
@@ -3290,7 +3294,7 @@ class InteractionController(
         val d = boxDefaults
         val startLocal = state.toPageSpace(pi, textDragStart)
         val rect = Rect.fromPoints(startLocal, state.toPageSpace(pi, content))
-        if (rect.w * state.zoom < TEXT_DRAG_SLOP && state.document.pages[pi].pdfPage != null && onPdfTextTap?.invoke(pi, startLocal) == true) return requestRender()
+        if (rect.w * state.zoom < TEXT_DRAG_SLOP && state.document.pages[pi].pdfPage != null && (onPdfFormTap?.invoke(pi, startLocal) == true || onPdfTextTap?.invoke(pi, startLocal) == true)) return requestRender()
         val item = if (rect.w * state.zoom >= TEXT_DRAG_SLOP) {
             val w = (rect.w - 2 * TextItem.PAD_X).coerceAtLeast(MIN_BOX_TEXT_WIDTH)
             TextItem(Pt(rect.left + TextItem.PAD_X, rect.top + TextItem.PAD_Y), w, "", d.color, d.sizePt, d.face, textMeasurer)

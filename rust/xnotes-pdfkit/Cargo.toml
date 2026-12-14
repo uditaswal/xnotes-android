@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 pdfcraft-cos = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
 pdfcraft-crypt = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
 pdfcraft-edit = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
+pdfcraft-forms = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
 pdfcraft-redact = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
 pdfcraft-annot = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }
 pdfcraft-organize = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54b68511e4baa312036364c8ea4fa7d3b" }

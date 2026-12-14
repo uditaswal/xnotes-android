@@ -2027,6 +2027,7 @@ private fun EditorPane(
                                 com.xnotes.ui.TextEditorOverlay(editor, field)
                             }
                             com.xnotes.ui.PdfInlineEditOverlay(editor)
+                            com.xnotes.ui.PdfFormOverlay(editor)
                             floatingBar()
                             com.xnotes.ui.SelectionMenu(
                                 editor,

@@ -50,6 +50,15 @@ paragraph's glyphs beneath a text field set in the paragraph's embedded font (wh
 draw it), and each keystroke is laid out by pdfcraft's rewrite. Done appends one incremental
 revision, so undo cuts it off and redo appends it again. The full-screen editor stays for redaction.
 
+### PDF forms (`rust/xnotes-pdfkit/src/forms.rs`, `platform/PdfForms*.kt`, `core/pdfform/`, `ui/PdfForm*.kt`)
+pdfcraft's `forms` crate lists a PDF's AcroForm fields with their widget rectangles and tab order,
+writes values with fresh appearance streams, clears the form and finds the lines and boxes of a
+printed blank (`forms::detect`). A tap on a field (Hand tool, a finger that pans, or the Text tool)
+opens it in place: a field over the widget, with Previous, Next, Done and one-tap suggestions from
+a small profile above the keyboard; check boxes and radio buttons turn at the tap. Each value is
+one incremental revision and one undo step, as in-place text edits are. PDF tools ▸ Forms fills,
+makes a page fillable, clears or flattens (a full rewrite, so no fillable revision stays beneath).
+
 ### PDF pages, signatures, stamps (`core/legal/`, `ui/PdfPages*.kt`, `ui/Signature*.kt`)
 Insert blank or template sheets, reusable signatures, Bates numbering, page and date stamps,
 exhibit labels, and splitting a PDF.
