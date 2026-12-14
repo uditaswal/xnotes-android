@@ -102,10 +102,10 @@ internal class ExplorerTreeState(private val preferences: SharedPreferences, pri
         preferences.edit().putBoolean("$root/visible", value).apply()
     }
 
-    fun expand(id: String) = setExpanded(expanded + id)
-    fun toggle(id: String) = setExpanded(if (id in expanded) expanded - id else expanded + id)
+    fun expand(id: String) = replaceExpanded(expanded + id)
+    fun toggle(id: String) = replaceExpanded(if (id in expanded) expanded - id else expanded + id)
 
-    fun setExpanded(value: Set<String>) {
+    fun replaceExpanded(value: Set<String>) {
         if (expanded == value) return
         expanded = value
         preferences.edit().putStringSet("$root/expanded", value).apply()
@@ -262,7 +262,7 @@ internal fun ExplorerTreePanel(
     LaunchedEffect(root, currentUri) {
         val chain = currentUri?.let { withContext(Dispatchers.IO) { editor.folderChain(root, it) } }
         val parents = chain.orEmpty().dropLast(1).map { it.first }.filterNot { it == rootId }
-        tree.setExpanded(tree.expanded + parents)
+        tree.replaceExpanded(tree.expanded + parents)
         selected = parents.lastOrNull() ?: rootId
     }
     val selectedFolder = selected.takeIf { id -> visible.any { it.folder && it.id == id } } ?: rootId
@@ -286,7 +286,7 @@ internal fun ExplorerTreePanel(
                 }
             }
             TreeButton(XnotesIcons.chevronUp, stringResource(R.string.explorer_collapse_all)) {
-                tree.setExpanded(emptySet())
+                tree.replaceExpanded(emptySet())
                 selected = rootId
             }
             TreeButton(XnotesIcons.close, stringResource(R.string.explorer_hide_tree)) { tree.show(false) }
