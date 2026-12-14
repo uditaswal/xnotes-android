@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ocr_scope_page">This page</string>
+    <string name="ocr_scope_all">All pages</string>
+    <string name="ocr_help">Read the words on scanned pages so you can select, copy and search them. Nothing leaves the device.</string>
+    <string name="ocr_run">Recognise</string>
+    <string name="ocr_stop">Stop</string>
+    <string name="ocr_progress">Reading page %1$d of %2$d…</string>
+    <string name="ocr_stopping">Stopping…</string>
+    <string name="ocr_done">Recognised %1$d words. Select, copy or search them like any text.</string>
+    <string name="ocr_nothing">No text was recognised.</string>
+    <string name="ocr_failed">Could not recognise text in this PDF.</string>
+    <string name="ocr_offer">Scanned PDF: make it searchable?</string>
+    <string name="ocr_offer_action">Recognise</string>
+</resources>

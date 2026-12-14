@@ -51,6 +51,11 @@ class PageTextCache(private val read: (Int) -> PageText?) {
     /** Page [index]'s text, read now unless held; waits, so never on the main thread. */
     fun get(index: Int): PageText? = if (closed) null else load(index)
 
+    /** Forgets every held page, so the next read starts from the source again. */
+    fun clear() {
+        synchronized(pages) { pages.clear() }
+    }
+
     fun close() {
         closed = true
         synchronized(workerLock) { runCatching { worker?.shutdownNow() } }
