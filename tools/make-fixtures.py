@@ -143,3 +143,6 @@ def _scan_photo(w=640, h=480):
 # Two notes for the embed device test: B embeds the Plan section of A.
 (out / "embed-source.md").write_text("# Source\n\nIntro line.\n\n## Plan\n\nFirst step of the plan.\n\n## Other\n\nNot embedded.\n")
 (out / "embed-host.md").write_text("# Host\n\n![[embed-source#Plan]]\n")
+
+# A typed note to read aloud: three plain sentences.
+(out / "read-aloud.md").write_text("# Read me\n\nFirst sentence here. Second sentence follows. Third one ends it.\n")
