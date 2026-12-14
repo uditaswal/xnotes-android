@@ -111,6 +111,15 @@ words are kept in a sidecar keyed by the PDF's content hash, leaving the PDF unt
 models (about 12 MB) are fetched into the app's assets by `tools/fetch-ocr-models.sh`, loaded for
 a run and dropped after it.
 
+## Comments
+A `CommentThread` (`core/model`) is a page item built like the sticky: a margin anchor, an optional
+target box and quote, and a list of messages (the first is the comment, the rest replies). The
+select-text/ink/area menus start one, `ui/CommentLayer.kt` draws the margin markers and the thread
+sheet, and the side panel's Comments tab lists open and resolved threads. PDF export writes each as
+a `/Text` annotation with `/IRT` replies (`platform/CommentPdfAnnotations.kt`). Typed notes keep
+threads in a `.<name>.comments.json` sidecar anchored by quote plus context (`core/comments`,
+`format/CommentSidecar.kt`), so the `.md` stays clean. The author name is a preference.
+
 ## Sync
 The app stays offline. A sync app mirrors the notes folder; the app's part is to notice external
 changes, recognise conflict copies and explain the setup.

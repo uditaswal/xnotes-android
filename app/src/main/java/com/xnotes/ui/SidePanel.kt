@@ -111,14 +111,14 @@ import kotlinx.coroutines.launch
 internal val SIDE_PANEL_WIDTH = 224.dp
 
 /** The side panel's tabs; [SEARCH] is not a tab but the panel taken over by search, from the toolbar. */
-enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, TASKS, NOTES, TIME, SEARCH }
+enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, COMMENTS, TASKS, NOTES, TIME, SEARCH }
 
 /** The tabs along the panel's top. */
 private fun shownTabs(editor: Editor): List<SidePanelTab> =
-    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
+    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
     else listOfNotNull(
         SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS,
-        SidePanelTab.ANNOTATIONS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME,
+        SidePanelTab.ANNOTATIONS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME,
     )
 
 /**
@@ -183,6 +183,7 @@ fun SidePanel(
                 SidePanelTab.CONTENTS -> ContentsTab(editor)
                 SidePanelTab.BOOKMARKS -> BookmarksTab(editor)
                 SidePanelTab.ANNOTATIONS -> AnnotationsTab(editor)
+                SidePanelTab.COMMENTS -> CommentsPanel(editor)
                 SidePanelTab.TASKS -> TasksPanel(editor)
                 SidePanelTab.NOTES -> NoteSearchPanel(editor)
                 SidePanelTab.TIME -> TimeLogPanel(editor)
@@ -252,6 +253,7 @@ private fun PanelTabs(editor: Editor, current: SidePanelTab) {
         PanelTab(editor, SidePanelTab.CONTENTS, XnotesIcons.contents, stringResource(R.string.contents))
         if (SidePanelTab.BOOKMARKS in tabs) PanelTab(editor, SidePanelTab.BOOKMARKS, XnotesIcons.bookmark, stringResource(R.string.bookmarks))
         if (SidePanelTab.ANNOTATIONS in tabs) PanelTab(editor, SidePanelTab.ANNOTATIONS, XnotesIcons.markup, stringResource(R.string.annotations))
+        if (SidePanelTab.COMMENTS in tabs) PanelTab(editor, SidePanelTab.COMMENTS, XnotesIcons.note, stringResource(R.string.comments_title))
         PanelTab(editor, SidePanelTab.TASKS, XnotesIcons.checkboxItem, stringResource(R.string.tasks_title))
         PanelTab(editor, SidePanelTab.NOTES, XnotesIcons.search, stringResource(R.string.note_search_title))
         PanelTab(editor, SidePanelTab.TIME, XnotesIcons.clock, stringResource(R.string.time_log_title))

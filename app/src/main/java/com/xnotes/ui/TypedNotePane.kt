@@ -142,6 +142,7 @@ internal fun TypedNotePane(
                             )
                         }
                         FlowEditMenu(editor)
+                        CommentLayer(editor)
                         SlashMenu(editor)
                         EmojiMenu(editor)
                         FlowTableMenu(editor)

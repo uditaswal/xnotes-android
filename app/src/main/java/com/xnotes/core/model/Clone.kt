@@ -15,6 +15,7 @@ fun CanvasItem.deepCopy(measurer: TextMeasurer): CanvasItem = when (this) {
     // The shape is immutable, so the copy can share it; a copy starts covered.
     is TapeItem -> TapeItem(shape, rgba, pattern)
     is StickyItem -> StickyItem(anchor, author, created, id, content)
+    is CommentThread -> CommentThread(anchor, target, quote, id, content)
     is TextItem -> copy()
     is ShapeItem ->
         ShapeItem(

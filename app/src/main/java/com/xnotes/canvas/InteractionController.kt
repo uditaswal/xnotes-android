@@ -4259,6 +4259,13 @@ class InteractionController(
     }
 
     /** The styles the selection's drawn items carry, for the restyle popup to open on. */
+    /** The page of the first selected item and the page-space box of the selection on it, where a comment is pinned. */
+    fun selectionOnPage(): Pair<Int, Rect>? {
+        val first = selection.firstOrNull() ?: return null
+        val box = selection.filter { it.pageIndex == first.pageIndex }.map { it.item.bounds() }.reduce { a, b -> a.union(b) }
+        return first.pageIndex to box
+    }
+
     fun selectionStyles(): List<DrawStyle> = selection.mapNotNull { DrawStyle.of(it.item) }
 
     /** The fills of the selected shapes that have one. */
