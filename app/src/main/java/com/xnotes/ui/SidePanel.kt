@@ -1237,6 +1237,7 @@ private fun AnnotationsTab(editor: Editor) {
         return
     }
     LazyColumn(Modifier.fillMaxWidth()) {
+        item { AnnotationSummaryButton(editor) }
         itemsIndexed(stickies) { _, sticky ->
             StickyPanelRow(sticky.item, sticky.page) { editor.openStickyFromPanel(sticky) }
         }

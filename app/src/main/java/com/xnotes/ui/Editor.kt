@@ -11730,6 +11730,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             tabs.markdownHeading = null
             jumpToMarkdownHeading(pending.second)
         }
+        tabs.pendingPdfPage?.let { p ->
+            if (shownUri?.let { isSameDocument(it, p.first) } == true) { tabs.pendingPdfPage = null; jumpToPdfPageWhenReady(p.second) }
+        }
     }
 
     /** With tabs, the document on screen is set aside for its tab before another takes the pane. */

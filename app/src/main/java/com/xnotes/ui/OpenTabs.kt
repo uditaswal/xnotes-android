@@ -52,6 +52,7 @@ class OpenTabs internal constructor(private val app: Editor) {
     }
 
     internal var markdownHeading: Pair<String, String>? = null
+    internal var pendingPdfPage: Pair<String, com.xnotes.core.md.PageLink.Ref>? = null
 
     var strip by mutableStateOf(TabStrip())
         private set
