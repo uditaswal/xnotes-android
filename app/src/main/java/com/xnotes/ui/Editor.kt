@@ -4296,7 +4296,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     internal fun readStoredNote(uri: String, name: String? = null, timing: DocumentCodec.ReadTiming? = null, ask: Boolean = false): Document? {
         val u = android.net.Uri.parse(uri)
-        externalChange.stamp(uri)
         val fileName = name ?: queryDisplayName(u).orEmpty()
         val kind = DocumentKind.ofName(fileName)
         if (kind == DocumentKind.MARKDOWN) return readMarkdownDocument(uri, fileName)
@@ -4622,16 +4621,37 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         if (noteOpen && !canvasOpen && openIsPdf) com.xnotes.platform.PdfExports.hold(uri)
     }
 
-    private val externalChange by lazy { com.xnotes.platform.ExternalChange(appContext) }
+    /** What the last reload offer was about, so one outside change is offered once, not on every return to the app. */
+    private var reloadOffered: String? = null
 
-    /** A sync app may have replaced the open note while the app was away: offer to reload it, unless unsaved edits would be lost. */
+    /**
+     * Another app may have replaced the open note while this one was away: offer to reload it, unless
+     * unsaved edits would be lost. The test is the one saving uses, never a bare modified time, so the
+     * app's own writes (whatever path made them) can never look like someone else's.
+     */
     private fun offerReloadIfChanged(uri: String) {
-        if (!noteOpen || isPdfFile(uri) || !externalChange.changed(uri)) return
-        externalChange.stamp(uri)
-        if (dirty) return
-        say(appContext.getString(R.string.sync_changed_elsewhere), appContext.getString(R.string.sync_reload) to {
-            autosaveScope.launch { openAsync(uri) }
-        })
+        if (!noteOpen || isPdfFile(uri) || dirty) return
+        val doc = state.document
+        autosaveScope.launch {
+            val key = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                synchronized(saveLock) { changedOutsideKey(uri, doc) }
+            } ?: return@launch
+            if (state.document !== doc || dirty || key == reloadOffered) return@launch
+            reloadOffered = key
+            say(appContext.getString(R.string.sync_changed_elsewhere), appContext.getString(R.string.sync_reload) to {
+                autosaveScope.launch { openAsync(uri) }
+            })
+        }
+    }
+
+    /** A key naming the outside version of [doc]'s file when it differs from what this editor wrote or read, else null. IO. */
+    private fun changedOutsideKey(uri: String, doc: Document): String? {
+        val source = doc.markdownSource
+        if (source != null) {
+            val latest = markdownNotes.read(uri) ?: return null
+            return if (latest.changedSince(source)) "$uri:${latest.text.hashCode()}" else null
+        }
+        return if (changedUnderneath(uri)) "$uri:${stampOf(uri)}" else null
     }
 
     /** Set once, by the first save into a PDF: the activity then asks whether saving PDFs may show a notification. */
@@ -6460,12 +6480,25 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return Fork(forked, name)
     }
 
+    /** The typed note at [uri] as it is on disk now, trying a few times, since a sync app may be rewriting it. IO. */
+    private fun readMarkdownForSave(uri: String): MarkdownSource? {
+        for (attempt in 0 until 3) {
+            markdownNotes.read(uri)?.let { return it }
+            if (queryDisplayName(android.net.Uri.parse(uri)) == null) return null
+            Thread.sleep(150L * (attempt + 1))
+        }
+        return null
+    }
+
     /** Autosave [owner]'s [doc] to [uri], or to the fork [owner] already moved to, forking when that file moved under us. IO. */
     private fun saveNoteGuarded(uri: String, doc: Document, title: String, owner: Document): SaveResult? = synchronized(saveLock) {
         val target = forks.target(uri, owner)
         val original = doc.markdownSource
         if (original != null) {
-            val latest = markdownNotes.read(target)
+            val latest = readMarkdownForSave(target)
+            // A read that failed while the file is still there proves nothing: keep the edits and try
+            // again at the next save. A fork is only ever made for a body we have seen differ, or a file that is gone.
+            if (latest == null && queryDisplayName(android.net.Uri.parse(target)) != null) return null
             if (latest == null || latest.changedSince(original)) {
                 val base = forks.base(target, DocumentKind.stripSuffix(title))
                 val fork = forkNote(target, doc, base) ?: return null
@@ -6540,7 +6573,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * throw mid-encode left the note as 0 bytes. Returns true only when [uri] now holds the note.
      */
     private fun writeNoteSafely(uri: String, doc: Document): Boolean =
-        writeNoteSafelyUnstamped(uri, doc).also { if (it) externalChange.stamp(uri) }
+        writeNoteSafelyUnstamped(uri, doc)
 
     private fun writeNoteSafelyUnstamped(uri: String, doc: Document): Boolean = synchronized(saveLock) {
         if (doc.markdownSource != null) {
@@ -6638,6 +6671,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 vault.lockingStream(java.io.FileOutputStream(tmp)).use { encode(it) }
                 com.xnotes.core.util.copyOver(tmp, copyBuffer) {
                     appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
+                }.also { copied ->
+                    // Sealed bytes are no zip, so the zip directory kept for the plain file can never match them:
+                    // leaving it would make the next save fork. A sealed note is not guarded against outside edits.
+                    if (copied) { knownStamps.remove(uri); knownEntries.remove(uri) }
                 }
             } finally {
                 tmp.delete()
