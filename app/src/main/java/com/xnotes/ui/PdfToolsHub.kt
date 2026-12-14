@@ -93,6 +93,8 @@ private val pdfToolGroups = listOf(
 )
 
 internal fun Editor.openPdfToolsEditor(index: Int, redact: Boolean) {
+    // Text is edited in place on the page; the full-screen editor is for redaction.
+    if (!redact) return startPdfInlineEditing()
     if (!readOnly && PdfKit.available && pdfEditTarget(index) != null) {
         pdfEditStartsInRedact = redact
         pdfEditPage = index

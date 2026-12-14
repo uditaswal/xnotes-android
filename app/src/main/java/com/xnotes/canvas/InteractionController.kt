@@ -198,6 +198,9 @@ class InteractionController(
     /** The view was panned or pinched by hand, as distinct from moved by the app. */
     var onUserMovedView: (() -> Unit)? = null
 
+    /** A Text tool tap at [Pt] (page px) on PDF page [Int]: true when it opened the PDF's own text for editing in place, so no box is made. */
+    var onPdfTextTap: ((Int, Pt) -> Boolean)? = null
+
     /** A hand pan or pinch moved the view past tap range: once a gesture, unlike [onUserMovedView]. */
     var onUserDraggedView: (() -> Unit)? = null
 
@@ -3093,6 +3096,8 @@ class InteractionController(
      * caret (tap = place caret / toggle checkbox / fill empty lines, drag = select).
      */
     private fun beginTextGesture(content: Pt, viewport: Pt) {
+        // On a PDF page the Text tool edits the page's own text or adds a box (see endTextDrag).
+        if (onPdfTextTap != null && state.pageIndexAtContent(content)?.let { state.document.pages[it].pdfPage } != null) return beginTextBoxGesture(content)
         clearSelection()
         mode = PointerMode.FLOW_TEXT
         flowText?.pressAt(content, viewport)
@@ -3155,6 +3160,7 @@ class InteractionController(
         val d = boxDefaults
         val startLocal = state.toPageSpace(pi, textDragStart)
         val rect = Rect.fromPoints(startLocal, state.toPageSpace(pi, content))
+        if (rect.w * state.zoom < TEXT_DRAG_SLOP && state.document.pages[pi].pdfPage != null && onPdfTextTap?.invoke(pi, startLocal) == true) return requestRender()
         val item = if (rect.w * state.zoom >= TEXT_DRAG_SLOP) {
             val w = (rect.w - 2 * TextItem.PAD_X).coerceAtLeast(MIN_BOX_TEXT_WIDTH)
             TextItem(Pt(rect.left + TextItem.PAD_X, rect.top + TextItem.PAD_Y), w, "", d.color, d.sizePt, d.face, textMeasurer)

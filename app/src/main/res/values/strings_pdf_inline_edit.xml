@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_inline_hint">Tap the PDF\'s text to edit it in place, or tap empty space to add a text box.</string>
+    <string name="pdf_inline_no_text">There\'s no text to edit there. Tap again to add a text box.</string>
+    <string name="pdf_inline_scan_page">This page has no text to edit. A scanned page needs Recognise text (OCR) first.</string>
+    <string name="pdf_inline_type3">This text is drawn as pictures of letters (a Type 3 font), so it can\'t be edited.</string>
+    <string name="pdf_inline_changed">The PDF changed while this text was open. Tap it again to edit it.</string>
+    <string name="pdf_inline_failed">This text could not be edited.</string>
+    <string name="pdf_inline_substituted">Some letters aren\'t in %1$s, so they were drawn in a similar face.</string>
+    <string name="pdf_inline_similar_face">Shown in a similar face while you type. Done keeps the page\'s own font.</string>
+    <string name="pdf_inline_scanned">Scanned text: the new words are drawn over the scan.</string>
+    <string name="pdf_inline_overflow">The text runs past the edge of the page.</string>
+</resources>

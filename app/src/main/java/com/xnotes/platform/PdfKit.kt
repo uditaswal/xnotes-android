@@ -46,6 +46,36 @@ data class PdfFont(val resource: String, val face: String, val choiceOnly: Boole
 /** What applying redactions removed for good. */
 data class PdfRedacted(val marks: Int, val pages: Int, val glyphs: Int, val images: Int, val paths: Int, val annotations: Int)
 
+/**
+ * A paragraph as the in-place editor overlays it. [rect] is `[x0, y0, x1, y1]` and each of
+ * [baselines] the `[x, y]` where a visual row's baseline starts, all in PDF user space. [program]
+ * is the kind of font program its first row embeds: "truetype", "opentype", "cff", "type1",
+ * "type3" or "none". A [grouped] paragraph is inside grouped artwork; [index] then counts the
+ * page's paragraphs once that artwork is prepared.
+ */
+data class PdfInlineBlock(
+    val index: Int,
+    val text: String,
+    val rect: DoubleArray,
+    val font: String,
+    val resource: String,
+    val size: Double,
+    val bold: Boolean,
+    val italic: Boolean,
+    val color: DoubleArray,
+    val rotation: Double,
+    val invisible: Boolean,
+    val baselines: List<DoubleArray>,
+    val program: String,
+    val grouped: Boolean,
+)
+
+/** A paragraph opened for typing. [fontCovers]: its own font program was written and draws every letter of it. */
+data class PdfInlineOpened(val block: PdfInlineBlock, val fontWritten: Boolean, val fontCovers: Boolean)
+
+/** Where a draft would go, as the rewrite lays it out; [draftRect] is null when it has no text left. */
+data class PdfDraftLayout(val sourceRect: DoubleArray, val draftRect: DoubleArray?, val overflow: Boolean)
+
 /** The Rust engine refused or failed an operation; [message] is fit to show. */
 class PdfKitException(message: String) : Exception(message)
 
@@ -99,6 +129,45 @@ class PdfKit private constructor(private var handle: Long, val pageCount: Int) :
         call { PdfKitNative.nativeInsertBlankPage(it, at, width, height) }
     }
 
+    /** The paragraphs of [page] the in-place editor can open, those inside grouped artwork last. */
+    fun inlineBlocks(page: Int): List<PdfInlineBlock> =
+        (call { PdfKitNative.nativeInlineBlocks(it, page) } as JSONArray).objects().map(::inlineBlock)
+
+    /**
+     * Opens paragraph [block] of [page] for typing: writes the page without that paragraph's
+     * glyphs to [preview], for PDFium to draw beneath the field, and its font program to [font]
+     * when Android can load it.
+     */
+    fun inlineOpen(page: Int, block: Int, grouped: Boolean, preview: java.io.File, font: java.io.File): PdfInlineOpened =
+        (call { PdfKitNative.nativeInlineOpen(it, page, block, grouped, preview.path, font.path) } as JSONObject).let {
+            PdfInlineOpened(inlineBlock(it.getJSONObject("block")), it.getBoolean("fontWritten"), it.getBoolean("fontCovers"))
+        }
+
+    /** Lays [text] out as the open paragraph without writing it. */
+    fun inlineLayout(text: String, style: PdfTextStyle = PdfTextStyle()): PdfDraftLayout =
+        (call { PdfKitNative.nativeInlineLayout(it, text, style.toJson()) } as JSONObject).let {
+            PdfDraftLayout(
+                it.getJSONArray("sourceRect").doubles(),
+                if (it.isNull("draftRect")) null else it.getJSONArray("draftRect").doubles(),
+                it.getBoolean("overflow"),
+            )
+        }
+
+    /** Writes [text] as the open paragraph and closes it. Returns the face drawn in place of its own, when one was. */
+    fun inlineCommit(text: String, style: PdfTextStyle = PdfTextStyle()): String? =
+        (call { PdfKitNative.nativeInlineCommit(it, text, style.toJson()) } as JSONObject).let { if (it.isNull("substituted")) null else it.getString("substituted") }
+
+    /** Closes the open paragraph without an edit. */
+    fun inlineClose() {
+        synchronized(lock) { if (handle != 0L) PdfKitNative.nativeInlineClose(handle) }
+    }
+
+    /**
+     * The PDF with every edit applied, which the session then reads as its new original: the next
+     * save appends one revision to exactly these bytes.
+     */
+    fun saveRebased(): ByteArray = synchronized(lock) { PdfKitNative.nativeSaveRebased(live()) } ?: throw PdfKitException("The PDF could not be saved.")
+
     /** Goes back one edit; false when there is none. */
     fun undo(): Boolean = synchronized(lock) { PdfKitNative.nativeUndo(live()) }
 
@@ -136,6 +205,15 @@ class PdfKit private constructor(private var handle: Long, val pageCount: Int) :
         }
     }
 }
+
+private fun inlineBlock(o: JSONObject): PdfInlineBlock = PdfInlineBlock(
+    index = o.getInt("index"), text = o.getString("text"), rect = o.getJSONArray("rect").doubles(),
+    font = o.getString("font"), resource = o.getString("resource"), size = o.getDouble("size"),
+    bold = o.getBoolean("bold"), italic = o.getBoolean("italic"), color = o.getJSONArray("color").doubles(),
+    rotation = o.getDouble("rotation"), invisible = o.getBoolean("invisible"),
+    baselines = o.getJSONArray("baselines").let { rows -> (0 until rows.length()).map { rows.getJSONArray(it).doubles() } },
+    program = o.getString("program"), grouped = o.getBoolean("grouped"),
+)
 
 private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
 

@@ -1,0 +1,116 @@
+package com.xnotes
+
+import android.net.Uri
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.lifecycleScope
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.xnotes.core.geometry.Pt
+import com.xnotes.core.tools.Tool
+import com.xnotes.ui.Editor
+import java.io.File
+import kotlinx.coroutines.launch
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * T6 on the device: open the fixture, arm the Text tool, tap a word of the PDF's own text, type
+ * "X", Done; the PDF's text has the X. Undo takes it out, redo puts it back, and the note saved and
+ * opened again still has it.
+ */
+@RunWith(AndroidJUnit4::class)
+class PdfInlineEditTest {
+    @get:Rule val ui = createAndroidComposeRule<EditorActivity>()
+
+    @Test fun editsTheTextOfThePdfInPlaceUndoesAndKeepsIt() {
+        val editor = openFixture()
+        ui.runOnIdle { editor.selectTool(Tool.TEXT) }
+        ui.waitForIdle()
+
+        // "Hello page one" starts at (72, 720) on page 1; tap inside "page".
+        tapPdf(editor, 0, 110.0, 724.0)
+        ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("pdf-inline-field").performTextInput("X")
+        ui.onNodeWithTag("pdf-inline-done").performClick()
+        ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isEmpty() }
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("X") }
+        assertTrue(firstPageText(editor).contains("The quick brown fox"))
+
+        tapToolbar(R.string.undo)
+        ui.waitUntil(timeoutMillis = 20_000) { !firstPageText(editor).contains("X") }
+        assertTrue(firstPageText(editor).contains("Hello page one"))
+
+        tapToolbar(R.string.redo)
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("X") }
+
+        // Saved as a note and opened again, the edit is still in its PDF.
+        val target = ui.activity.targetFile("inline-edit.xnote")
+        ui.runOnIdle { target.outputStream().use { editor.save(it, Uri.fromFile(target).toString(), target.name) } }
+        ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
+        ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.state.document.path == Uri.fromFile(target).toString() && editor.hasPdf } }
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("X") }
+    }
+
+    private fun EditorActivity.targetFile(name: String): File = File(cacheDir, name).also { it.delete() }
+
+    private fun openFixture(): Editor {
+        val fixture = TestDocs.fixture("text3.pdf")
+        val field = EditorActivity::class.java.getDeclaredField("editor").apply { isAccessible = true }
+        val activity = ui.activity
+        ui.waitUntil(timeoutMillis = 15_000) { ui.runOnIdle { field.get(activity) != null } }
+        val editor = ui.runOnIdle {
+            (field.get(activity) as Editor).also { editor ->
+                activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(fixture).toString(), fixture.name) }
+            }
+        }
+        ui.waitUntil(timeoutMillis = 20_000) {
+            ui.onAllNodesWithContentDescription(ui.activity.getString(R.string.pdf_tools_title)).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.runOnIdle { assertEquals(3, editor.pageCount) }
+        return editor
+    }
+
+    /** A finger tap on the canvas at user-space point ([x], [y]) of an upright letter-size PDF page [page]. */
+    private fun tapPdf(editor: Editor, page: Int, x: Double, y: Double) {
+        ui.runOnIdle {
+            val state = editor.state
+            val pxPerPt = state.document.dpi / 72.0
+            val local = Pt(x * pxPerPt, (792.0 - y) * pxPerPt)
+            val at = state.contentToViewport(state.fromPageSpace(page, local))
+            val now = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, at.x.toFloat(), at.y.toFloat(), 0)
+            val up = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, at.x.toFloat(), at.y.toFloat(), 0)
+            editor.view.dispatchTouchEvent(down)
+            editor.view.dispatchTouchEvent(up)
+            down.recycle()
+            up.recycle()
+        }
+    }
+
+    /** Page 1's text as PDFBox reads it from the note's PDF on disk. */
+    private fun firstPageText(editor: Editor): String {
+        val file = ui.runOnIdle { editor.state.document.pdfFile } ?: return ""
+        PDFBoxResourceLoader.init(ui.activity.applicationContext)
+        return runCatching {
+            PDDocument.load(file).use { pdf -> PDFTextStripper().apply { startPage = 1; endPage = 1 }.getText(pdf) }
+        }.getOrDefault("")
+    }
+
+    private fun tapToolbar(label: Int) {
+        ui.onNodeWithContentDescription(ui.activity.getString(label)).performScrollTo().performClick()
+    }
+}

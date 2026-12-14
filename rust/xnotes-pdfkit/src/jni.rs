@@ -172,3 +172,73 @@ pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeOcrPage(mut e
     });
     to_jstring(&mut env, json)
 }
+
+/// The paragraphs of `page` the in-place editor can open (see [`crate::preview`]).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeInlineBlocks(mut env: JNIEnv, _: JClass, handle: jlong, page: jint) -> jstring {
+    let json = guarded(|| unsafe { session(handle) }?.inline_blocks(page as usize));
+    to_jstring(&mut env, json)
+}
+
+/// Opens a paragraph for typing; writes the textless page to `preview` and its font program to `font`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeInlineOpen(
+    mut env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    page: jint,
+    block: jint,
+    grouped: jboolean,
+    preview: JString,
+    font: JString,
+) -> jstring {
+    let paths = read_string(&mut env, &preview).and_then(|p| Ok((p, read_string(&mut env, &font)?)));
+    let json = guarded(|| {
+        let (preview, font) = paths?;
+        unsafe { session(handle) }?.inline_open(
+            page as usize,
+            block as usize,
+            grouped != 0,
+            std::path::Path::new(&preview),
+            std::path::Path::new(&font),
+        )
+    });
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeInlineLayout(mut env: JNIEnv, _: JClass, handle: jlong, text: JString, style: JString) -> jstring {
+    let args = read_string(&mut env, &text).and_then(|t| Ok((t, read_string(&mut env, &style)?)));
+    let json = guarded(|| {
+        let (text, style) = args?;
+        let style: Style = serde_json::from_str(&style).map_err(|e| e.to_string())?;
+        unsafe { session(handle) }?.inline_layout(&text, &style)
+    });
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeInlineCommit(mut env: JNIEnv, _: JClass, handle: jlong, text: JString, style: JString) -> jstring {
+    let args = read_string(&mut env, &text).and_then(|t| Ok((t, read_string(&mut env, &style)?)));
+    let json = guarded(|| {
+        let (text, style) = args?;
+        let style: Style = serde_json::from_str(&style).map_err(|e| e.to_string())?;
+        unsafe { session(handle) }?.inline_commit(&text, &style)
+    });
+    to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeInlineClose(_: JNIEnv, _: JClass, handle: jlong) {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe { session(handle) }.map(|s| s.inline_close())));
+}
+
+/// The saved bytes, which the session then reads as its new original; null when saving failed.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeSaveRebased(env: JNIEnv, _: JClass, handle: jlong) -> jbyteArray {
+    let saved = catch_unwind(AssertUnwindSafe(|| unsafe { session(handle) }.and_then(|s| s.save_rebased())));
+    match saved {
+        Ok(Ok(bytes)) => env.byte_array_from_slice(&bytes).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+        _ => std::ptr::null_mut(),
+    }
+}

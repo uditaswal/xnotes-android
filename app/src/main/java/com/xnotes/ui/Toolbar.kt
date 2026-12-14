@@ -178,7 +178,8 @@ private fun ToolbarItemView(
         ToolbarItem.SELECT, ToolbarItem.LASSO, ToolbarItem.SCREENSHOT, ToolbarItem.SHAPE,
         ToolbarItem.TEXT, ToolbarItem.TEXT_BOX, ToolbarItem.TAPE, ToolbarItem.INSERT_SPACE -> {
             val tool = Tool.fromId(item.id)
-            if (tool != null) ToolButton(editor, tool, toolIcons[tool], configForTool, setConfigForTool)
+            // On a PDF the Text tool edits the page's text and adds boxes, so a Text box button would be a second T.
+            if (tool != null && !(tool == Tool.TEXT_BOX && editor.hasPdf)) ToolButton(editor, tool, toolIcons[tool], configForTool, setConfigForTool)
         }
 
         // Marks a PDF's text, so a note without a PDF has no use for it.

@@ -43,6 +43,13 @@ incremental) save so nothing recoverable remains. The crate builds with cargo-nd
 `buildRustPdfKit` Gradle task; when cargo-ndk is missing, `PdfKit.available` is false and the
 menu items hide.
 
+Text is edited in place on the page (`preview.rs`, `fontx.rs`, `canvas/PdfInlineEdit*.kt`,
+`ui/PdfInlineEdit*.kt`). On a PDF page the Text tool's tap on the page's own text opens that
+paragraph; a tap elsewhere adds a text box. PDFium draws a copy of the page without the
+paragraph's glyphs beneath a text field set in the paragraph's embedded font (when Android can
+draw it), and each keystroke is laid out by pdfcraft's rewrite. Done appends one incremental
+revision, so undo cuts it off and redo appends it again. The full-screen editor stays for redaction.
+
 ### PDF pages, signatures, stamps (`core/legal/`, `ui/PdfPages*.kt`, `ui/Signature*.kt`)
 Insert blank or template sheets, reusable signatures, Bates numbering, page and date stamps,
 exhibit labels, and splitting a PDF.

@@ -14,8 +14,10 @@ use std::sync::Arc;
 use pdfcraft_cos::{Document, SaveOptions, write_full, write_incremental};
 use serde::{Deserialize, Serialize};
 
+mod fontx;
 mod jni;
 mod ocr;
+mod preview;
 
 /// How many earlier states [`Session::undo`] can return to. Documents share unchanged objects,
 /// so a snapshot costs only what the edit touched.
@@ -28,6 +30,8 @@ pub struct Session {
     /// Set by a redaction: the next save must rewrite the whole file, so that the removed content
     /// isn't still in an earlier revision.
     needs_full_save: bool,
+    /// The paragraph the in-place editor has open (see [`preview`]).
+    inline: Option<preview::Inline>,
 }
 
 /// An editable paragraph of a page, as the Kotlin editor shows it.
@@ -95,7 +99,7 @@ pub struct Redacted {
 impl Session {
     pub fn open(bytes: Vec<u8>) -> Result<Session, String> {
         let doc = Document::open(Arc::new(bytes)).map_err(|e| e.to_string())?;
-        Ok(Session { doc, undo: Vec::new(), needs_full_save: false })
+        Ok(Session { doc, undo: Vec::new(), needs_full_save: false, inline: None })
     }
 
     pub fn page_count(&self) -> usize {

@@ -38,4 +38,20 @@ internal object PdfKitNative {
 
     /** The saved PDF, or null when saving failed. */
     @JvmStatic external fun nativeSave(handle: Long): ByteArray?
+
+    // The in-place editor (rust/xnotes-pdfkit/src/preview.rs).
+
+    @JvmStatic external fun nativeInlineBlocks(handle: Long, page: Int): String
+
+    /** Writes the page without that paragraph's glyphs to [preview] and its font program to [font]. */
+    @JvmStatic external fun nativeInlineOpen(handle: Long, page: Int, block: Int, grouped: Boolean, preview: String, font: String): String
+
+    @JvmStatic external fun nativeInlineLayout(handle: Long, text: String, style: String): String
+
+    @JvmStatic external fun nativeInlineCommit(handle: Long, text: String, style: String): String
+
+    @JvmStatic external fun nativeInlineClose(handle: Long)
+
+    /** The saved PDF, which the session then reads as its new original; null when saving failed. */
+    @JvmStatic external fun nativeSaveRebased(handle: Long): ByteArray?
 }

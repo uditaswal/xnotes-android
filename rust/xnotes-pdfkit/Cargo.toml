@@ -21,3 +21,6 @@ pdfcraft-ocr = { git = "https://github.com/storytold/pdfcraft", rev = "fcbf3af54
 jni = { version = "0.21", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Reads the cmap of a paragraph's embedded font, to tell whether Android can draw its text in it.
+# Already in the tree through pdfcraft-fonts, at this version.
+skrifa = "0.44"
