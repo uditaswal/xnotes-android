@@ -83,6 +83,9 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
     /** A callout's title, installed by the host so it can be translated. */
     var calloutLabel: (CalloutKind) -> String = { it.title }
 
+    /** Embedded notes: the host installs a resolver, and `![[...]]` paragraphs gain a block (see FlowEmbed.kt). */
+    val embeds = EmbedLayouter(this, measurer)
+
     // --- per-paragraph measurement (cached) ---
 
     private class VideoSpan(val link: TextLink, val title: String, val width: Double)
@@ -558,6 +561,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         val cells = CellIndex(flow.paragraphs)
         if (pageBoxes.isEmpty()) return FlowFrame(emptyList(), flow.rev, 0, defColor, codeBackground(), cells)
         pass++
+        embeds.beginPass()
         math?.beginLayout()
         pruneCaches(flow)
         val contentRects = pageBoxes.map {
@@ -571,6 +575,7 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
         val pageTables = List(pageBoxes.size) { mutableListOf<TableFrag>() }
         val pageBreaks = List(pageBoxes.size) { mutableListOf<BreakMark>() }
         val pageCallouts = List(pageBoxes.size) { mutableListOf<CalloutTitle>() }
+        val pageEmbeds = List(pageBoxes.size) { mutableListOf<EmbedFrag>() }
         var quoteId = -1
         var page = firstPage.coerceIn(0, pageBoxes.lastIndex)
         var y = contentRects[page].top
@@ -685,14 +690,21 @@ class FlowLayout(private val measurer: TextMeasurer, private val math: MathTypes
                 firstLine = false
                 li++
             }
+            if (embeds.active) {
+                embeds.place(flow, para, paraIndex, pageLines.getOrNull(page), rect, indentPx, rect.bottom, dpi)?.let {
+                    pageEmbeds.getOrNull(page)?.add(it)
+                    y = it.next
+                }
+            }
         }
+        embeds.endPass()
         val extra = (page - (pageBoxes.size - 1)).coerceAtLeast(0)
         val pages = pageBoxes.indices.map {
             val rect = contentRects[it]
             PageFlow(
                 if (pageless) Rect(rect.left, rect.top, rect.w, y) else rect,
                 pageLines[it], pageTables[it], pageBreaks[it], pageCallouts[it], ruling(it),
-                pageless = pageless,
+                pageless = pageless, embeds = pageEmbeds[it],
             )
         }
         val emptyMetrics = if (pages.any { it.ruling != null }) measurer.metrics(FontSpec(flow.defaultSizePt, flow.defaultFace)) else null

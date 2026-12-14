@@ -97,6 +97,15 @@ and backlinks, and Markdown export of `.xnote` files. Editing adds table handles
 row, Tab a column), slash-menu items, embedded images, link and video cards, and text that snaps to
 the rules of a ruled sheet.
 
+### Embedded notes (`core/md/Embeds.kt`, `core/text/FlowEmbed.kt`, `ui/EmbedSource.kt`, `ui/EmbedChrome.kt`)
+A typed-note paragraph that is exactly `![[note]]`, `![[note#heading]]`, `![[note#^block]]` or
+`![[scan.pdf#page=3]]` is an embed; the `.md` file keeps that Obsidian syntax (the parser keeps the
+paragraph as one plain run and the writer does not escape it). `FlowLayout.embeds` lays each one out as
+a framed block under its source line: the target's section is cut out by `Embeds.section`, parsed and
+laid out by a nested pageless `FlowLayout`, and painted live and read-only. `EmbedHost` reads targets
+off the main thread into a cache the layout asks, and reads them again on focus. A note already in the
+trail is cut as a cycle, and nesting stops after three notes. Exports write embeds out as their text.
+
 ### Tasks (`core/tasks/`)
 Tasks are Markdown (`- [ ]`) with a due-date chip, nested subtasks and `[[links]]`, a Tasks view,
 a date picker and optional reminders.

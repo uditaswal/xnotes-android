@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="embed_loading">Loading…</string>
+    <string name="embed_missing">Can’t find this note, section or page</string>
+    <string name="embed_cycle">Not shown: it leads back to this note</string>
+    <string name="embed_depth">Not shown: embeds go three notes deep at most</string>
+    <string name="embed_unsupported">Can’t be shown here; open it to read it</string>
+    <string name="embed_more">Open the source to read the rest</string>
+    <string name="embed_edit_source">Edit source</string>
+    <string name="embed_pick_section">Section…</string>
+    <string name="embed_whole_note">Whole note</string>
+</resources>

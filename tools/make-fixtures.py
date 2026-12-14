@@ -106,3 +106,7 @@ def _scan_photo(w=640, h=480):
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
 (out / "scan-photo.png").write_bytes(_scan_photo())
+
+# Two notes for the embed device test: B embeds the Plan section of A.
+(out / "embed-source.md").write_text("# Source\n\nIntro line.\n\n## Plan\n\nFirst step of the plan.\n\n## Other\n\nNot embedded.\n")
+(out / "embed-host.md").write_text("# Host\n\n![[embed-source#Plan]]\n")

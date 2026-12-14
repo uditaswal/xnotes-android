@@ -96,7 +96,8 @@ object MarkdownWriter {
                     line(pad + marker + heading(p) + inline(p.runs, p.headingLevel > 0))
                 }
                 else -> {
-                    val text = inline(p.runs, p.headingLevel > 0)
+                    val text = (if (p.headingLevel == 0 && p.runs.none { it.style.link != null }) Embeds.raw(p.plainText()) else null)
+                        ?: inline(p.runs, p.headingLevel > 0)
                     val math = p.runs.singleOrNull()?.takeIf { it.style.mathDisplay }
                     val pad = " ".repeat(lists.take(p.indent).sum())
                     when {

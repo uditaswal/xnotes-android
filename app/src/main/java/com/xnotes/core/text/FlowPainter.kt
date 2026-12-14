@@ -64,8 +64,11 @@ object FlowPainter {
             if (t.bottom < region.top || t.top > region.bottom) continue
             paintCalloutTitle(r, frame, t)
         }
+        for (e in page.embeds) FlowEmbedPainter.paint(r, frame, e, region)
+        val covered = if (page.embeds.isEmpty()) emptySet() else page.embedCovered
         for (line in bands?.lines?.visible(region) ?: page.lines.asSequence()) {
             if (line.bottom < region.top || line.top > region.bottom) continue
+            if (line.paraIndex in covered) continue
             paintLine(r, frame, line, breaks[line.paraIndex], math, marks)
         }
     }

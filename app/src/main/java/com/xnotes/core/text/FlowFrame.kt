@@ -217,7 +217,10 @@ class PageFlow(
     val callouts: List<CalloutTitle> = emptyList(),
     val ruling: RuledSnap? = null,
     pageless: Boolean = false,
+    val embeds: List<EmbedFrag> = emptyList(),
 ) {
+    /** Paragraphs whose `![[...]]` source is covered by an embed's title. */
+    internal val embedCovered: Set<Int> by lazy { embeds.filter { it.coversSource }.mapTo(HashSet()) { it.para } }
     internal val paintBands = if (pageless) FlowPaintBands(this) else null
 }
 
