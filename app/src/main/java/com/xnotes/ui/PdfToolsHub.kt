@@ -79,6 +79,9 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     STAMP(R.string.pdf_tools_stamp, XnotesIcons.textBox),
     BATES(R.string.pdf_tools_bates, XnotesIcons.listOrdered),
     EXHIBIT(R.string.pdf_pages_exhibit, XnotesIcons.sticker),
+    WATERMARK(R.string.pdf_tools_watermark, XnotesIcons.layers),
+    HEADER_FOOTER(R.string.pdf_tools_header_footer, XnotesIcons.margins),
+    PAGE_NUMBERS(R.string.pdf_tools_page_numbers, XnotesIcons.contents),
     PASSWORD(R.string.pdf_password_protect, XnotesIcons.lock),
     SAVE_AS(R.string.save_as, XnotesIcons.download),
     EXPORT(R.string.export_pdf, XnotesIcons.pdfFile),
@@ -90,7 +93,9 @@ private val pdfToolGroups = listOf(
         PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SPLIT,
         PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE,
     ),
-    R.string.pdf_tools_mark_group to listOf(PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT),
+    R.string.pdf_tools_mark_group to listOf(PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT,
+        PdfTool.WATERMARK, PdfTool.HEADER_FOOTER, PdfTool.PAGE_NUMBERS,
+    ),
     R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.SAVE_AS, PdfTool.EXPORT),
 )
 
@@ -193,6 +198,9 @@ internal fun PdfToolsOverlay(
         PdfTool.STAMP -> PdfPagesStampDialog(editor, page, onDismiss = dismiss)
         PdfTool.BATES -> PdfPagesStampDialog(editor, page, startInBates = true, onDismiss = dismiss)
         PdfTool.EXHIBIT -> PdfPagesExhibitDialog(editor, page, onDismiss = dismiss)
+        PdfTool.WATERMARK -> PdfPagesMarksDialog(editor, page, PdfMarkKind.WATERMARK, dismiss)
+        PdfTool.HEADER_FOOTER -> PdfPagesMarksDialog(editor, page, PdfMarkKind.HEADER_FOOTER, dismiss)
+        PdfTool.PAGE_NUMBERS -> PdfPagesMarksDialog(editor, page, PdfMarkKind.PAGE_NUMBERS, dismiss)
         PdfTool.PASSWORD -> PdfToolsPasswordDialog(editor, dismiss)
         PdfTool.IMPORT, PdfTool.REORDER, PdfTool.IMAGE, PdfTool.SAVE_AS, PdfTool.EXPORT -> Unit
     }

@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_tools_watermark">Watermark</string>
+    <string name="pdf_tools_header_footer">Header &amp; footer</string>
+    <string name="pdf_tools_page_numbers">Page numbers</string>
+    <string name="pdf_marks_text">Text</string>
+    <string name="pdf_marks_image">Image</string>
+    <string name="pdf_marks_pick_image">Choose an image…</string>
+    <string name="pdf_marks_image_chosen">Image chosen. Tap to change it.</string>
+    <string name="pdf_marks_diagonal">Diagonal</string>
+    <string name="pdf_marks_flat">Flat</string>
+    <string name="pdf_marks_opacity">Opacity in percent (5–100)</string>
+    <string name="pdf_marks_size">Font size in points (6–72)</string>
+    <string name="pdf_marks_custom_text">Watermark text</string>
+    <string name="pdf_marks_tokens_hint">Use {page}, {pages}, {date}, {file} and {bates}.</string>
+    <string name="pdf_marks_format">Number format</string>
+    <string name="pdf_marks_format_plain">1</string>
+    <string name="pdf_marks_format_page_n">Page 1</string>
+    <string name="pdf_marks_format_page_n_of_m">Page 1 of 9</string>
+    <string name="pdf_marks_format_dashed">-1-</string>
+    <string name="pdf_marks_format_roman_lower">i, ii, iii</string>
+    <string name="pdf_marks_format_roman_upper">I, II, III</string>
+    <string name="pdf_marks_start_number">Number of the first page</string>
+    <string name="pdf_marks_skip_first">Leave the first page unnumbered</string>
+    <string name="pdf_marks_position">Position</string>
+    <string name="pdf_marks_odd_even">Pages</string>
+    <string name="pdf_marks_parity_all">All</string>
+    <string name="pdf_marks_parity_odd">Odd</string>
+    <string name="pdf_marks_parity_even">Even</string>
+    <string name="pdf_marks_range">Page range (e.g. 2–5). Leave blank for all.</string>
+    <string name="pdf_marks_preview">Preview</string>
+    <string name="pdf_marks_failed">The marks could not be added. Try a smaller font or shorter text.</string>
+    <string name="pdf_marks_none">Nothing to add on the chosen pages.</string>
+    <string name="pdf_marks_header_left">Header, left</string>
+    <string name="pdf_marks_header_centre">Header, centre</string>
+    <string name="pdf_marks_header_right">Header, right</string>
+    <string name="pdf_marks_footer_left">Footer, left</string>
+    <string name="pdf_marks_footer_centre">Footer, centre</string>
+    <string name="pdf_marks_footer_right">Footer, right</string>
+</resources>

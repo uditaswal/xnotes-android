@@ -9016,6 +9016,22 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return true
     }
 
+    /** Add the items [build] makes (watermarks, headers, page numbers) as one undo step. */
+    internal fun placePdfMarkItems(
+        build: (com.xnotes.core.pal.TextMeasurer, java.io.File) -> List<Pair<Page, com.xnotes.core.model.CanvasItem>>?,
+    ): Boolean {
+        if (!hasPdf || readOnly) return false
+        val items = build(textMeasurer, imageDir)?.takeIf { it.isNotEmpty() } ?: return false
+        val command = CompositeCommand(items.map { (page, item) -> AddItem(page, item) })
+        command.redo()
+        history.push(command)
+        for ((page, item) in items) state.appendToCache(page, item)
+        state.document.dirty = true
+        refreshContent()
+        view.requestRender()
+        return true
+    }
+
     /** A PDF joined onto the note's source: the source to keep, where its pages start in it, and their sizes. */
     private class JoinedPdf(val file: java.io.File, val first: Int, val sizes: FloatArray)
 
