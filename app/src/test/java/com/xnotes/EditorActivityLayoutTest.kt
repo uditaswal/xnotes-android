@@ -1,8 +1,8 @@
 package com.xnotes
 
 import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertTrue
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 /**
  * Guards the activity's layer order. A dialog that opens from Home must not sit in the layer that
@@ -20,6 +20,6 @@ class EditorActivityLayoutTest {
         val text = source()
         val sheet = text.indexOf("com.xnotes.ui.SheetScreen(")
         val top = text.indexOf("// TOP LAYER")
-        assertTrue(sheet in 0 until top, "SheetScreen must come before the note-open layer")
+        assertTrue("SheetScreen must come before the note-open layer", sheet in 0 until top)
     }
 }
