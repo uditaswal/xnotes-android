@@ -4,64 +4,169 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.xnotes.core.search.ExtractedNote
 import com.xnotes.core.search.NoteSearchQuery
+import com.xnotes.core.search.NoteText
+import com.xnotes.core.sheet.CellAddress
+import java.text.Normalizer
 
-/** One search hit: the note, which page of it matched, and a short excerpt with the match marked. */
-data class SearchHit(val uri: String, val title: String, val page: Int, val snippet: String)
+/** A marked excerpt and the position to open in the editor. */
+internal data class SearchHit(
+    val id: Long,
+    val uri: String,
+    val name: String,
+    val title: String,
+    val location: NoteText,
+    val snippet: String,
+) {
+    val match: String
+        get() = snippet.substringAfter(NoteSearchIndex.MATCH_START, "").substringBefore(NoteSearchIndex.MATCH_END)
+}
 
-/**
- * A full-text index of every note, kept in the app's private storage (never in the synced folder).
- *
- * Built lazily: a note is read and indexed only when its modified time differs from the stamp held
- * here, so a first index is one pass and later ones touch just what changed. Text comes from typed
- * notes, PDF text, and the OCR sidecars of scanned PDFs. Locked notes are never indexed, so their
- * words never reach a plain database. Android's bundled SQLite FTS4 does the matching.
- */
-class NoteSearchIndex(context: Context) : SQLiteOpenHelper(context.applicationContext, "note_search.db", null, 1) {
+internal data class SearchFile(val uri: String, val name: String, val modified: Long, val size: Long)
+
+/** A disposable, private index. The saved documents are the source of truth. */
+internal class NoteSearchIndex(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, "note_search.db", null, 2) {
+
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE notes(uri TEXT PRIMARY KEY, title TEXT NOT NULL, modified INTEGER NOT NULL)")
-        db.execSQL("CREATE VIRTUAL TABLE pages USING fts4(uri, page, body, tokenize=unicode61)")
+        db.execSQL("CREATE TABLE notes(uri TEXT PRIMARY KEY, root TEXT NOT NULL, name TEXT NOT NULL, " +
+            "title TEXT NOT NULL, modified INTEGER NOT NULL, size INTEGER NOT NULL, ink_pending INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX notes_root ON notes(root)")
+        db.execSQL("CREATE TABLE locations(id INTEGER PRIMARY KEY, uri TEXT NOT NULL, page INTEGER NOT NULL, " +
+            "target TEXT NOT NULL, paragraph INTEGER, char_start INTEGER NOT NULL, cell TEXT, ink INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX locations_uri ON locations(uri)")
+        db.execSQL("CREATE VIRTUAL TABLE pages USING fts4(body, tokenize=unicode61)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, old: Int, new: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        db.execSQL("DROP TABLE IF EXISTS pages")
+        db.execSQL("DROP TABLE IF EXISTS locations")
+        db.execSQL("DROP TABLE IF EXISTS notes")
+        onCreate(db)
+    }
 
-    /** True when [uri] is already indexed at [modified], so the caller can skip reading it. */
-    fun isCurrent(uri: String, modified: Long): Boolean = readableDatabase.rawQuery(
-        "SELECT 1 FROM notes WHERE uri=? AND modified=?", arrayOf(uri, modified.toString()),
+    override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) =
+        onUpgrade(db, oldVersion, newVersion)
+
+    fun isCurrent(root: String, file: SearchFile): Boolean = file.modified > 0 && readableDatabase.rawQuery(
+        "SELECT 1 FROM notes WHERE uri=? AND root=? AND name=? AND modified=? AND size=?",
+        arrayOf(file.uri, root, file.name, file.modified.toString(), file.size.toString()),
     ).use { it.moveToFirst() }
 
-    /** Replace everything indexed for [uri] with [pageTexts], one string per page. */
-    fun put(uri: String, title: String, modified: Long, pageTexts: List<String>) {
+    fun put(root: String, file: SearchFile, note: ExtractedNote, inkPending: Boolean) = write { db ->
+        deletePassages(db, file.uri)
+        db.replaceOrThrow("notes", null, ContentValues().apply {
+            put("uri", file.uri)
+            put("root", root)
+            put("name", file.name)
+            put("title", note.title)
+            put("modified", file.modified)
+            put("size", file.size)
+            put("ink_pending", if (inkPending) 1 else 0)
+        })
+        db.insertPassage(file.uri, NoteText(note.title, target = NoteText.Target.TITLE))
+        note.passages.forEach { db.insertPassage(file.uri, it) }
+    }
+
+    fun pendingInk(root: String): List<SearchFile> = readableDatabase.rawQuery(
+        "SELECT uri, name, modified, size FROM notes WHERE root=? AND ink_pending=1", arrayOf(root),
+    ).use { rows ->
+        buildList {
+            while (rows.moveToNext()) add(SearchFile(rows.getString(0), rows.getString(1), rows.getLong(2), rows.getLong(3)))
+        }
+    }
+
+    fun putInk(uri: String, passages: List<NoteText>) = write { db ->
+        deletePassages(db, uri, inkOnly = true)
+        passages.forEach { db.insertPassage(uri, it, ink = true) }
+        db.execSQL("UPDATE notes SET ink_pending=0 WHERE uri=?", arrayOf(uri))
+    }
+
+    fun remove(uri: String) = write { remove(it, uri) }
+
+    fun retainOnly(root: String, live: Set<String>) = write { db ->
+        val stale = db.rawQuery("SELECT uri, root FROM notes", null).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    val uri = rows.getString(0)
+                    if (rows.getString(1) != root || uri !in live) add(uri)
+                }
+            }
+        }
+        stale.forEach { remove(db, it) }
+    }
+
+    fun search(root: String, input: String, limit: Int = 60): List<SearchHit> {
+        val match = NoteSearchQuery.toMatch(input) ?: return emptyList()
+        return readableDatabase.rawQuery(
+            "SELECT l.id, n.uri, n.name, n.title, l.page, l.target, l.paragraph, l.char_start, l.cell, " +
+                "snippet(pages, '$MATCH_START', '$MATCH_END', '…', 0, 16) " +
+                "FROM pages JOIN locations l ON l.id=pages.docid JOIN notes n ON n.uri=l.uri WHERE pages MATCH ? AND n.root=? " +
+                "ORDER BY CASE l.target WHEN 'MARKDOWN' THEN 1 ELSE 0 END, n.title COLLATE NOCASE, l.page, l.id LIMIT ?",
+            arrayOf(match, root, limit.toString()),
+        ).use { rows ->
+            buildList {
+                val located = HashSet<String>()
+                while (rows.moveToNext()) {
+                    val uri = rows.getString(1)
+                    val target = NoteText.Target.valueOf(rows.getString(5))
+                    if (target == NoteText.Target.MARKDOWN && uri in located) continue
+                    if (target != NoteText.Target.TITLE) located.add(uri)
+                    val location = NoteText(
+                        "", rows.getInt(4), target, if (rows.isNull(6)) null else rows.getInt(6),
+                        rows.getInt(7), rows.getString(8)?.let { CellAddress.parse(it) },
+                    )
+                    add(SearchHit(rows.getLong(0), uri, rows.getString(2), rows.getString(3), location, rows.getString(9)))
+                }
+            }
+        }
+    }
+
+    private fun remove(db: SQLiteDatabase, uri: String) {
+        deletePassages(db, uri)
+        db.delete("notes", "uri=?", arrayOf(uri))
+    }
+
+    private fun deletePassages(db: SQLiteDatabase, uri: String, inkOnly: Boolean = false) {
+        val where = if (inkOnly) "uri=? AND ink=1" else "uri=?"
+        val args = arrayOf(uri)
+        db.delete("pages", "docid IN (SELECT id FROM locations WHERE $where)", args)
+        db.delete("locations", where, args)
+    }
+
+    private fun write(block: (SQLiteDatabase) -> Unit) {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.delete("pages", "uri=?", arrayOf(uri))
-            db.replace("notes", null, ContentValues().apply { put("uri", uri); put("title", title); put("modified", modified) })
-            pageTexts.forEachIndexed { i, text ->
-                if (text.isNotBlank()) db.insert("pages", null, ContentValues().apply { put("uri", uri); put("page", i); put("body", text) })
-            }
+            block(db)
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
     }
 
-    /** Drop notes that are no longer in the folder. */
-    fun retainOnly(live: Set<String>) {
-        val db = writableDatabase
-        val stale = db.rawQuery("SELECT uri FROM notes", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
-        for (uri in stale) if (uri !in live) {
-            db.delete("notes", "uri=?", arrayOf(uri))
-            db.delete("pages", "uri=?", arrayOf(uri))
-        }
+    private fun SQLiteDatabase.insertPassage(uri: String, passage: NoteText, ink: Boolean = false) {
+        if (passage.text.isBlank()) return
+        val body = Normalizer.normalize(passage.text, Normalizer.Form.NFC)
+            .replace(MATCH_START, "").replace(MATCH_END, "")
+        val id = insertOrThrow("locations", null, ContentValues().apply {
+            put("uri", uri)
+            put("page", passage.page)
+            put("target", passage.target.name)
+            put("paragraph", passage.paragraph)
+            put("char_start", passage.start)
+            put("cell", passage.cell?.toString())
+            put("ink", if (ink) 1 else 0)
+        })
+        insertOrThrow("pages", null, ContentValues().apply {
+            put("docid", id)
+            put("body", body)
+        })
     }
 
-    fun search(input: String, limit: Int = 50): List<SearchHit> {
-        val match = NoteSearchQuery.toMatch(input) ?: return emptyList()
-        return readableDatabase.rawQuery(
-            "SELECT p.uri, n.title, p.page, snippet(pages, '[', ']', '…', 2, 12) " +
-                "FROM pages p JOIN notes n ON n.uri = p.uri WHERE pages MATCH ? LIMIT ?",
-            arrayOf(match, limit.toString()),
-        ).use { c -> buildList { while (c.moveToNext()) add(SearchHit(c.getString(0), c.getString(1), c.getInt(2), c.getString(3))) } }
+    companion object {
+        const val MATCH_START = "\u0001"
+        const val MATCH_END = "\u0002"
     }
 }

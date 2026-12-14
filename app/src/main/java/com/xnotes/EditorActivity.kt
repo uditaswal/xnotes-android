@@ -106,6 +106,7 @@ import com.xnotes.ui.ReadingIslands
 import com.xnotes.ui.ToolbarAround
 import com.xnotes.ui.ZoomPill
 import com.xnotes.ui.icons.XnotesIcons
+import com.xnotes.ui.revealLibraryHit
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.XnotesTheme
 import com.xnotes.ui.theme.toComposeColor
@@ -194,6 +195,7 @@ class EditorActivity : ComponentActivity() {
             val context = LocalContext.current
             // The tabs hear of every document the panes show, the restored session's included.
             val ed = remember { Editor(context).also { editor = it; it.tabs } }
+            LaunchedEffect(ed.browseRoot) { com.xnotes.platform.NoteSearchIndexer.get(context).selectRoot(ed.browseRoot) }
             LaunchedEffect(ed.fullscreen) { applyFullscreen(ed.fullscreen) }
             LaunchedEffect(ed.palette.desk, ed.palette.isDark) { tintSystemBars(ed.palette.desk.toComposeColor().toArgb(), light = !ed.palette.isDark) }
             var ready by remember { mutableStateOf(false) }
@@ -431,7 +433,10 @@ private fun EditorScreen(
         uri?.let {
             runCatching { resolver.takePersistableUriPermission(it, rwFlags) }
             val name = displayNameOf(resolver, it)
-            runCatching { resolver.openOutputStream(it, "wt")?.use { o -> savePane.save(o, it.toString(), name) } }
+            runCatching {
+                resolver.openOutputStream(it, "wt")?.use { o -> savePane.save(o, it.toString(), name) }
+                com.xnotes.platform.NoteSearchIndexer.saved(context, it.toString())
+            }
                 .onSuccess { val p = pendingAfterSave; pendingAfterSave = null; p?.invoke() }
                 .onFailure { editor.message = context.getString(R.string.err_save_note); pendingAfterSave = null }
         }
@@ -800,6 +805,20 @@ private fun EditorScreen(
     }
 
     SideEffect {
+        editor.onLibrarySearchHit = { hit ->
+            if (com.xnotes.core.util.DocumentKind.ofName(hit.name) == com.xnotes.core.util.DocumentKind.SHEET) {
+                editor.sheetSearchHit = hit
+                editor.sheetOpen = android.net.Uri.parse(hit.uri)
+            } else {
+                val reveal: (Editor) -> Unit = { pane -> scope.launch { pane.revealLibraryHit(hit) } }
+                val active = editor.active
+                when {
+                    !tabs.home && active.shownUri?.let { active.isSameDocument(it, hit.uri) } == true -> reveal(active)
+                    tabs.enabled -> tabs.open(hit.uri, hit.name, reveal)
+                    else -> guardedAll { tabs.openOnly(hit.uri, hit.name, reveal) }
+                }
+            }
+        }
         editor.openTaskInTabs = { note, task ->
             val reveal: (Editor) -> Unit = { it.revealTask(note, task) }
             if (tabs.enabled) tabs.open(note.uri, note.name, reveal)

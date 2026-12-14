@@ -51,7 +51,10 @@ internal fun Editor.readMarkdownDocument(uri: String, name: String): Document? {
 
 internal fun Editor.writeMarkdown(uri: String, doc: Document, latest: MarkdownSource): Boolean {
     val text = markdownText(doc, latest) ?: return false
-    if (text != latest.text && !markdownNotes.write(uri, text, previous = latest.text)) return false
+    if (text != latest.text) {
+        if (!markdownNotes.write(uri, text, previous = latest.text)) return false
+        com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
+    }
     doc.markdownSource?.rememberSaved(if (text == latest.text) latest else MarkdownSource(text))
     state.lastSaveBytes = text.toByteArray(Charsets.UTF_8).size.toLong()
     return true

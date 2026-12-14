@@ -2337,6 +2337,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The spreadsheet note open on top of the editor, if any. */
     var sheetOpen by mutableStateOf<android.net.Uri?>(null)
 
+    internal var sheetSearchHit by mutableStateOf<com.xnotes.platform.SearchHit?>(null)
+    internal var onLibrarySearchHit: ((com.xnotes.platform.SearchHit) -> Unit)? = null
+
+    internal fun openLibrarySearchHit(hit: com.xnotes.platform.SearchHit) {
+        app.onLibrarySearchHit?.invoke(hit)
+    }
+
     var pdfEditPage by mutableStateOf<Int?>(null)
     internal var pdfEditStartsInRedact = false
     internal var pdfToolsDocument by mutableStateOf<Document?>(null)
@@ -3913,6 +3920,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         override fun pdfText(index: Int): SearchText? = src?.searchText(index)
     }
 
+    internal fun librarySearchCorpus(): SearchCorpus = searchCorpus(pdfSource)
+
     /** The Search tab came into view: a session starts, looking for the query it last had. */
     fun openSearchSession() {
         if (search != null) return
@@ -4185,6 +4194,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     suspend fun openAsync(uri: String, name: String? = null) {
         if ((name ?: queryDisplayName(android.net.Uri.parse(uri)).orEmpty()).endsWith(".xsheet", ignoreCase = true)) {
+            sheetSearchHit = null
             sheetOpen = android.net.Uri.parse(uri)
             return
         }
@@ -4696,6 +4706,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
             savingNote = false
             if (ok) {
+                com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
                 if (state.document === doc) {
                     doc.path = uri
                     if (name != null) doc.displayName = name
@@ -5385,7 +5396,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }.getOrNull() ?: return null
         return runCatching {
             requireNotNull(appContext.contentResolver.openOutputStream(uri, "wt")).use(write)
-            uri.toString()
+            uri.toString().also { com.xnotes.platform.NoteSearchIndexer.saved(appContext, it) }
         }.getOrElse {
             runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, uri) }
             null
@@ -5876,6 +5887,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Carry everything keyed by a document's identity across a rename or move; [newName] is set for a rename. */
     private fun onDocumentMoved(oldUri: String, newUri: String, newName: String? = null) {
+        com.xnotes.platform.NoteSearchIndexer.libraryChanged(appContext)
         val from = documentKey(oldUri)
         val to = documentKey(newUri)
         tabsOrNull?.moved(oldUri, newUri, newName)
@@ -6112,6 +6124,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             e.color?.let { colors[name] = it }
         }
         setItemColors(treeUri, targetParentDocId, colors)
+        if (copied > 0) com.xnotes.platform.NoteSearchIndexer.libraryChanged(appContext)
         return copied
     }
 
@@ -6583,7 +6596,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * throw mid-encode left the note as 0 bytes. Returns true only when [uri] now holds the note.
      */
     private fun writeNoteSafely(uri: String, doc: Document): Boolean =
-        writeNoteSafelyUnstamped(uri, doc)
+        writeNoteSafelyUnstamped(uri, doc).also {
+            if (it && doc.markdownSource == null) com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
+        }
 
     private fun writeNoteSafelyUnstamped(uri: String, doc: Document): Boolean = synchronized(saveLock) {
         if (doc.markdownSource != null) {
@@ -6710,7 +6725,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     tmp.delete()
                 }
             }
-        }.getOrDefault(false)
+        }.getOrDefault(false).also { if (it) com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri) }
     }
 
     /** Unlocks the note at [uri] in place, writing its plain bytes back. IO; false when the vault is locked or the file is not this vault's. */
@@ -6731,7 +6746,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     tmp.delete()
                 }
             }
-        }.getOrDefault(false)
+        }.getOrDefault(false).also { if (it) com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri) }
     }
 
     /**

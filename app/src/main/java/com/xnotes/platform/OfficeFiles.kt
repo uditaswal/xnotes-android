@@ -44,6 +44,7 @@ internal class OfficeFiles(private val context: Context) {
             VaultSession.get() ?: throw OfficeVaultLocked()
         } else null
         staged(uri) { out -> writePlainOrSealed(out, vault) { it.write(SheetJson.write(book).toByteArray()) } }
+        NoteSearchIndexer.saved(context, uri.toString())
     }
 
     fun import(uri: Uri, tree: String, parent: String): Uri {
@@ -106,6 +107,7 @@ internal class OfficeFiles(private val context: Context) {
         val uri = checkNotNull(DocumentsContract.createDocument(resolver, directory, format.mime, name))
         try {
             checkNotNull(resolver.openOutputStream(uri, "wt")).use { writePlainOrSealed(it, vault, write) }
+            NoteSearchIndexer.saved(context, uri.toString())
             return uri
         } catch (failure: Exception) {
             runCatching { DocumentsContract.deleteDocument(resolver, uri) }

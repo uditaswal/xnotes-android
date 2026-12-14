@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="note_search_title">All notes</string>
-    <string name="note_search_hint">Search every note</string>
+    <string name="note_search_title">Notes</string>
+    <string name="note_search_hint">Search all notes</string>
     <string name="note_search_indexing">Indexing your notes…</string>
     <string name="note_search_none">Nothing found</string>
     <string name="note_search_no_folder">Choose a notes folder to search it</string>
+    <string name="note_search_handwriting_full">Handwriting search needs the handwriting model (full version)</string>
+    <string name="note_search_page">Page %1$d</string>
+    <string name="note_search_sheet">Sheet %1$d</string>
+    <string name="note_search_sheet_cell">Sheet %1$d · %2$s</string>
 </resources>
