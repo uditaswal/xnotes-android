@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="daily_today">Today</string>
+    <string name="daily_previous_day">Previous day</string>
+    <string name="daily_next_day">Next day</string>
+    <string name="daily_no_folder">Choose a notes folder first</string>
+    <string name="daily_failed">Could not open the daily note</string>
+    <string name="daily_template_blank">Blank note</string>
+
+    <string name="calendar_title">Calendar</string>
+    <string name="calendar_month">Month</string>
+    <string name="calendar_agenda">Agenda</string>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_loading">Looking through your notes…</string>
+    <string name="calendar_nothing">Nothing on this day</string>
+    <string name="calendar_none_upcoming">Nothing coming up</string>
+    <string name="calendar_make_daily">Open the daily note</string>
+    <string name="calendar_add">Add to calendar</string>
+    <string name="calendar_export_all">Add everything upcoming to calendar</string>
+    <string name="calendar_remind">Add a reminder</string>
+    <string name="calendar_share">Add to calendar</string>
+    <string name="calendar_export_failed">Could not make the calendar file</string>
+
+    <string name="pref_daily_folder">Daily notes folder</string>
+    <string name="pref_daily_folder_hint">Daily</string>
+    <string name="pref_daily_template">Daily note template</string>
+</resources>

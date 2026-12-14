@@ -126,6 +126,7 @@ internal fun TypedNotePane(
                     NoteCoverAndIcon(editor)
                     TypedNoteHeader(editor)
                     ImportedFileBanner(editor, onOpenDrawNote)
+                    DailyDayBar(editor)
                     Box(
                         Modifier.fillMaxWidth().weight(1f).clipToBounds().testTag("typed-note-body"),
                     ) {

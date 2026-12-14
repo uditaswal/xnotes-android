@@ -69,7 +69,7 @@ class Tray internal constructor(private val store: JsonStore) {
             TrayItem.HIDE_TOOLBAR -> toolbarHidden = false
             TrayItem.PREFERENCES -> preferencesOpen = false
             TrayItem.FILES -> filesOpen = false
-            TrayItem.CLOCK -> Unit
+            TrayItem.CLOCK, TrayItem.CALENDAR -> Unit
         }
     }
 

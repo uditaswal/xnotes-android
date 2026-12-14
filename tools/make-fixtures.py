@@ -74,3 +74,6 @@ def _png(w, h, rgb):
     return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 (out / "shared.png").write_bytes(_png(8, 8, (30, 90, 160)))
+
+# A note with a dated property and a task due on the same day; the calendar device test replaces {{tomorrow}}.
+(out / "calendar-dates.md").write_text("---\nhearing: {{tomorrow}} 09:30\n---\n# Calendar fixture\n\n- [ ] File the reply 📅 {{tomorrow}}\n")

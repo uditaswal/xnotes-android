@@ -1425,6 +1425,8 @@ private fun EditorScreen(
         key(request) { PdfPasswordOutputDialog(request, onDismiss = { pdfOutputRequest = null }) }
     }
     com.xnotes.ui.QuickSwitcherHost(editor, ::openTreeFile)
+    com.xnotes.ui.DailyNotesHost(editor, ::openTreeFile)
+    com.xnotes.ui.CalendarHost(editor, ::openTreeFile)
     // A PDF another app has written to since xnotes last did: which version it opens as is asked first.
     listOfNotNull(editor, editor.secondary).forEach { pane ->
         com.xnotes.ui.VaultHost(pane)

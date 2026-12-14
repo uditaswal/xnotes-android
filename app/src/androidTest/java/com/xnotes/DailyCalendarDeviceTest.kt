@@ -1,0 +1,110 @@
+package com.xnotes
+
+import android.provider.DocumentsContract
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.xnotes.platform.AppStorageDocumentsProvider
+import com.xnotes.settings.LiveSettings
+import com.xnotes.settings.SettingsRepository
+import com.xnotes.ui.DailyCalendar
+import com.xnotes.ui.DailyNotes
+import com.xnotes.ui.DailySettings
+import java.io.File
+import java.time.LocalDate
+import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * T19 on the device. The Today button (Home sidebar) and the tray's Calendar cell call
+ * [DailyNotes.today] and [DailyCalendar.show]; the tests call those same entry points so they do not
+ * depend on where the sidebar sits at a given screen width.
+ */
+@RunWith(AndroidJUnit4::class)
+class DailyCalendarDeviceTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private fun withFolder(body: (File) -> Unit) {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val settings = SettingsRepository(context)
+        val previous = settings.load()
+        val appTree = AppStorageDocumentsProvider.treeUri(context)
+        val folder = File(AppStorageDocumentsProvider.rootDir(context), "daily-${UUID.randomUUID()}").apply { mkdir() }
+        val tree = DocumentsContract.buildTreeDocumentUri(
+            requireNotNull(appTree.authority), "${DocumentsContract.getTreeDocumentId(appTree)}/${folder.name}",
+        )
+        val testSettings = previous.copy(browseRoot = tree.toString(), startOnHome = true)
+        settings.save(testSettings)
+        LiveSettings.set(testSettings)
+        val daily = DailySettings(context)
+        val oldFolder = daily.folder
+        val oldTemplate = daily.template
+        daily.folder = "Daily"
+        daily.template = "daily-timetable.md"
+        try {
+            body(folder)
+        } finally {
+            daily.folder = oldFolder
+            daily.template = oldTemplate
+            settings.save(previous)
+            LiveSettings.set(previous)
+            folder.deleteRecursively()
+        }
+    }
+
+    /** Today twice gives one note, `Daily/<date>.md`, made from the Daily timetable, not two. */
+    @Test fun tappingTodayTwiceOpensTheSameNote() = withFolder { folder ->
+        ActivityScenario.launch(EditorActivity::class.java).use {
+            compose.waitUntil(10_000) { compose.onAllNodesWithTag("typed-note").fetchSemanticsNodes().isEmpty() }
+            compose.runOnUiThread { DailyNotes.today(); DailyNotes.today() }
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("daily-day-bar").fetchSemanticsNodes().isNotEmpty() }
+            val notes = File(folder, "Daily").listFiles().orEmpty().filter { it.extension == "md" }
+            assertEquals(listOf("${LocalDate.now()}.md"), notes.map { it.name })
+            assertTrue(notes.single().readText().contains("Top three priorities"))
+            compose.runOnUiThread { DailyNotes.today() }
+            compose.waitForIdle()
+            assertEquals(1, File(folder, "Daily").listFiles().orEmpty().count { it.extension == "md" })
+        }
+    }
+
+    /** The header arrows go to the day before, which is made on the way. */
+    @Test fun thePreviousDayArrowMakesYesterdaysNote() = withFolder { folder ->
+        ActivityScenario.launch(EditorActivity::class.java).use {
+            compose.runOnUiThread { DailyNotes.today() }
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("daily-previous").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithTag("daily-previous").performClick()
+            val yesterday = "${LocalDate.now().minusDays(1)}.md"
+            compose.waitUntil(20_000) { File(folder, "Daily/$yesterday").exists() }
+        }
+    }
+
+    /** A task due tomorrow and a dated property both show on tomorrow's cell, and the task can be opened. */
+    @Test fun aTaskDueTomorrowAppearsInTheCalendar() = withFolder { folder ->
+        val tomorrow = LocalDate.now().plusDays(1)
+        val text = TestDocs.fixture("calendar-dates.md").readText().replace("{{tomorrow}}", tomorrow.toString())
+        File(folder, "Case.md").writeText(text)
+        ActivityScenario.launch(EditorActivity::class.java).use {
+            compose.runOnUiThread { DailyCalendar.show() }
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("calendar-month").fetchSemanticsNodes().isNotEmpty() }
+            val cell = hasTestTag("calendar-day-$tomorrow")
+            if (compose.onAllNodes(cell).fetchSemanticsNodes().isEmpty()) compose.onNodeWithTag("calendar-next").performClick()
+            compose.waitUntil(20_000) { compose.onAllNodes(cell).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(cell).performClick()
+            compose.waitUntil(20_000) { compose.onAllNodesWithText("File the reply", substring = true).fetchSemanticsNodes().isNotEmpty() }
+            assertTrue(compose.onAllNodes(hasText("hearing", substring = true)).fetchSemanticsNodes().isNotEmpty())
+            compose.onAllNodesWithText("File the reply", substring = true)[0].performClick()
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("typed-note").fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+}
