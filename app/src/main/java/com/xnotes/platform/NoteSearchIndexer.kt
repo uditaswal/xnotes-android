@@ -150,6 +150,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
             indexFile(tree, file, force = false)
         }
         if (root == tree) index.retainOnly(tree, live)
+        synchronized(indexWrites) { index.scrub(now = true) }
     }
 
     private fun drainSaves(tree: String) {
@@ -162,6 +163,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
             val file = stat(uri)
             if (file == null) index.remove(uri) else indexFile(tree, file, force = true)
         }
+        synchronized(indexWrites) { index.scrub(now = false) }
         changed()
     }
 
@@ -436,6 +438,9 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
             val indexer = get(context)
             synchronized(indexer.indexWrites) {
                 indexer.index.removeAliases(uri)
+                // Drop the note's words from the old segments too, not only mark them deleted.
+                runCatching { indexer.index.scrub(now = true) }
+                    .onFailure { Log.w(TAG, "Could not merge the search index", it) }
                 indexer.changed()
             }
         }
