@@ -42,6 +42,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
     private val resolver = context.contentResolver
     private val index = NoteSearchIndex(context)
     private val guard = Any()
+    private val indexWrites = Any()
     @Volatile private var root: String? = null
     private var scan = false
     private val dirty = LinkedHashSet<String>()
@@ -181,10 +182,13 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
                 DocumentKind.CANVAS -> ExtractedNote(title, emptyList())
             }
         }.onFailure { Log.w(TAG, "Could not extract ${kind.extension} search text", it) }.getOrNull()
-        // Do not keep a failed extraction current. A subsequent save or library scan retries it.
-        if (root != tree || stat(file.uri) != file || sealed(file.uri) != false) return index.remove(file.uri)
-        val stamp = if (body == null) file.copy(modified = 0) else file
-        index.put(tree, stamp, body ?: ExtractedNote(title, emptyList()), kind == DocumentKind.NOTE || kind == DocumentKind.PDF)
+        synchronized(indexWrites) {
+            // Check again at commit time so a seal that purged the index cannot put this text back.
+            if (root != tree || stat(file.uri) != file || sealed(file.uri) != false) return index.remove(file.uri)
+            // A subsequent save or library scan retries a failed extraction.
+            val stamp = if (body == null) file.copy(modified = 0) else file
+            index.put(tree, stamp, body ?: ExtractedNote(title, emptyList()), kind == DocumentKind.NOTE || kind == DocumentKind.PDF)
+        }
     }
 
     private fun layout(document: Document) = FlowLayout(measurer, MathRendering.Blocking).layout(
@@ -272,9 +276,11 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
                     } else bundle(file.uri) { extractor.bundle(it, includeInk = true).pages }
                 }.getOrNull() ?: continue
                 val recognized = recognizePages(tree, engine, pages) ?: continue
-                if (root == tree && unchanged(file) && synchronized(guard) { file.uri !in dirty }) {
-                    index.putInk(file.uri, recognized)
-                    if (recognized.isNotEmpty()) changed()
+                synchronized(indexWrites) {
+                    if (root == tree && unchanged(file) && synchronized(guard) { file.uri !in dirty }) {
+                        index.putInk(file.uri, recognized)
+                        if (recognized.isNotEmpty()) changed()
+                    }
                 }
             }
         } finally {
@@ -423,6 +429,15 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
 
         fun handwritingReady(context: Context) {
             get(context).wake.trySend(Unit)
+        }
+
+        /** Purges cached plaintext immediately after the vault seals the document. IO. */
+        fun forgetSealed(context: Context, uri: String) {
+            val indexer = get(context)
+            synchronized(indexer.indexWrites) {
+                indexer.index.removeAliases(uri)
+                indexer.changed()
+            }
         }
 
         fun saved(context: Context, uri: String) {

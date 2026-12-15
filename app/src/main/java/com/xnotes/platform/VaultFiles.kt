@@ -76,7 +76,10 @@ object VaultFiles {
                     }
                 }.getOrDefault(false)
                 if (!written && opened) copyOver(original, buffer) { resolver.openOutputStream(target, "wt") }
-                if (written && seal) StickyWidgetProvider.forgetPin(context, uri)
+                if (written && seal) {
+                    StickyWidgetProvider.forgetPin(context, uri)
+                    runCatching { NoteSearchIndexer.forgetSealed(context, uri) }
+                }
                 written
             } finally {
                 updated.delete()

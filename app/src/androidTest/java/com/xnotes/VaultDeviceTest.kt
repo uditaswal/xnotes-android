@@ -26,6 +26,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.xnotes.canvas.CanvasView
 import com.xnotes.core.crypt.Vault
 import com.xnotes.platform.AppStorageDocumentsProvider
+import com.xnotes.platform.NoteSearchIndex
 import com.xnotes.platform.NoteSearchIndexer
 import com.xnotes.platform.VaultFiles
 import com.xnotes.platform.VaultSession
@@ -133,6 +134,9 @@ class VaultDeviceTest {
                 }
                 assertTrue(note.inputStream().use { Vault.isLocked(ByteArray(7).also { header -> it.read(header) }) })
                 assertTrue(indexer.search(tree, "Review draft").none { hit -> hit.name == note.name })
+                NoteSearchIndex(context).use { database ->
+                    assertTrue(database.search(tree, "Review draft").none { hit -> hit.name == note.name })
+                }
                 assertNull(widget.getString("pin_text", null))
                 assertNull(widget.getString("token", null))
                 compose.onNodeWithTag("explorer-thumbnail", useUnmergedTree = true).assertDoesNotExist()

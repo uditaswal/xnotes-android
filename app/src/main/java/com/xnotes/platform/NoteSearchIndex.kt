@@ -101,6 +101,20 @@ internal class NoteSearchIndex(context: Context) :
 
     fun remove(uri: String) = write { remove(it, uri) }
 
+    /** Removes all cached addresses for one provider document, even through a different tree grant. */
+    fun removeAliases(uri: String) = write { db ->
+        val key = PdfExports.keyOf(uri)
+        val matches = db.rawQuery("SELECT uri FROM notes", null).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    val candidate = rows.getString(0)
+                    if (PdfExports.keyOf(candidate) == key) add(candidate)
+                }
+            }
+        }
+        matches.forEach { remove(db, it) }
+    }
+
     fun retainOnly(root: String, live: Set<String>) = write { db ->
         val stale = db.rawQuery("SELECT uri, root FROM notes", null).use { rows ->
             buildList {
