@@ -183,8 +183,8 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
     val document = remember(editor) { editor.state.document }
     val uri = remember(editor) { editor.currentUri }
     val stem = remember(editor) { editor.title }
-    val password = remember(document) { PdfPasswordSessions[document]?.protection?.password }
-    var unsaved by remember(editor) { mutableStateOf(editor.dirty) }
+    var password by remember(document) { mutableStateOf<String?>(null) }
+    var canCopy by remember(document) { mutableStateOf<(() -> Boolean)?>(null) }
     var preset by remember { mutableStateOf(PdfCompressPreset.DEFAULT) }
     val estimates = remember { mutableStateMapOf<PdfCompressPreset, PdfCompress.Estimate?>() }
     var staged by remember { mutableStateOf<File?>(null) }
@@ -196,25 +196,33 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
     DisposableEffect(Unit) {
         onDispose { control[0] = 1 }
     }
-    // The PDF as stored, read once. The open file is never written here: when its pages are behind
-    // its note, the copy is of the pages as they stand, and the dialog says so.
+    // Stage the provider copy only after the editor's latest PDF changes have been saved and
+    // rendered. Keep the same revision check through Save copy and Share.
     LaunchedEffect(uri) {
         if (uri == null || !PdfCompress.available) return@LaunchedEffect
         val source = File(dir, "source.pdf")
         try {
-            val needsExport = withContext(Dispatchers.IO) {
+            val current = editor.preparePdfHandoff(uri, document)
+            if (current == null) {
+                stage = CompressStage.Refused(context.getString(R.string.pdf_handoff_save_first))
+                return@LaunchedEffect
+            }
+            val stagedOk = withContext(Dispatchers.IO) {
                 runCatching {
                     check(dir.mkdirs())
-                    source.outputStream().use { o -> editor.copyFileTo(uri, o) }
-                    editor.pdfNeedsExport(uri)
-                }.getOrNull()
+                    check(editor.freshenPdf(uri))
+                    source.outputStream().use { o -> editor.copyPdfForHandoff(uri, o) }
+                }.isSuccess
             }
-            if (needsExport == null) {
-                stage = CompressStage.Refused(context.getString(R.string.pdf_compress_failed))
-            } else {
-                unsaved = unsaved || needsExport
-                staged = source
-                awaitCancellation()
+            when {
+                !current() -> stage = CompressStage.Refused(context.getString(R.string.pdf_handoff_save_first))
+                !stagedOk -> stage = CompressStage.Refused(context.getString(R.string.pdf_compress_failed))
+                else -> {
+                    password = PdfPasswordSessions[document]?.protection?.password
+                    canCopy = current
+                    staged = source
+                    awaitCancellation()
+                }
             }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
@@ -223,6 +231,14 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
             }
         }
     }
+
+    fun checkCopyReady(): Boolean {
+        if (canCopy?.invoke() == true) return true
+        (stage as? CompressStage.Finished)?.file?.delete()
+        stage = CompressStage.Refused(context.getString(R.string.pdf_handoff_save_first))
+        return false
+    }
+
     LaunchedEffect(staged, preset) {
         val source = staged ?: return@LaunchedEffect
         val chosen = preset
@@ -232,7 +248,7 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { target ->
         val finished = stage as? CompressStage.Finished
-        if (target != null && finished != null) scope.launch {
+        if (target != null && finished != null && checkCopyReady()) scope.launch {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.openOutputStream(target, "wt")?.use { o -> finished.file.inputStream().use { it.copyTo(o) } }
@@ -265,6 +281,7 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
             foot = {
                 ConfirmButtons(stringResource(R.string.pdf_compress_go), onDismiss, enabled = staged != null && measured && !signed) {
                     val source = staged ?: return@ConfirmButtons
+                    if (!checkCopyReady()) return@ConfirmButtons
                     val chosen = preset
                     control[0] = 0
                     control[1] = 0
@@ -276,6 +293,10 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
                             coroutineScopeWatching(control, { p -> if (p != null) progress = p }, { false }) {
                                 PdfCompress.compress(source, output, password, chosen, control)
                             }
+                        }
+                        if (!checkCopyReady()) {
+                            output.delete()
+                            return@launch
                         }
                         stage = when (outcome) {
                             is PdfCompress.Outcome.Ok -> if (PdfCompressMath.worthKeeping(outcome.done.before, outcome.done.after)) {
@@ -302,7 +323,6 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
                 for (p in PdfCompressPreset.entries) CompressPresetRow(p, p == preset) { preset = p }
             }
             CompressNote(stringResource(R.string.pdf_compress_cleanup))
-            if (unsaved) CompressNote(stringResource(R.string.pdf_compress_unsaved))
         }
         CompressStage.Working -> SheetDialog(
             title = title,
@@ -322,11 +342,13 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
             foot = {
                 DialogButtons {
                     DialogButton(stringResource(R.string.pdf_compress_share), ButtonKind.CHOICE) {
-                        runCatching { sharePdfFile(context, now.file, stem) }
-                            .onFailure { editor.message = context.getString(R.string.err_share_note) }
+                        if (checkCopyReady()) {
+                            runCatching { sharePdfFile(context, now.file, stem) }
+                                .onFailure { editor.message = context.getString(R.string.err_share_note) }
+                        }
                     }
                     DialogButton(stringResource(R.string.pdf_compress_save_copy), ButtonKind.CONFIRM) {
-                        saver.launch(now.file.name)
+                        if (checkCopyReady()) saver.launch(now.file.name)
                     }
                 }
                 SheetButton(stringResource(R.string.cancel), Modifier.fillMaxWidth(), onClick = onDismiss)

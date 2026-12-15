@@ -81,6 +81,27 @@ class PdfToolsHubTest {
         }
     }
 
+    @Test fun compressDoesNotStageTheStoredCopyAfterAnUnsavedRedaction() {
+        val editor = openFixture()
+        ui.runOnIdle { editor.autosaveUri = null }
+        tapTool(R.string.pdf_tools_redact)
+        waitForEditIdle()
+        ui.onNode(hasSetTextAction()).performTextReplacement("Hello page one")
+        ui.onNodeWithText(label(R.string.pdf_edit_mark_matches)).performClick()
+        ui.onNodeWithText(ui.activity.getString(R.string.pdf_edit_apply_redactions, 1)).performClick()
+        ui.onNodeWithText(label(R.string.pdf_edit_redact_confirm)).performClick()
+        waitForEditIdle()
+        ui.onNodeWithText(label(R.string.pdf_edit_done)).performClick()
+        ui.waitUntil(20_000) {
+            ui.onAllNodesWithText(label(R.string.pdf_edit_title)).fetchSemanticsNodes().isEmpty()
+        }
+        tapTool(R.string.pdf_compress_tile)
+        ui.waitUntil(20_000) {
+            ui.onAllNodesWithText(label(R.string.pdf_handoff_save_first)).fetchSemanticsNodes().isNotEmpty()
+        }
+        ui.onNodeWithTag("pdf-compress-presets").assertDoesNotExist()
+    }
+
     private fun waitForEditIdle() {
         ui.waitUntil(20_000) {
             ui.onAllNodesWithText(label(R.string.pdf_edit_loading)).fetchSemanticsNodes().isEmpty()

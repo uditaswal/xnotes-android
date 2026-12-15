@@ -151,6 +151,7 @@ import com.xnotes.ui.theme.dynamicMaterialColors
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -4433,7 +4434,53 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }
 
-    private fun withPdfSaveChoice(doc: Document, save: () -> Unit) {
+    /** Wait for a scheduled write even if its note has been set aside. Main thread. */
+    internal suspend fun awaitNoteWrite() {
+        do {
+            val write = noteWriteJob
+            write?.join()
+        } while (noteWriteJob !== write)
+    }
+
+    /** Save the identified open PDF before reading its provider copy. The result checks the same
+     * revision again just before it is handed off. Main thread. */
+    internal suspend fun preparePdfHandoff(uri: String, doc: Document): (() -> Boolean)? {
+        fun isCurrent() = noteOpen && openIsPdf && state.document === doc &&
+            currentUri?.let { isSameDocument(it, uri) } == true
+
+        awaitNoteWrite()
+        if (!isCurrent()) return null
+        if (doc.dirty) {
+            if (autosaveUri?.let { isSameDocument(it, uri) } != true) return null
+            if (PdfPasswordSessions[doc]?.ask == true) {
+                if (pdfPasswordSaveRequest != null) return null
+                val answer = CompletableDeferred<Boolean>()
+                withPdfSaveChoice(doc, onCancelled = { answer.complete(false) }) { answer.complete(true) }
+                val request = pdfPasswordSaveRequest
+                try {
+                    if (!answer.await() || !isCurrent()) return null
+                } finally {
+                    if (request != null && pdfPasswordSaveRequest === request) request.cancel()
+                }
+            }
+            flushAutosave()
+            awaitNoteWrite()
+        }
+        if (!isCurrent() || doc.dirty) return null
+        val version = contentVersion
+        return { isCurrent() && !doc.dirty && !writingNote && contentVersion == version }
+    }
+
+    /** Copy the stored PDF without reading through a concurrent provider write. IO. */
+    internal fun copyPdfForHandoff(uri: String, output: OutputStream) {
+        com.xnotes.platform.PdfExports.locked(uri) {
+            val input = appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))
+                ?: throw java.io.IOException("Could not open PDF")
+            input.use { it.copyTo(output) }
+        }
+    }
+
+    private fun withPdfSaveChoice(doc: Document, onCancelled: () -> Unit = {}, save: () -> Unit) {
         val session = PdfPasswordSessions[doc]
         val protection = session?.protection
         if (session == null || !session.ask || protection == null) {
@@ -4447,8 +4494,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 doc.dirty = true
                 dirty = true
                 save()
+            } else {
+                onCancelled()
             }
-        }, cancel = { pdfPasswordSaveRequest = null })
+        }, cancel = {
+            pdfPasswordSaveRequest = null
+            onCancelled()
+        })
     }
 
     internal fun changePdfProtection(protection: PdfProtection?) {

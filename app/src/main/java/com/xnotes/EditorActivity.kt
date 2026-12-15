@@ -981,13 +981,34 @@ private fun EditorScreen(
     }
 
     /**
-     * Bring the pages of the PDFs among [uris] level with their notes, behind the export dialog
-     * when any is behind, then run [then] off the main thread: what leaves xnotes as a PDF shows
-     * what the note holds. Cancelling the dialog, or an export that fails, stops short of [then].
+     * Save open PDFs and bring their stored pages up to date before reading them for Share.
+     * [then] receives a main-thread check to run immediately before handing off the copied files.
      */
-    fun freshenThen(uris: List<String>, then: suspend () -> Unit) {
+    fun freshenThen(uris: List<String>, then: suspend (() -> Boolean) -> Unit) {
+        fun openPdfs() = editor.openPanes.mapNotNull { pane ->
+            val current = pane.currentUri?.takeIf { pane.openIsPdf } ?: return@mapNotNull null
+            uris.firstOrNull { pane.isSameDocument(current, it) }?.let { Triple(pane, it, pane.state.document) }
+        }
+        val opened = openPdfs()
         val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val checks = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                editor.awaitNoteWrite()
+                editor.secondary?.awaitNoteWrite()
+                opened.mapNotNull { (pane, uri, doc) -> pane.preparePdfHandoff(uri, doc) }
+            }
+            val canShare = {
+                checks.size == opened.size && checks.all { it() } && openPdfs() == opened &&
+                    uris.none { uri ->
+                        val tab = tabs.tabFor(uri)
+                        tab?.kind == com.xnotes.core.util.DocumentKind.PDF &&
+                            (tab.parked?.dirty == true || (tab.session && tabs.paneOf(tab.id) == null && tab.parked == null))
+                    }
+            }
+            if (!kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { canShare() }) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { editor.message = context.getString(R.string.pdf_handoff_save_first) }
+                return@launch
+            }
             val behind = uris.filter { runCatching { editor.pdfNeedsExport(it) }.getOrDefault(false) }
             var level = true
             if (behind.isNotEmpty()) {
@@ -1007,7 +1028,7 @@ private fun EditorScreen(
             when {
                 cancel.get() -> Unit
                 !level -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { editor.message = context.getString(R.string.err_share_note) }
-                else -> then()
+                else -> then(canShare)
             }
         }
     }
@@ -1016,15 +1037,22 @@ private fun EditorScreen(
         val stem = stemOf(uriStr)
         // A PDF goes out as the file it is, its pages drawn again first when they are behind its note.
         if (kindOf(uriStr) == com.xnotes.core.util.DocumentKind.PDF) {
-            freshenThen(listOf(uriStr)) {
+            freshenThen(listOf(uriStr)) { canShare ->
+                val dir = java.io.File(context.cacheDir, "share/pdf/${java.util.UUID.randomUUID()}")
                 val file = runCatching {
-                    val dir = java.io.File(context.cacheDir, "share").apply { mkdirs() }
-                    dir.listFiles()?.forEach { it.delete() }
-                    java.io.File(dir, "$stem.pdf").also { f -> java.io.FileOutputStream(f).use { o -> editor.copyFileTo(uriStr, o) } }
+                    check(dir.mkdirs())
+                    java.io.File(dir, "$stem.pdf").also { f -> java.io.FileOutputStream(f).use { o -> editor.copyPdfForHandoff(uriStr, o) } }
                 }.getOrNull()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    if (file == null || runCatching { launchShare(file, stem, "application/pdf") }.isFailure) {
-                        editor.message = context.getString(R.string.err_share_note)
+                    when {
+                        !canShare() -> {
+                            dir.deleteRecursively()
+                            editor.message = context.getString(R.string.pdf_handoff_save_first)
+                        }
+                        file == null || runCatching { launchShare(file, stem, "application/pdf") }.isFailure -> {
+                            dir.deleteRecursively()
+                            editor.message = context.getString(R.string.err_share_note)
+                        }
                     }
                 }
             }
@@ -1052,14 +1080,25 @@ private fun EditorScreen(
     fun shareSmallerPdf(uriStr: String) {
         val stem = stemOf(uriStr)
         val cancel = java.util.concurrent.atomic.AtomicBoolean(false)
-        freshenThen(listOf(uriStr)) {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { exportCancel = cancel }
-            val made = com.xnotes.ui.smallerPdfForShare(context, stem, { o -> editor.copyFileTo(uriStr, o) },
-                { p -> if (exportCancel === cancel) exportProgress = p?.let { ExportProgress(it.coerceIn(0, 999), -1, "page") } }, { cancel.get() })
+        freshenThen(listOf(uriStr)) { canShare ->
+            val password = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                exportCancel = cancel
+                editor.openPanes.firstOrNull { pane ->
+                    pane.openIsPdf && pane.currentUri?.let { pane.isSameDocument(it, uriStr) } == true
+                }?.let { PdfPasswordSessions[it.state.document]?.protection?.password }
+            }
+            val made = com.xnotes.ui.smallerPdfForShare(context, stem, { o -> editor.copyPdfForHandoff(uriStr, o) },
+                { p -> if (exportCancel === cancel) exportProgress = p?.let { ExportProgress(it.coerceIn(0, 999), -1, "page") } },
+                { cancel.get() }, password = password)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 if (exportCancel === cancel) exportProgress = null
-                made.message?.let { editor.message = it }
-                made.file?.let { f -> runCatching { launchShare(f, stem, "application/pdf") }.onFailure { editor.message = context.getString(R.string.err_share_note) } }
+                if (!canShare()) {
+                    made.file?.parentFile?.deleteRecursively()
+                    editor.message = context.getString(R.string.pdf_handoff_save_first)
+                } else {
+                    made.message?.let { editor.message = it }
+                    made.file?.let { f -> runCatching { launchShare(f, stem, "application/pdf") }.onFailure { editor.message = context.getString(R.string.err_share_note) } }
+                }
             }
         }
     }
@@ -1068,10 +1107,10 @@ private fun EditorScreen(
     fun shareFiles(uris: List<String>) {
         if (uris.isEmpty()) return
         // The PDFs among them have their pages drawn again first, where they are behind.
-        freshenThen(uris) {
+        freshenThen(uris) { canShare ->
+            val dir = java.io.File(context.cacheDir, "share/batch/${java.util.UUID.randomUUID()}")
             val intent = runCatching {
-                val dir = java.io.File(context.cacheDir, "share").apply { mkdirs() }
-                dir.listFiles()?.forEach { it.delete() }
+                check(dir.mkdirs())
                 val auth = "${context.packageName}.fileprovider"
                 val taken = HashSet<String>()
                 val out = ArrayList<Uri>()
@@ -1085,7 +1124,10 @@ private fun EditorScreen(
                     var n = 2
                     while (!taken.add(name.lowercase())) name = "$stem (${n++})$suffix"
                     val file = java.io.File(dir, name)
-                    java.io.FileOutputStream(file).use { o -> editor.copyFileTo(u, o) }
+                    java.io.FileOutputStream(file).use { o ->
+                        if (kind == com.xnotes.core.util.DocumentKind.PDF) editor.copyPdfForHandoff(u, o)
+                        else editor.copyFileTo(u, o)
+                    }
                     out.add(androidx.core.content.FileProvider.getUriForFile(context, auth, file))
                 }
                 Intent(Intent.ACTION_SEND_MULTIPLE).apply {
@@ -1095,7 +1137,17 @@ private fun EditorScreen(
                 }
             }.getOrNull()
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                if (intent != null) context.startActivity(Intent.createChooser(intent, context.resources.getQuantityString(R.plurals.share_n_notes, uris.size, uris.size))) else editor.message = context.getString(R.string.err_share_notes)
+                when {
+                    !canShare() -> {
+                        dir.deleteRecursively()
+                        editor.message = context.getString(R.string.pdf_handoff_save_first)
+                    }
+                    intent == null -> {
+                        dir.deleteRecursively()
+                        editor.message = context.getString(R.string.err_share_notes)
+                    }
+                    else -> context.startActivity(Intent.createChooser(intent, context.resources.getQuantityString(R.plurals.share_n_notes, uris.size, uris.size)))
+                }
             }
         }
     }

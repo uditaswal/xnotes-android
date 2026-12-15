@@ -21,6 +21,15 @@ class PdfCompressReachabilityTest {
         assertTrue(Reachability.mentions("EditorActivity.kt", "DocumentKind.PDF && !com.xnotes.platform.PdfCompress.available"))
     }
 
+    @Test fun compressionAndShareCheckTheSavedRevisionBeforeHandoff() {
+        assertTrue(Reachability.mentions("PdfCompressDialog.kt", "editor.preparePdfHandoff(uri, document)"))
+        assertTrue(Reachability.mentions("PdfCompressDialog.kt", "editor.freshenPdf(uri)"))
+        assertTrue(Reachability.mentions("PdfCompressDialog.kt", "if (checkCopyReady()) saver.launch(now.file.name)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "pane.preparePdfHandoff(uri, doc)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "freshenThen(listOf(uriStr)) { canShare ->"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "if (!canShare())"))
+    }
+
     @Test fun theNativeCallsMatchTheRustExports() {
         val rust = Reachability.root().resolve("../../../../rust/xnotes-pdfkit/src/optimize.rs").canonicalFile
         val source = rust.readText()

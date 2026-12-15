@@ -27,6 +27,7 @@
     <string name="pdf_edit_redact_confirm">Redact</string>
     <string name="pdf_edit_redacted">Removed %1$d glyphs, %2$d images and %3$d drawings.</string>
     <string name="pdf_edit_changed">This PDF changed while you were editing it. Reopen the tool to see the latest version.</string>
+    <string name="pdf_handoff_save_first">Save the latest PDF changes before sharing or making a copy.</string>
     <string name="pdf_edit_save_failed">The PDF could not be saved.</string>
     <string name="pdf_edit_failed">%1$s</string>
 </resources>
