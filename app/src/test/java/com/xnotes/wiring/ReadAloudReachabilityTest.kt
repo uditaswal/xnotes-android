@@ -48,4 +48,9 @@ class ReadAloudReachabilityTest {
     @Test fun theHighlightHookIsCalledFromTheReading() {
         Reachability.assertAllUsed("Editor.kt", "showReadAloudHit")
     }
+
+    @Test fun anOpenTypedNoteCanBeReadAloudFromTheQuickSwitcher() {
+        assertTrue(Reachability.mentions("QuickSwitcher.kt", "if (!atHome) add(QuickItem(ACTION_READ_ALOUD, readAloud, QuickItem.Kind.ACTION))"))
+        assertTrue(Reachability.mentions("QuickSwitcher.kt", "item.id == ACTION_READ_ALOUD -> ReadAloud.start(editor)"))
+    }
 }
