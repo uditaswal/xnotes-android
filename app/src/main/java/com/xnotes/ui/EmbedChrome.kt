@@ -70,7 +70,7 @@ internal fun EmbedChrome(editor: Editor) {
                     editor.flowText.replaceExternal(query.third.range, "[[$name#$heading]]")
                 } else {
                     val para = host.caretPara()
-                    val length = editor.flowText.surface.flow.paragraphs[para].length
+                    val length = editor.flowText.surface.flow.paragraphs.getOrNull(para)?.length ?: return@HeadingList
                     val to = if (heading == null) "![[$name]]" else "![[$name#$heading]]"
                     editor.flowText.replaceExternal(FlowRange(FlowPos(para, 0), FlowPos(para, length)), to)
                     picking = false
@@ -79,7 +79,7 @@ internal fun EmbedChrome(editor: Editor) {
             return
         }
     }
-    if (ref == null || query != null) return
+    if (ref == null || query != null || ref.kind == Embeds.Kind.IMAGE) return
     val anchor = editor.slashAnchor() ?: return
     val palette = LocalPalette.current
     val fg = palette.text.toComposeColor()

@@ -136,7 +136,7 @@ internal class MarkdownNoteStore(private val context: Context, private val image
         found
     }.getOrNull()
 
-    fun relativeUri(noteUri: String, destination: String): Uri? = runCatching {
+    fun relativeUri(noteUri: String, destination: String, ignoreCase: Boolean = false): Uri? = runCatching {
         val target = Uri.parse(destination)
         if (target.scheme != null || target.authority != null || destination.startsWith('/')) return@runCatching null
         val segments = target.pathSegments
@@ -145,7 +145,10 @@ internal class MarkdownNoteStore(private val context: Context, private val image
         var folder = parentId(noteUri) ?: return@runCatching null
         for ((i, part) in segments.withIndex()) {
             val last = i == segments.lastIndex
-            val entry = children(tree, folder).firstOrNull { it.name == part && it.folder != last } ?: return@runCatching null
+            val entries = children(tree, folder)
+            val entry = entries.firstOrNull { it.name == part && it.folder != last }
+                ?: entries.singleOrNull { ignoreCase && it.name.equals(part, true) && it.folder != last }
+                ?: return@runCatching null
             if (last) return@runCatching entry.uri
             folder = entry.id
         }

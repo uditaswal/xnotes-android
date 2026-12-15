@@ -231,7 +231,8 @@ class EmbedLayouter internal constructor(private val owner: FlowLayout, private 
         val sig = signature(flow)
         val key = ref.key
         nested[key]?.let {
-            if (it.body === content && it.width == width && it.sig == sig) {
+            // A nested source can finish loading or change while the parent text stays identical.
+            if (it.body === content && it.width == width && it.sig == sig && it.frame.pages.all { page -> page.embeds.isEmpty() }) {
                 it.pass = pass
                 return it.frame
             }

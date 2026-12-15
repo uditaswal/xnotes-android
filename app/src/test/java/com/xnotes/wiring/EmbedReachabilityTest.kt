@@ -16,6 +16,11 @@ class EmbedReachabilityTest {
         assertTrue(Reachability.mentions("Editor.kt", "embeds.stale()"))
     }
 
+    @Test fun mediaUsesRelativeFilesAndDropsResultsFromThePreviousNote() {
+        assertTrue(Reachability.mentions("EmbedSource.kt", "markdownNotes.relativeUri(origin, file"))
+        assertTrue(Reachability.mentions("EmbedSource.kt", "generation != request"))
+    }
+
     @Test fun theChromeIsComposedWithTheSlashMenuAndOpensTheSourceBeside() {
         assertTrue(Reachability.mentions("SlashMenu.kt", "EmbedChrome(editor)"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "editor.embeds.openBeside"))
