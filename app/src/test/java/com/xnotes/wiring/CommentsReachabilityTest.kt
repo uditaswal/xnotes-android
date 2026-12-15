@@ -23,6 +23,12 @@ class CommentsReachabilityTest {
         Reachability.assertAllUsed("CommentLayer.kt", "CommentsPanel", "CommentLayer")
     }
 
+    @Test fun typedDraftsReadExistingThreadsAndFollowTheNoteLock() {
+        assertTrue(Reachability.mentions("CommentLayer.kt", "ready && text.isNotBlank()"))
+        assertTrue(Reachability.mentions("VaultActions.kt", "sidecars.changeProtection("))
+        assertTrue(Reachability.mentions("CommentSidecarStore.kt", "saveText(target, text, protect)"))
+    }
+
     @Test fun authorNameIsSetInPreferences() {
         assertTrue(Reachability.mentions("PreferencesPane.kt", "CommentAuthorPreference("))
         assertTrue(Reachability.mentions("Preferences.kt", "comment_author"))

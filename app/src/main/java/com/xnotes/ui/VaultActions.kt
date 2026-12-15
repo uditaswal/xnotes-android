@@ -57,8 +57,14 @@ internal fun lockEntries(
                 val vault = VaultSession.borrow(tree) ?: return@withLock false
                 vault.use {
                     val supported = entries.filter(::vaultCanLock)
-                    fun rewrite(entry: BrowseEntry): Boolean =
-                        editor.rewriteNoteLock(entry.documentUri, vault, seal = lock)
+                    val sidecars = com.xnotes.platform.CommentSidecarStore(context, editor.markdownNotes)
+                    fun rewriteWithComments(entry: BrowseEntry, seal: Boolean): Boolean {
+                        fun change(protect: Boolean) = editor.rewriteNoteLock(entry.documentUri, vault, protect)
+                        return if (DocumentKind.ofName(entry.name) == DocumentKind.MARKDOWN)
+                            sidecars.changeProtection(entry.documentUri, vault, seal, ::change)
+                        else change(seal)
+                    }
+                    fun rewrite(entry: BrowseEntry) = rewriteWithComments(entry, lock)
                     var ok = supported.isNotEmpty()
                     for (entry in supported) {
                         val document = Uri.parse(entry.documentUri)
@@ -90,7 +96,7 @@ internal fun lockEntries(
                                 }
                                 val opened = sealed.takeWhile(::rewrite)
                                 val removed = opened.size == sealed.size && VaultFiles.setFolderLocked(context, tree, id, false)
-                                if (!removed) opened.forEach { editor.rewriteNoteLock(it.documentUri, vault, seal = true) }
+                                if (!removed) opened.forEach { rewriteWithComments(it, true) }
                                 removed
                             }
                         } else rewrite(entry)

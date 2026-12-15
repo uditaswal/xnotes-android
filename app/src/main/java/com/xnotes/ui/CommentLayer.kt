@@ -58,7 +58,7 @@ internal fun CommentLayer(editor: Editor) {
     editor.contentVersion
     val version = session.version
     if (!editor.openIsMarkdown) PageMarkers(editor, version)
-    val rows = remember(version, editor.contentVersion, session.sidecar) { editor.commentRows() }
+    val rows = remember(editor.state.document, version, editor.contentVersion, session.sidecar) { editor.commentRows() }
     session.open?.let { id ->
         val row = rows.firstOrNull { it.id == id }
         if (row == null) session.open = null else ThreadSheet(editor, row)
@@ -119,10 +119,14 @@ private fun CommentMarker(resolved: Boolean, preview: String, count: Int, modifi
 private fun DraftSheet(editor: Editor, quote: String) {
     var text by remember { mutableStateOf("") }
     val post = { editor.postDraft(text) }
+    val typed = editor.openIsMarkdown
+    val uri = editor.state.document.path
+    if (typed) androidx.compose.runtime.LaunchedEffect(editor.state.document, uri) { editor.loadSidecar() }
+    val ready = !typed || (uri != null && editor.comments.sidecarFor == uri)
     SheetDialog(
         title = stringResource(R.string.comment_add),
         onDismiss = { editor.comments.draft = null },
-        foot = { ConfirmButtons(stringResource(R.string.comment_post), { editor.comments.draft = null }, enabled = text.isNotBlank(), onConfirm = post) },
+        foot = { ConfirmButtons(stringResource(R.string.comment_post), { editor.comments.draft = null }, enabled = ready && text.isNotBlank(), onConfirm = post) },
     ) {
         if (quote.isNotBlank()) Quote(quote)
         DialogField(text, { text = it.take(com.xnotes.core.model.CommentThread.MAX_TEXT) }, placeholder = stringResource(R.string.comment_hint), lines = 4, autoFocus = true)
@@ -186,7 +190,7 @@ internal fun CommentsPanel(editor: Editor) {
     val session = editor.comments
     val typed = editor.openIsMarkdown
     if (typed) androidx.compose.runtime.LaunchedEffect(editor.state.document, editor.contentVersion) { editor.loadSidecar() }
-    val rows = remember(session.version, session.sidecar, editor.contentVersion) { editor.commentRows() }
+    val rows = remember(editor.state.document, session.version, session.sidecar, editor.contentVersion) { editor.commentRows() }
     if (rows.isEmpty()) {
         EmptyHint(stringResource(R.string.comment_empty))
         return

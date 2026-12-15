@@ -99,8 +99,8 @@ internal class OfficeFiles(private val context: Context) {
         staged(destination) { OfficeDocx.write(markdown, it, images) }
 
     /** Replaces the text of the note at [uri], sealed again when it is locked. */
-    fun saveText(uri: Uri, text: String) {
-        val vault = if (VaultFiles.isLocked(context, uri.toString())) VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked() else null
+    fun saveText(uri: Uri, text: String, protect: Boolean = false) {
+        val vault = if (protect || VaultFiles.isLocked(context, uri.toString())) VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked() else null
         staged(uri, preserveOriginal = true) { out -> writePlainOrSealed(out, vault) { it.write(text.toByteArray()) } }
         NoteSearchIndexer.saved(context, uri.toString())
     }
