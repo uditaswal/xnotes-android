@@ -80,12 +80,28 @@ fn a_refused_edit_changes_nothing() {
 fn redaction_removes_the_text() {
     let mut s = Session::open(hello_pdf()).unwrap();
     let rect = s.blocks(0).unwrap()[0].rect;
-    s.mark_redaction(0, &[[rect[0] - 2.0, rect[1] - 2.0, rect[2] + 2.0, rect[3] + 2.0]]).unwrap();
-    let report = s.apply_redactions().unwrap();
+    let areas = [[rect[0] - 2.0, rect[1] - 2.0, rect[2] + 2.0, rect[3] + 2.0]];
+    let report = s.redact(0, &areas).unwrap();
     assert!(report.glyphs > 0);
     let bytes = s.save().unwrap();
     assert!(!bytes.windows(5).any(|w| w == b"Hello"), "a full save keeps no earlier revision");
     assert!(Session::open(bytes).unwrap().blocks(0).unwrap().is_empty());
+
+    assert!(s.undo());
+    let restored = Session::open(s.save().unwrap()).unwrap();
+    assert_eq!(restored.blocks(0).unwrap()[0].text, "Hello world");
+    assert!(pdfcraft_redact::marks(&restored.doc).is_empty());
+    assert!(!s.undo());
+}
+
+#[test]
+fn a_refused_redaction_leaves_no_marks_or_undo_step() {
+    let mut s = Session::open(hello_pdf()).unwrap();
+    assert!(s.redact(0, &[]).is_err());
+    assert!(s.redact(42, &[[70.0, 695.0, 140.0, 715.0]]).is_err());
+    assert_eq!(s.blocks(0).unwrap()[0].text, "Hello world");
+    assert!(pdfcraft_redact::marks(&s.doc).is_empty());
+    assert!(!s.undo());
 }
 
 #[test]

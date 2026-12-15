@@ -2392,12 +2392,17 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return doc.pdfFile?.let { file -> doc.pages.getOrNull(notePage)?.pdfPage?.let { file to it } }
     }
 
-    /** Replaces the note's PDF with the edited [bytes]. IO, so call off the main thread; [pdfReplaced] follows on it. */
-    fun writeEditedPdf(bytes: ByteArray): Boolean {
-        val file = state.document.pdfFile ?: return false
-        val staged = java.io.File(file.parentFile, file.name + ".edit")
-        return runCatching { staged.writeBytes(bytes) }.isSuccess && (staged.renameTo(file) || run { staged.delete(); false })
-    }
+    /** Replace the revision the PDF editor opened. IO, with [pdfReplaced] following on the main thread. */
+    internal fun writeEditedPdf(file: java.io.File, expected: PdfFileStamp, bytes: ByteArray): Boolean =
+        runCatching {
+            val staged = java.io.File.createTempFile("pdf-edit-", ".pdf", file.parentFile)
+            try {
+                staged.writeBytes(bytes)
+                state.document.pdfFile == file && PdfFileStamp.of(file) == expected && staged.renameTo(file)
+            } finally {
+                staged.delete()
+            }
+        }.getOrDefault(false)
 
     /** The note's PDF file was replaced: read it again, redraw the pages and mark the note changed. Main thread. */
     fun pdfReplaced() {

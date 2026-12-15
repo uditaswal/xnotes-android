@@ -58,6 +58,35 @@ class PdfToolsHubTest {
         }
     }
 
+    @Test fun redactingThenUndoingDoesNotExportAnUnappliedMark() {
+        val editor = openFixture()
+        tapTool(R.string.pdf_tools_redact)
+        waitForEditIdle()
+        ui.onNode(hasSetTextAction()).performTextReplacement("Hello page one")
+        ui.onNodeWithText(label(R.string.pdf_edit_mark_matches)).performClick()
+        ui.onNodeWithText(ui.activity.getString(R.string.pdf_edit_apply_redactions, 1)).performClick()
+        ui.onNodeWithText(label(R.string.pdf_edit_redact_confirm)).performClick()
+        waitForEditIdle()
+
+        ui.onNodeWithText(label(R.string.pdf_edit_undo)).performClick()
+        waitForEditIdle()
+        ui.onNodeWithText(label(R.string.pdf_edit_done)).performClick()
+        ui.waitUntil(20_000) {
+            ui.onAllNodesWithText(label(R.string.pdf_edit_title)).fetchSemanticsNodes().isEmpty()
+        }
+
+        PDDocument.load(exportVisiblePages(editor)).use { pdf ->
+            assertTrue(PDFTextStripper().getText(pdf).contains("Hello page one"))
+            assertTrue(pdf.getPage(0).annotations.none { it.subtype == "Redact" })
+        }
+    }
+
+    private fun waitForEditIdle() {
+        ui.waitUntil(20_000) {
+            ui.onAllNodesWithText(label(R.string.pdf_edit_loading)).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     @Test fun insertsABlankPageAndUndoesIt() {
         val editor = openFixture()
         tapTool(R.string.pdf_tools_blank)

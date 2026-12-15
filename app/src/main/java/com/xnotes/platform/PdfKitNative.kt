@@ -28,9 +28,7 @@ internal object PdfKitNative {
     @JvmStatic external fun nativeAddFont(handle: Long, page: Int, font: ByteArray): String
 
     /** [rects] is a JSON array of `[x0, y0, x1, y1]` in PDF user space. */
-    @JvmStatic external fun nativeMarkRedaction(handle: Long, page: Int, rects: String): String
-
-    @JvmStatic external fun nativeApplyRedactions(handle: Long): String
+    @JvmStatic external fun nativeRedact(handle: Long, page: Int, rects: String): String
 
     @JvmStatic external fun nativeInsertBlankPage(handle: Long, at: Int, width: Double, height: Double): String
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -58,11 +58,15 @@ import com.xnotes.platform.PdfSource
 import com.xnotes.platform.PdfTextStyle
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /**
  * Edits one page of the open PDF note in the PDF itself: tap a paragraph to rewrite it in its own
@@ -72,18 +76,22 @@ import java.io.File
 @Composable
 internal fun PdfEditScreen(editor: Editor) {
     val target = editor.pdfEditPage?.let { editor.pdfEditTarget(it) } ?: return
+    val model = remember(target, editor.pdfEditStartsInRedact) {
+        PdfEditModel(target.first, target.second).apply { redactMode = editor.pdfEditStartsInRedact }
+    }
     val close = { editor.pdfEditPage = null }
     Dialog(
-        onDismissRequest = close,
+        onDismissRequest = { if (!model.busy) close() },
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
     ) {
-        PdfEditContent(editor, target.first, target.second, editor.pdfEditStartsInRedact, close)
+        PdfEditContent(editor, model, close)
     }
 }
 
 /** A page being edited: the engine session, what it shows, and what is selected or marked. */
 private class PdfEditModel(val file: File, val pdfPage: Int) {
     var kit: PdfKit? = null
+    var openedRevision: PdfFileStamp? = null
     var blocks by mutableStateOf<List<PdfBlock>>(emptyList())
     var preview by mutableStateOf<Bitmap?>(null)
     var geometry: PdfPageGeometry? = null
@@ -153,36 +161,51 @@ private class PdfEditModel(val file: File, val pdfPage: Int) {
 }
 
 @Composable
-private fun PdfEditContent(editor: Editor, file: File, pdfPage: Int, redact: Boolean, close: () -> Unit) {
+private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Unit) {
     val context = LocalContext.current
     val palette = LocalPalette.current
     val scope = rememberCoroutineScope()
-    val model = remember(file, pdfPage, redact) { PdfEditModel(file, pdfPage).apply { redactMode = redact } }
-    var confirmRedact by remember { mutableStateOf(false) }
+    val file = model.file
+    val pdfPage = model.pdfPage
+    var confirmRedact by remember(model) { mutableStateOf(false) }
 
-    /** Runs [work] off the main thread with the busy flag up, and shows its failure instead of crashing. */
-    fun launchEdit(work: suspend () -> Unit) {
-        scope.launch {
-            model.busy = true
-            try {
-                withContext(Dispatchers.IO) { work() }
-            } catch (e: PdfKitException) {
-                model.message = e.message
-            } catch (e: OutOfMemoryError) {
-                model.message = context.getString(R.string.pdf_edit_failed, "Out of memory")
-            } finally {
-                model.busy = false
-            }
+    /** Runs work off the main thread, and shows its failure instead of closing the editor. */
+    suspend fun runEdit(work: suspend () -> Unit) {
+        try {
+            withContext(Dispatchers.IO) { work() }
+        } catch (e: PdfKitException) {
+            model.message = e.message
+        } catch (e: IOException) {
+            model.message = context.getString(R.string.pdf_edit_save_failed)
+        } catch (e: OutOfMemoryError) {
+            model.message = context.getString(R.string.pdf_edit_failed, "Out of memory")
+        } finally {
+            model.busy = false
         }
+    }
+
+    fun launchEdit(work: suspend () -> Unit) {
+        if (model.busy) return
+        model.busy = true
+        scope.launch { runEdit(work) }
     }
 
     LaunchedEffect(model) {
-        launchEdit {
-            model.kit = PdfKit.open(file.readBytes())
-            model.refresh(context.cacheDir)
+        try {
+            runEdit {
+                val revision = PdfFileStamp.of(file)
+                model.kit = PdfKit.open(file.readBytes())
+                if (PdfFileStamp.of(file) != revision) {
+                    throw PdfKitException(context.getString(R.string.pdf_edit_changed))
+                }
+                model.openedRevision = revision
+                model.refresh(context.cacheDir)
+            }
+            awaitCancellation()
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { model.kit?.close() }
         }
     }
-    DisposableEffect(model) { onDispose { model.kit?.close() } }
 
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
@@ -198,25 +221,32 @@ private fun PdfEditContent(editor: Editor, file: File, pdfPage: Int, redact: Boo
     ) {
         TopRow(model, palette, close, onDone = {
             val kit = model.kit
-            if (!model.changed || kit == null) return@TopRow close()
+            val revision = model.openedRevision
+            if (!model.changed || kit == null || revision == null) return@TopRow close()
             launchEdit {
-                val ok = editor.writeEditedPdf(kit.save())
+                val bytes = kit.save()
+                currentCoroutineContext().ensureActive()
+                if (PdfFileStamp.of(file) != revision) {
+                    throw PdfKitException(context.getString(R.string.pdf_edit_changed))
+                }
+                if (!editor.writeEditedPdf(file, revision, bytes)) {
+                    throw IOException("PDF replacement failed")
+                }
                 withContext(Dispatchers.Main) {
-                    if (ok) {
-                        editor.pdfReplaced()
-                        close()
-                    } else {
-                        model.message = context.getString(R.string.pdf_edit_failed, "The PDF could not be saved.")
-                    }
+                    if (editor.state.document.pdfFile == file) editor.pdfReplaced()
+                    close()
                 }
             }
         }, onUndo = {
             launchEdit {
-                if (model.kit?.undo() == true) model.refresh(context.cacheDir)
+                if (model.kit?.undo() == true) {
+                    model.refresh(context.cacheDir)
+                    model.message = null
+                }
             }
         })
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            PageView(model, scope)
+            PageView(model)
             if (model.busy) {
                 Text(
                     stringResource(R.string.pdf_edit_loading),
@@ -250,10 +280,10 @@ private fun PdfEditContent(editor: Editor, file: File, pdfPage: Int, redact: Boo
             foot = {
                 ConfirmButtons(stringResource(R.string.pdf_edit_redact_confirm), { confirmRedact = false }, kind = ButtonKind.DESTROY) {
                     confirmRedact = false
+                    val marks = model.marks.toList()
                     launchEdit {
                         val kit = model.kit ?: return@launchEdit
-                        kit.markRedaction(pdfPage, model.marks.toList())
-                        val report = kit.applyRedactions()
+                        val report = kit.redact(pdfPage, marks)
                         model.marks.clear()
                         model.changed = true
                         model.message = context.getString(R.string.pdf_edit_redacted, report.glyphs, report.images, report.paths)
@@ -267,28 +297,30 @@ private fun PdfEditContent(editor: Editor, file: File, pdfPage: Int, redact: Boo
 
 @Composable
 private fun TopRow(model: PdfEditModel, palette: com.xnotes.ui.theme.Palette, onCancel: () -> Unit, onDone: () -> Unit, onUndo: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Chip(stringResource(R.string.cancel), false, palette) { onCancel() }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Text(
             stringResource(R.string.pdf_edit_title),
             color = palette.text.toComposeColor(),
             fontSize = 16.sp,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             textAlign = TextAlign.Center,
         )
-        Chip(stringResource(R.string.pdf_edit_text_mode), !model.redactMode, palette) { model.redactMode = false }
-        Chip(stringResource(R.string.pdf_edit_redact_mode), model.redactMode, palette) { model.redactMode = true }
-        Chip(stringResource(R.string.pdf_edit_undo), false, palette) { onUndo() }
-        Chip(stringResource(R.string.pdf_edit_done), true, palette) { onDone() }
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Chip(stringResource(R.string.cancel), false, palette, enabled = !model.busy) { onCancel() }
+            Chip(stringResource(R.string.pdf_edit_text_mode), !model.redactMode, palette, enabled = !model.busy) { model.redactMode = false }
+            Chip(stringResource(R.string.pdf_edit_redact_mode), model.redactMode, palette, enabled = !model.busy) { model.redactMode = true }
+            Chip(stringResource(R.string.pdf_edit_undo), false, palette, enabled = !model.busy) { onUndo() }
+            Chip(stringResource(R.string.pdf_edit_done), true, palette, enabled = !model.busy) { onDone() }
+        }
     }
 }
 
 @Composable
-private fun Chip(text: String, selected: Boolean, palette: com.xnotes.ui.theme.Palette, onClick: () -> Unit) {
+private fun Chip(text: String, selected: Boolean, palette: com.xnotes.ui.theme.Palette, enabled: Boolean = true, onClick: () -> Unit) {
     val shape = RoundedCornerShape(10.dp)
     Text(
         text,
@@ -298,14 +330,14 @@ private fun Chip(text: String, selected: Boolean, palette: com.xnotes.ui.theme.P
             .clip(shape)
             .background(if (selected) palette.accent.toComposeColor().copy(alpha = 0.25f) else palette.surface.toComposeColor())
             .border(1.dp, palette.border.toComposeColor(), shape)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     )
 }
 
 /** The page drawn to fit, with its paragraphs outlined and, in redact mode, the marked areas. */
 @Composable
-private fun PageView(model: PdfEditModel, scope: CoroutineScope) {
+private fun PageView(model: PdfEditModel) {
     val bitmap = model.preview ?: return
     val palette = LocalPalette.current
     val density = LocalDensity.current
@@ -323,14 +355,15 @@ private fun PageView(model: PdfEditModel, scope: CoroutineScope) {
             Image(bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
             Canvas(
                 Modifier.fillMaxSize()
-                    .pointerInput(model.redactMode, model.blocks, scale) {
-                        if (!model.redactMode) {
-                            detectTapGestures { at ->
-                                model.selected = model.blocks.firstOrNull { b ->
-                                    model.rectToView(b.rect, scale)?.contains(at) == true
-                                }?.index
-                            }
-                        } else {
+                    .pointerInput(model.busy, model.blocks, scale) {
+                        if (!model.busy) detectTapGestures { at ->
+                            model.selected = model.blocks.firstOrNull { b ->
+                                model.rectToView(b.rect, scale)?.contains(at) == true
+                            }?.index
+                        }
+                    }
+                    .pointerInput(model.busy, model.redactMode, scale) {
+                        if (!model.busy && model.redactMode) {
                             detectDragGestures(
                                 onDragStart = { drag = it to it },
                                 onDrag = { change, _ -> drag = drag?.let { it.first to change.position } },
@@ -346,10 +379,10 @@ private fun PageView(model: PdfEditModel, scope: CoroutineScope) {
                         }
                     },
             ) {
-                if (!model.redactMode) {
-                    for (b in model.blocks) {
+                for (b in model.blocks) {
+                    val on = b.index == model.selected
+                    if (!model.redactMode || on) {
                         val r = model.rectToView(b.rect, scale) ?: continue
-                        val on = b.index == model.selected
                         drawRect(
                             if (on) accent else accent.copy(alpha = 0.35f),
                             topLeft = r.topLeft, size = r.size,
@@ -403,9 +436,9 @@ private fun TextPanel(
             Text("%.0f".format(size), color = palette.text.toComposeColor())
             Chip("+", false, palette) { size += 1 }
             Chip(stringResource(R.string.pdf_edit_bold), bold, palette) { bold = !bold }
-            Chip(stringResource(R.string.pdf_edit_add_font), model.fontResource != null, palette) { onAddFont() }
+            Chip(stringResource(R.string.pdf_edit_add_font), model.fontResource != null, palette, enabled = !model.busy) { onAddFont() }
             Box(Modifier.weight(1f))
-            Chip(stringResource(R.string.pdf_edit_apply), true, palette) {
+            Chip(stringResource(R.string.pdf_edit_apply), true, palette, enabled = !model.busy) {
                 val style = PdfTextStyle(
                     size = size.takeIf { it != block.size },
                     bold = bold.takeIf { it != block.bold },
@@ -425,19 +458,18 @@ private fun RedactPanel(model: PdfEditModel, palette: com.xnotes.ui.theme.Palett
     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.pdf_edit_redact_hint), color = palette.textDim.toComposeColor(), fontSize = 13.sp)
         DialogField(query, { query = it }, label = stringResource(R.string.pdf_edit_find_label))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip(stringResource(R.string.pdf_edit_mark_matches), false, palette) {
-                val hits = model.blocks.filter { query.isNotBlank() && it.text.contains(query, ignoreCase = true) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Chip(stringResource(R.string.pdf_edit_mark_matches), false, palette, enabled = !model.busy && query.isNotBlank()) {
+                val hits = model.blocks.filter { it.text.contains(query, ignoreCase = true) }
                 hits.forEach { model.marks.add(inflated(it.rect)) }
                 model.message = if (hits.isEmpty()) null else context.getString(R.string.pdf_edit_find_marked, hits.size)
             }
-            Chip(stringResource(R.string.pdf_edit_mark_paragraph), false, palette) {
+            Chip(stringResource(R.string.pdf_edit_mark_paragraph), false, palette, enabled = !model.busy && model.selected != null) {
                 model.blocks.firstOrNull { it.index == model.selected }?.let { model.marks.add(inflated(it.rect)) }
             }
-            Chip(stringResource(R.string.pdf_edit_clear_marks), false, palette) { model.marks.clear() }
-            Box(Modifier.weight(1f))
+            Chip(stringResource(R.string.pdf_edit_clear_marks), false, palette, enabled = !model.busy && model.marks.isNotEmpty()) { model.marks.clear() }
             if (model.marks.isNotEmpty()) {
-                Chip(stringResource(R.string.pdf_edit_apply_redactions, model.marks.size), true, palette) { onApply() }
+                Chip(stringResource(R.string.pdf_edit_apply_redactions, model.marks.size), true, palette, enabled = !model.busy) { onApply() }
             }
         }
     }
