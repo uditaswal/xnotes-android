@@ -10,6 +10,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -53,6 +54,12 @@ class TypedNotePagelessDeviceTest {
                 compose.onNodeWithText(name).performClick()
                 compose.waitUntil(10_000) { compose.onAllNodes(hasTestTag("typed-note")).fetchSemanticsNodes().isNotEmpty() }
                 val canvas = waitForCanvas(scenario)
+                val panel = context.getString(R.string.side_panel)
+                compose.onNodeWithContentDescription(panel).performClick()
+                compose.onNodeWithContentDescription(context.getString(R.string.contents)).assertExists()
+                compose.onNodeWithContentDescription(context.getString(R.string.comments_title)).performClick()
+                compose.onNodeWithContentDescription(context.getString(R.string.tasks_title)).assertExists()
+                compose.onNodeWithContentDescription(panel).performClick()
 
                 tapBody(scenario, canvas)
                 compose.waitUntil(5_000) {

@@ -14,6 +14,11 @@ class TypedNoteReachabilityTest {
         assertTrue(Reachability.mentions("Editor.kt", "flowLayout.layoutPageless(doc.flow"))
     }
 
+    @Test fun typedPaneHostsThePanelOutsideThePagedEditor() {
+        assertTrue(Reachability.mentions("TypedNotePane.kt", "editor.toggleSidebar()"))
+        assertTrue(Reachability.mentions("TypedNotePane.kt", "SidePanel(editor, modifier ="))
+    }
+
     @Test fun formatBarTemplatePickerAndDrawAreReachedFromThePane() {
         assertTrue(Reachability.mentions("TypedNotePane.kt", "TypedNoteFormatBar(editor, focused)"))
         assertTrue(Reachability.mentions("TypedNoteFormatBar.kt", "WindowInsets.isImeVisible"))

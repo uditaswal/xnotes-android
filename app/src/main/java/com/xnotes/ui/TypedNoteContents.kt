@@ -50,7 +50,10 @@ internal fun TypedNoteContents(editor: Editor) {
         itemsIndexed(outline, key = { i, h -> "$i:${h.paragraph}" }) { _, heading ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
-                    .clickable(role = Role.Button) { editor.jumpToMarkdownParagraph(heading.paragraph) }
+                    .clickable(role = Role.Button) {
+                        editor.sidebarVisible = false
+                        editor.jumpToMarkdownParagraph(heading.paragraph)
+                    }
                     .padding(start = (8 + (heading.level - top).coerceAtMost(4) * 14).dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
