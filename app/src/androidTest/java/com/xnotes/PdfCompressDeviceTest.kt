@@ -19,8 +19,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.xnotes.platform.PdfPriority
 import com.xnotes.platform.PdfiumDocument
 import com.xnotes.ui.Editor
+import com.xnotes.ui.smallerPdfForShare
 import java.io.File
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -80,6 +82,28 @@ class PdfCompressDeviceTest {
         val reopened = open(copy)
         ui.runOnIdle { assertEquals(pages, reopened.pageCount) }
         copy.parentFile?.deleteRecursively()
+    }
+
+    @Test fun repeatingShareSmallerKeepsTheFirstCopyReadable() = runBlocking {
+        val original = TestDocs.fixture("scan-300.pdf")
+        val snapshot = read(original)
+        suspend fun makeCopy() = checkNotNull(
+            smallerPdfForShare(ui.activity, "scan", { out -> original.inputStream().use { it.copyTo(out) } }, {}, { false }).file
+        )
+        val first = makeCopy()
+        try {
+            val second = makeCopy()
+            try {
+                assertEquals(first.name, second.name)
+                assertTrue(first.path != second.path)
+                assertEquals(snapshot, read(first))
+                assertEquals(snapshot, read(second))
+            } finally {
+                second.parentFile?.deleteRecursively()
+            }
+        } finally {
+            first.parentFile?.deleteRecursively()
+        }
     }
 
     private fun read(file: File): Pair<Int, List<String>> = PdfiumDocument.open(file).use { pdf ->

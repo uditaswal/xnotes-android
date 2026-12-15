@@ -122,6 +122,21 @@ mod tests {
     }
 
     #[test]
+    fn compression_keeps_the_password_and_viewer_permissions() {
+        let protected = encrypt(fixture(), "1234", "owner", 4, [10; 32]).unwrap();
+        let (smaller, _) = crate::optimize::compress(
+            protected, Some("1234"), crate::optimize::Preset::Email, &mut |_| true,
+        ).unwrap();
+        assert!(Document::open(Arc::new(smaller.clone())).is_err());
+        let copy = Document::open_with_password(Arc::new(smaller), Some("1234")).unwrap();
+        let permissions = copy.permissions().unwrap();
+        assert!(!permissions.owner);
+        assert!(permissions.print());
+        assert_eq!(permissions.bits & 16, 0);
+        assert_eq!(pdfcraft_model::pages(&copy).len(), 3);
+    }
+
+    #[test]
     fn wrong_and_empty_passwords_fail() {
         let protected = encrypt(fixture(), "1234", "owner", -1, [8; 32]).unwrap();
         assert!(decrypt(protected.clone(), "wrong").is_err());

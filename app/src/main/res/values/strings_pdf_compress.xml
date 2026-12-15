@@ -13,6 +13,7 @@
     <string name="pdf_compress_size_now">Now %1$s</string>
     <string name="pdf_compress_size_estimate">About %1$s after</string>
     <string name="pdf_compress_size_measuring">Measuring…</string>
+    <string name="pdf_compress_estimate_unavailable">Size estimate unavailable</string>
     <string name="pdf_compress_cleanup">Also removes unused objects, keeps repeated fonts and pictures once, and packs the rest.</string>
     <string name="pdf_compress_unsaved">Changes not yet saved are not in the copy.</string>
     <string name="pdf_compress_go">Compress</string>

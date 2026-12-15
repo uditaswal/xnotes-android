@@ -50,13 +50,16 @@ import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import java.io.File
 import java.io.OutputStream
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Where compressed copies wait to be saved or shared: under `cache/share`, which FileProvider serves. */
-internal fun pdfCompressDir(context: Context): File = File(context.cacheDir, "share/compress").apply { mkdirs() }
+/** Each run owns its input and output under the cache directory served by FileProvider. */
+private fun pdfCompressDir(context: Context): File = File(context.cacheDir, "share/compress/${UUID.randomUUID()}")
 
 private fun PdfCompressPreset.label(): Int = when (this) {
     PdfCompressPreset.EMAIL -> R.string.pdf_compress_email
@@ -97,7 +100,7 @@ internal suspend fun smallerPdfForShare(
 ): SmallerPdf = withContext(Dispatchers.IO) {
     if (!PdfCompress.available) return@withContext SmallerPdf(null, null, context.getString(R.string.pdf_compress_unavailable))
     val dir = pdfCompressDir(context)
-    dir.listFiles()?.forEach { it.delete() }
+    if (!dir.mkdirs()) return@withContext SmallerPdf(null, null, context.getString(R.string.pdf_compress_failed))
     val source = File(dir, "source.pdf")
     val output = File(dir, PdfCompressMath.copyName(stem) { context.getString(R.string.pdf_compress_copy_name, it) })
     try {
@@ -109,7 +112,6 @@ internal suspend fun smallerPdfForShare(
         val outcome = coroutineScopeWatching(control, progress, cancelled) {
             PdfCompress.compress(source, output, password, preset, control)
         }
-        progress(null)
         when (outcome) {
             is PdfCompress.Outcome.Failed -> SmallerPdf(null, null, pdfCompressFailureText(context, outcome.why))
             is PdfCompress.Outcome.Ok -> {
@@ -124,7 +126,9 @@ internal suspend fun smallerPdfForShare(
             }
         }
     } finally {
+        progress(null)
         source.delete()
+        dir.delete()
     }
 }
 
@@ -162,7 +166,7 @@ private fun sharePdfFile(context: Context, file: File, stem: String) {
 
 private sealed class CompressStage {
     object Choose : CompressStage()
-    class Working(val permille: Int) : CompressStage()
+    object Working : CompressStage()
     class Finished(val file: File, val done: PdfCompress.Done) : CompressStage()
     class Refused(val message: String) : CompressStage()
 }
@@ -182,40 +186,48 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
     val password = remember(document) { PdfPasswordSessions[document]?.protection?.password }
     var unsaved by remember(editor) { mutableStateOf(editor.dirty) }
     var preset by remember { mutableStateOf(PdfCompressPreset.DEFAULT) }
-    val estimates = remember { mutableStateMapOf<PdfCompressPreset, PdfCompress.Estimate>() }
+    val estimates = remember { mutableStateMapOf<PdfCompressPreset, PdfCompress.Estimate?>() }
     var staged by remember { mutableStateOf<File?>(null) }
     var stage by remember { mutableStateOf<CompressStage>(CompressStage.Choose) }
-    var signed by remember { mutableStateOf(false) }
     val control = remember { IntArray(2) }
     var progress by remember { mutableIntStateOf(0) }
     val dir = remember { pdfCompressDir(context) }
 
     DisposableEffect(Unit) {
-        onDispose {
-            control[0] = 1
-            staged?.delete()
-        }
+        onDispose { control[0] = 1 }
     }
     // The PDF as stored, read once. The open file is never written here: when its pages are behind
     // its note, the copy is of the pages as they stand, and the dialog says so.
     LaunchedEffect(uri) {
         if (uri == null || !PdfCompress.available) return@LaunchedEffect
-        staged = withContext(Dispatchers.IO) {
-            runCatching {
-                if (editor.pdfNeedsExport(uri)) unsaved = true
-                File(dir, "source.pdf").also { f -> f.outputStream().use { o -> editor.copyFileTo(uri, o) } }
-            }.getOrNull()
+        val source = File(dir, "source.pdf")
+        try {
+            val needsExport = withContext(Dispatchers.IO) {
+                runCatching {
+                    check(dir.mkdirs())
+                    source.outputStream().use { o -> editor.copyFileTo(uri, o) }
+                    editor.pdfNeedsExport(uri)
+                }.getOrNull()
+            }
+            if (needsExport == null) {
+                stage = CompressStage.Refused(context.getString(R.string.pdf_compress_failed))
+            } else {
+                unsaved = unsaved || needsExport
+                staged = source
+                awaitCancellation()
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                source.delete()
+                dir.delete()
+            }
         }
-        if (staged == null) stage = CompressStage.Refused(context.getString(R.string.pdf_compress_failed))
     }
     LaunchedEffect(staged, preset) {
         val source = staged ?: return@LaunchedEffect
-        if (estimates[preset] != null) return@LaunchedEffect
-        val e = withContext(Dispatchers.IO) { PdfCompress.estimate(source, password, preset) }
-        if (e != null) {
-            estimates[preset] = e
-            signed = e.signed
-        }
+        val chosen = preset
+        if (estimates.containsKey(chosen)) return@LaunchedEffect
+        estimates[chosen] = withContext(Dispatchers.IO) { PdfCompress.estimate(source, password, chosen) }
     }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { target ->
@@ -242,18 +254,22 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
         )
         return
     }
+    val estimate = estimates[preset]
+    val measured = estimates.containsKey(preset)
+    val signed = estimates.values.any { it?.signed == true }
     when (val now = stage) {
         CompressStage.Choose -> SheetDialog(
             title = title,
             onDismiss = onDismiss,
             text = stringResource(if (signed) R.string.pdf_compress_signed else R.string.pdf_compress_help),
             foot = {
-                ConfirmButtons(stringResource(R.string.pdf_compress_go), onDismiss, enabled = staged != null && !signed) {
+                ConfirmButtons(stringResource(R.string.pdf_compress_go), onDismiss, enabled = staged != null && measured && !signed) {
                     val source = staged ?: return@ConfirmButtons
                     val chosen = preset
                     control[0] = 0
                     control[1] = 0
-                    stage = CompressStage.Working(0)
+                    progress = 0
+                    stage = CompressStage.Working
                     scope.launch {
                         val output = File(dir, PdfCompressMath.copyName(stem) { context.getString(R.string.pdf_compress_copy_name, it) })
                         val outcome = withContext(Dispatchers.IO) {
@@ -277,11 +293,10 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
                 }
             },
         ) {
-            val estimate = estimates[preset]
             CompressSizes(
                 now = estimate?.size ?: staged?.length(),
                 after = estimate?.estimate,
-                measuring = estimate == null && staged != null,
+                measuring = staged == null || !measured,
             )
             Column(Modifier.testTag("pdf-compress-presets"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (p in PdfCompressPreset.entries) CompressPresetRow(p, p == preset) { preset = p }
@@ -289,7 +304,7 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
             CompressNote(stringResource(R.string.pdf_compress_cleanup))
             if (unsaved) CompressNote(stringResource(R.string.pdf_compress_unsaved))
         }
-        is CompressStage.Working -> SheetDialog(
+        CompressStage.Working -> SheetDialog(
             title = title,
             onDismiss = { control[0] = 1 },
             text = stringResource(R.string.pdf_compress_working, (progress / 10).coerceIn(0, 100)),
@@ -341,7 +356,7 @@ private fun CompressSizes(now: Long?, after: Long?, measuring: Boolean) {
             when {
                 after != null -> stringResource(R.string.pdf_compress_size_estimate, formatSize(after))
                 measuring -> stringResource(R.string.pdf_compress_size_measuring)
-                else -> ""
+                else -> stringResource(R.string.pdf_compress_estimate_unavailable)
             },
             color = palette.textDim.toComposeColor(),
             fontSize = 13.sp,
