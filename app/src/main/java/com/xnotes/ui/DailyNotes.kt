@@ -59,21 +59,27 @@ internal object DailyNotes {
     fun today() = open(LocalDate.now())
 
     internal fun pending(): Pair<LocalDate, Long>? = latest?.let { it.date to it.id }
+
+    internal fun claim(id: Long): Boolean {
+        if (latest?.id != id) return false
+        latest = null
+        return true
+    }
 }
 
 /** Draws nothing; watches [DailyNotes] and opens the note it is asked for through [onOpen]. */
 @Composable
 internal fun DailyNotesHost(editor: Editor, onOpen: (String) -> Unit) {
     LaunchedEffect(editor) {
-        var handled = 0L
         snapshotFlow { DailyNotes.pending() }.collect { request ->
-            if (request == null || request.second <= handled) return@collect
-            handled = request.second
-            if (editor.browseRoot == null) {
+            if (request == null || !DailyNotes.claim(request.second)) return@collect
+            val root = editor.browseRoot
+            if (root == null) {
                 editor.say(editor.string(R.string.daily_no_folder))
                 return@collect
             }
-            val uri = withContext(Dispatchers.IO) { runCatching { DailyStore.openOrCreate(editor, request.first) }.getOrNull() }
+            val uri = withContext(Dispatchers.IO) { runCatching { DailyStore.openOrCreate(editor, root, request.first) }.getOrNull() }
+            if (editor.browseRoot != root) return@collect
             if (uri == null) editor.say(editor.string(R.string.daily_failed)) else onOpen(uri)
         }
     }

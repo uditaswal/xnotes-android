@@ -71,6 +71,7 @@ class DailyCalendarDeviceTest {
             compose.waitUntil(20_000) { compose.onAllNodesWithTag("daily-day-bar").fetchSemanticsNodes().isNotEmpty() }
             val notes = File(folder, "Daily").listFiles().orEmpty().filter { it.extension == "md" }
             assertEquals(listOf("${LocalDate.now()}.md"), notes.map { it.name })
+            compose.runOnIdle { assertEquals(null, DailyNotes.pending()) }
             assertTrue(notes.single().readText().contains("Top three priorities"))
             compose.runOnUiThread { DailyNotes.today() }
             compose.waitForIdle()

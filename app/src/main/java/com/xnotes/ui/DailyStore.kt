@@ -33,10 +33,9 @@ internal object DailyStore {
     /**
      * The address of `Daily/<date>.md`, made from the chosen template when it is not there yet.
      * The look-up and the creation share one lock, so two quick taps on Today give one note.
-     * Null when no notes folder is chosen or the file could not be made. IO: call off the main thread.
+     * Null when the file could not be made. IO: call off the main thread.
      */
-    fun openOrCreate(editor: Editor, date: LocalDate): String? = synchronized(lock) {
-        val root = editor.browseRoot ?: return null
+    fun openOrCreate(editor: Editor, root: String, date: LocalDate): String? = synchronized(lock) {
         val settings = DailySettings(editor.appContext)
         var parent = editor.browseRootDocId(root)
         for (part in DailyNames.folderParts(settings.folder)) parent = childFolder(editor, root, parent, part) ?: return null
