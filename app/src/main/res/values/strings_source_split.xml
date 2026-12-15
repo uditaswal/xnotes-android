@@ -13,4 +13,6 @@
     <string name="source_split_quote">Quote to note</string>
     <string name="source_split_quoted">Quoted into the note</string>
     <string name="source_split_failed">The note could not be opened</string>
+    <string name="source_split_changed">The open notes changed. Select the passage again.</string>
+    <string name="source_split_cannot_edit">Open an editable typed note to add the quote.</string>
 </resources>

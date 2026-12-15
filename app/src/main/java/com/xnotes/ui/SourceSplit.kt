@@ -66,9 +66,11 @@ private fun Editor.defaultSourceNote(pdfUri: String, pdfName: String): String? {
  */
 internal fun Editor.openNoteBeside(chosen: String? = null, then: ((Editor) -> Unit)? = null) {
     val pdfUri = currentUri ?: return
-    val pdfName = displayNameOf(pdfUri) ?: shownName ?: return
+    val source = state.document
+    val pdfName = shownName ?: displayNameOf(pdfUri) ?: return
     autosaveScope.launch {
         val uri = chosen ?: withContext(Dispatchers.IO) { runCatching { defaultSourceNote(pdfUri, pdfName) }.getOrNull() }
+        if (currentUri != pdfUri || state.document !== source) return@launch
         if (uri == null) {
             say(string(R.string.source_split_failed))
             return@launch
@@ -77,6 +79,7 @@ internal fun Editor.openNoteBeside(chosen: String? = null, then: ((Editor) -> Un
         if (tabs.enabled) tabs.openBeside(uri) else tabs.openPair(pdfUri, uri, only = true)
         if (then != null) {
             repeat(80) {
+                if (currentUri != pdfUri) return@launch
                 val pane = noteBesideTarget()
                 if (pane != null && pane.currentUri?.let { isSameDocument(it, uri) } == true) {
                     then(pane)
@@ -84,6 +87,7 @@ internal fun Editor.openNoteBeside(chosen: String? = null, then: ((Editor) -> Un
                 }
                 delay(100)
             }
+            say(string(R.string.source_split_failed))
         }
     }
 }
@@ -96,33 +100,40 @@ internal fun Editor.quoteSelectionToNote() {
     val sel = pdfText.selection ?: return
     val pdfUri = currentUri ?: return
     val name = pdfLinkName(pdfUri)
+    val source = state.document
+    val destination = noteBesideTarget()
+    val note = destination?.state?.document
     val style = citationStyle
     readPdfTexts(sel.start.page..sel.end.page) { texts ->
+        if (state.document !== source || currentUri != pdfUri || noteBesideTarget() !== destination ||
+            destination?.state?.document !== note) {
+            say(string(R.string.source_split_changed))
+            return@readPdfTexts
+        }
         val raw = sel.text { texts[it] }
         if (raw.isBlank()) return@readPdfTexts
         val first = texts[sel.start.page]
         val paragraph = first?.let { Citation.paragraphAt(it.text(), sel.start.index) }
         val page = (pageAt(sel.start.page)?.pdfPage ?: sel.start.page) + 1
         val markdown = Citation.quoteBlock(raw, name, page, paragraph, style)
-        pdfText.clear()
-        val existing = noteBesideTarget()
-        if (existing != null) {
-            existing.insertQuoteMarkdown(markdown)
-            say(string(R.string.source_split_quoted))
-        } else {
-            openNoteBeside { it.insertQuoteMarkdown(markdown); say(string(R.string.source_split_quoted)) }
+        fun insert(target: Editor) {
+            if (target.insertQuoteMarkdown(markdown)) {
+                pdfText.clear()
+                say(string(R.string.source_split_quoted))
+            } else say(string(R.string.source_split_cannot_edit))
         }
+        if (destination != null) insert(destination) else openNoteBeside(then = ::insert)
     }
 }
 
 /** Adds [markdown] to this typed note: at the caret while it is being typed in, else at the end. One undo step. */
-internal fun Editor.insertQuoteMarkdown(markdown: String) {
-    if (!openIsMarkdown || readOnly) return
+internal fun Editor.insertQuoteMarkdown(markdown: String): Boolean {
+    if (!openIsMarkdown || readOnly) return false
     val paras = MarkdownParser.parse(markdown, portable = true)
-    if (paras.isEmpty()) return
+    if (paras.isEmpty()) return false
     if (flowText.active) {
         insertFlowParagraphs(paras)
-        return
+        return true
     }
     val flow = state.document.flow
     // A table's last cell would swallow the quote, so an empty line goes between.
@@ -130,4 +141,5 @@ internal fun Editor.insertQuoteMarkdown(markdown: String) {
     val cmd = FlowEditor(flow).insertParagraphs(flow.paragraphs.size, added)
     val last = flow.paragraphs.size + added.size - 1
     flowText.commitEdit(cmd, FlowPos(last, added.last().length))
+    return true
 }

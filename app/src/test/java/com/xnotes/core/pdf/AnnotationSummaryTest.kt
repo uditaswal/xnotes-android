@@ -127,6 +127,20 @@ class AnnotationSummaryTest {
         assertEquals(listOf("a"), AnnotationSummary.idsIn(text))
     }
 
+    @Test fun changingGroupingPreservesTheUsersOwnLinksAndOtherDocuments() {
+        val marks = listOf(Entry("a", Kind.HIGHLIGHT, 1, "Yellow", "one"))
+        val personal = "> Personal quote [[Case.pdf#page=1&mark=a|p. 1]]"
+        val other = "> *Comment* — [[Other.pdf#page=2&mark=x|p. 2]]"
+        val first = AnnotationSummary.write(null, marks, "Case.pdf", "T") + "\n$personal\n\n$other\n"
+        val next = AnnotationSummary.write(first, marks, "Case.pdf", "T", Options(Group.COLOUR))
+        assertTrue(personal in next && other in next)
+        assertTrue(next.indexOf("## Colour: Yellow") >= 0)
+        assertTrue(next.indexOf("> one") > next.indexOf("## Colour: Yellow"))
+        val cleared = AnnotationSummary.write(next, emptyList(), "Case.pdf", "T")
+        assertTrue(personal in cleared && other in cleared)
+        assertFalse("> one" in cleared)
+    }
+
     @Test fun namesColoursByHue() {
         assertEquals("Yellow", AnnotationSummary.colourName(Rgba(255, 235, 59)))
         assertEquals("Green", AnnotationSummary.colourName(Rgba(80, 200, 90)))
