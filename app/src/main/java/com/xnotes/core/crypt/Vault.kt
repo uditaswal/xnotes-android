@@ -23,11 +23,17 @@ class VaultKeyFile(val iterations: Int, val salt: ByteArray, val byPassword: Byt
     companion object {
         private val MAGIC = "XNVAULT1".toByteArray()
 
+        /** The most PBKDF2 rounds a key file may ask for: over 15 times the current default. */
+        const val MAX_ITERATIONS = 10_000_000
+
         fun fromBytes(bytes: ByteArray): VaultKeyFile {
             if (bytes.size < MAGIC.size + 4 || !bytes.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) throw VaultException("This is not a vault key file.")
             val buf = ByteBuffer.wrap(bytes, MAGIC.size, bytes.size - MAGIC.size)
             try {
                 val iterations = buf.getInt()
+                // The file sits in the synced folder: a count that would spin for hours, or one
+                // PBKDF2 refuses, is a damaged or tampered file rather than a slow unlock.
+                if (iterations !in 1..MAX_ITERATIONS) throw VaultException("The vault key file is damaged.")
                 fun part() = ByteArray(buf.getShort().toInt() and 0xFFFF).also { buf.get(it) }
                 return VaultKeyFile(iterations, part(), part(), part())
             } catch (e: java.nio.BufferUnderflowException) {
