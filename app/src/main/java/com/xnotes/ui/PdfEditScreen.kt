@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,7 +103,7 @@ private class PdfEditModel(val file: File, val pdfPage: Int) {
     var pageH by mutableStateOf(1f)
 
     var busy by mutableStateOf(true)
-    var changed by mutableStateOf(false)
+    var edits by mutableIntStateOf(0)
     var message by mutableStateOf<String?>(null)
     var redactMode by mutableStateOf(false)
     var selected by mutableStateOf<Int?>(null)
@@ -212,7 +213,8 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
         uri ?: return@rememberLauncherForActivityResult
         launchEdit {
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@launchEdit
-            model.fontResource = model.kit?.addFont(pdfPage, bytes)
+            model.fontResource = model.kit?.addFont(pdfPage, bytes) ?: return@launchEdit
+            model.edits++
             model.message = context.getString(R.string.pdf_edit_font_added, uri.lastPathSegment.orEmpty().substringAfterLast('/'))
         }
     }
@@ -223,7 +225,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
         TopRow(model, palette, close, onDone = {
             val kit = model.kit
             val revision = model.openedRevision
-            if (!model.changed || kit == null || revision == null) return@TopRow close()
+            if (model.edits == 0 || kit == null || revision == null) return@TopRow close()
             launchEdit {
                 val bytes = kit.save()
                 currentCoroutineContext().ensureActive()
@@ -241,6 +243,8 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
         }, onUndo = {
             launchEdit {
                 if (model.kit?.undo() == true) {
+                    model.edits--
+                    model.fontResource = null
                     model.refresh(context.cacheDir)
                     model.message = null
                 }
@@ -264,8 +268,9 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
         } else {
             TextPanel(model, palette, onApply = { index, text, style ->
                 launchEdit {
-                    val substituted = model.kit?.edit(pdfPage, index, text, style)
-                    model.changed = true
+                    val kit = model.kit ?: return@launchEdit
+                    val substituted = kit.edit(pdfPage, index, text, style)
+                    model.edits++
                     model.message = substituted?.let { context.getString(R.string.pdf_edit_substituted, it) }
                     model.refresh(context.cacheDir)
                 }
@@ -286,7 +291,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
                         val kit = model.kit ?: return@launchEdit
                         val report = kit.redact(pdfPage, marks)
                         model.marks.clear()
-                        model.changed = true
+                        model.edits++
                         model.message = context.getString(R.string.pdf_edit_redacted, report.glyphs, report.images, report.paths)
                         model.refresh(context.cacheDir)
                     }
@@ -315,7 +320,7 @@ private fun TopRow(model: PdfEditModel, palette: com.xnotes.ui.theme.Palette, on
             Chip(stringResource(R.string.cancel), false, palette, enabled = !model.busy) { onCancel() }
             Chip(stringResource(R.string.pdf_edit_text_mode), !model.redactMode, palette, enabled = !model.busy) { model.redactMode = false }
             Chip(stringResource(R.string.pdf_edit_redact_mode), model.redactMode, palette, enabled = !model.busy) { model.redactMode = true }
-            Chip(stringResource(R.string.pdf_edit_undo), false, palette, enabled = !model.busy) { onUndo() }
+            Chip(stringResource(R.string.pdf_edit_undo), false, palette, enabled = !model.busy && model.edits > 0) { onUndo() }
             Chip(stringResource(R.string.pdf_edit_done), true, palette, enabled = !model.busy) { onDone() }
         }
     }

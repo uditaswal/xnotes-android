@@ -29,7 +29,7 @@ const UNDO_DEPTH: usize = 32;
 /// One open PDF: the current document and the states before each edit.
 pub struct Session {
     doc: Document,
-    undo: Vec<Document>,
+    undo: Vec<(Document, bool)>,
     /// Set by a redaction: the next save must rewrite the whole file, so that the removed content
     /// isn't still in an earlier revision.
     needs_full_save: bool,
@@ -183,8 +183,9 @@ impl Session {
     /// Go back one edit; false when there is none.
     pub fn undo(&mut self) -> bool {
         match self.undo.pop() {
-            Some(doc) => {
+            Some((doc, needs_full_save)) => {
                 self.doc = doc;
+                self.needs_full_save = needs_full_save;
                 true
             }
             None => false,
@@ -207,7 +208,7 @@ impl Session {
         if self.undo.len() == UNDO_DEPTH {
             self.undo.remove(0);
         }
-        self.undo.push(before);
+        self.undo.push((before, self.needs_full_save));
         Ok(out)
     }
 }
