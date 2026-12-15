@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -295,6 +296,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TopRow(model: PdfEditModel, palette: com.xnotes.ui.theme.Palette, onCancel: () -> Unit, onDone: () -> Unit, onUndo: () -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -451,6 +453,7 @@ private fun TextPanel(
 }
 
 /** The redact panel: mark the selected paragraph, mark every paragraph containing some text, apply, or clear. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RedactPanel(model: PdfEditModel, palette: com.xnotes.ui.theme.Palette, onApply: () -> Unit) {
     val context = LocalContext.current
