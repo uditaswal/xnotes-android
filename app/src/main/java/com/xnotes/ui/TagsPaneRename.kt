@@ -76,11 +76,11 @@ internal fun TagRenameSheet(editor: Editor, root: String, tag: String, onDismiss
                 val batch = current ?: return@ConfirmButtons
                 onDismiss()
                 editor.autosaveScope.launch {
-                    val ok = withContext(Dispatchers.IO) { runCatching { renamer.apply(batch) }.getOrDefault(false) }
+                    val ok = withContext(Dispatchers.IO) { runCatching { synchronized(editor.saveLock) { renamer.apply(batch) } }.getOrDefault(false) }
                     editor.invalidateExplorerTree()
                     if (!ok) editor.say(failedMessage) else editor.say(renamedMessage.orEmpty(), undoLabel to {
                         editor.autosaveScope.launch {
-                            val back = withContext(Dispatchers.IO) { runCatching { renamer.undo(batch) }.getOrDefault(false) }
+                            val back = withContext(Dispatchers.IO) { runCatching { synchronized(editor.saveLock) { renamer.undo(batch) } }.getOrDefault(false) }
                             editor.invalidateExplorerTree()
                             editor.say(if (back) undoneMessage else undoFailed)
                         }

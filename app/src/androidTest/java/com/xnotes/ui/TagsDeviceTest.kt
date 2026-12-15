@@ -12,6 +12,17 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xnotes.EditorActivity
 import com.xnotes.TestDocs
+import android.provider.DocumentsContract
+import androidx.test.platform.app.InstrumentationRegistry
+import com.xnotes.platform.AppStorageDocumentsProvider
+import com.xnotes.platform.MarkdownNoteStore
+import com.xnotes.platform.NoteSearchIndexer
+import com.xnotes.platform.NoteTagRenamer
+import java.io.File
+import java.util.UUID
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +48,31 @@ class TagsDeviceTest {
         rule.onNodeWithTag("tag-notes").assertIsDisplayed()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Tags A").fetchSemanticsNodes().isNotEmpty() }
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Tags B").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun undoKeepsAnEditWrittenAfterTheRename() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dir = File(AppStorageDocumentsProvider.rootDir(context), "tag-undo-${UUID.randomUUID()}").apply { mkdir() }
+        val target = TestDocs.fixture("tags-a.md").copyTo(File(dir, "Tags A.md"))
+        val tree = AppStorageDocumentsProvider.treeUri(context)
+        val uri = DocumentsContract.buildDocumentUriUsingTree(
+            tree, "${DocumentsContract.getTreeDocumentId(tree)}/${dir.name}/${target.name}",
+        ).toString()
+        val store = MarkdownNoteStore(context, dir)
+        val renamer = NoteTagRenamer(store, NoteSearchIndexer.get(context), context)
+        val before = target.readText()
+        val after = before.replace("client-a", "client-b")
+        val plan = NoteTagRenamer.Plan("client-a", "client-b",
+            listOf(NoteTagRenamer.Change(uri, target.name, before, after, 1)), emptyList())
+        try {
+            assertTrue(renamer.apply(plan))
+            val external = "$after\nA later edit.\n"
+            target.writeText(external)
+            assertFalse(renamer.undo(plan))
+            assertEquals(external, target.readText())
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun aNestedTagIsUnderItsParent() {

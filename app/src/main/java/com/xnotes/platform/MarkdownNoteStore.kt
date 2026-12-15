@@ -94,7 +94,7 @@ internal class MarkdownNoteStore(private val context: Context, private val image
     }.getOrNull()
 
     fun write(uri: String, text: String, previous: String): Boolean {
-        if (text.length > MAX_NOTE_BYTES || VaultFiles.isLocked(context, uri)) return false
+        if (text.length > MAX_NOTE_BYTES || read(uri)?.text != previous) return false
         val target = Uri.parse(uri)
         val bytes = text.toByteArray(Charsets.UTF_8)
         var opened = false
