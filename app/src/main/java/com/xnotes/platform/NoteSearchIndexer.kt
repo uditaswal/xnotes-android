@@ -108,24 +108,36 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
         wake.trySend(Unit)
     }
 
-    /** Every indexed note's address and file name under [tree], for the quick switcher; empty until it is scanned. */
-    fun names(tree: String): List<Pair<String, String>> = if (tree != root) emptyList() else index.names(tree)
+    /** Every indexed note's address and file name under [tree], for the quick switcher. */
+    fun names(tree: String): List<Pair<String, String>> =
+        visible(tree, key = { it.first }, name = { it.second }) { index.names(tree) }
 
-    /** Every (tag, note address) pair in the library, for the drawer's tags; empty until it is scanned. */
-    fun tags(tree: String): List<Pair<String, String>> = if (tree != root) emptyList() else index.tagPairs(tree)
+    /** Every (tag, note address) pair in the library, for the drawer's tags. */
+    fun tags(tree: String): List<Pair<String, String>> =
+        visible(tree, key = { it.second }) { index.tagPairs(tree) }
 
     /** The notes that carry [tag] or a tag nested under it, each with an excerpt. */
-    fun tagNotes(tree: String, tag: String): List<TagNoteHit> = if (tree != root) emptyList() else index.tagNotes(tree, tag)
+    fun tagNotes(tree: String, tag: String): List<TagNoteHit> =
+        visible(tree, key = { it.uri }, name = { it.name }) { index.tagNotes(tree, tag) }
 
-    fun search(tree: String, query: String): List<SearchHit> {
+    fun search(tree: String, query: String): List<SearchHit> =
+        visible(tree, key = { it.uri }, name = { it.name }) { index.search(tree, query) }
+
+    // A deleted or newly sealed file can still have old rows while a refresh is queued.
+    private inline fun <T> visible(
+        tree: String,
+        key: (T) -> String,
+        name: (T) -> String? = { null },
+        read: () -> List<T>,
+    ): List<T> {
         if (tree != root) return emptyList()
-        // A deleted, moved or newly sealed file can still have an old row while a write is queued.
-        val available = mutableMapOf<String, Boolean>()
-        return index.search(tree, query).filter { hit ->
-            available.getOrPut(hit.uri) {
-                val current = stat(hit.uri)
-                current?.name == hit.name && sealed(hit.uri) == false
+        val available = mutableMapOf<String, SearchFile?>()
+        return read().filter { result ->
+            val uri = key(result)
+            val file = if (available.containsKey(uri)) available[uri] else {
+                stat(uri)?.takeIf { sealed(uri) == false }.also { available[uri] = it }
             }
+            file != null && (name(result) ?: file.name) == file.name
         }.takeIf { tree == root }.orEmpty()
     }
 
@@ -335,18 +347,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
         else -> null
     }
 
-    /** Null means the file could not be inspected, so its cached text should stay hidden. */
-    private fun sealed(uri: String): Boolean? = runCatching {
-        requireNotNull(resolver.openInputStream(Uri.parse(uri))).buffered().use { input ->
-            val header = ByteArray(7)
-            for (i in header.indices) {
-                val byte = input.read()
-                if (byte < 0) return@use false
-                header[i] = byte.toByte()
-            }
-            com.xnotes.core.crypt.Vault.isLocked(header)
-        }
-    }.getOrNull()
+    private fun sealed(uri: String): Boolean? = VaultFiles.isSealed(resolver, uri)
 
     private fun files(root: String): Sequence<SearchFile> = sequence {
         val tree = Uri.parse(root)

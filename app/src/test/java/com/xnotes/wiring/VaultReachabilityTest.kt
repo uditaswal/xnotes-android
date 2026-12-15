@@ -20,6 +20,9 @@ class VaultReachabilityTest {
         assertTrue(Reachability.mentions("ExplorerTree.kt", "VaultEntryMenu(editor, entry)"))
         assertTrue(Reachability.mentions("ExplorerTiles.kt", "if (vaultEntryLocked(editor, entry) != false) return null"))
         assertTrue(Reachability.mentions("FilePreview.kt", "vaultEntryLocked(b.editor, e) == false"))
-        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "sealed(hit.uri) == false"))
+        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "sealed(uri) == false"))
+        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "index.tagPairs(tree)"))
+        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "index.tagNotes(tree, tag)"))
+        assertTrue(Reachability.mentions("VaultFiles.kt", "StickyWidgetProvider.forgetPin(context, uri)"))
     }
 }

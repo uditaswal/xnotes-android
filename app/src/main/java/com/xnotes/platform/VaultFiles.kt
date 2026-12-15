@@ -1,5 +1,6 @@
 package com.xnotes.platform
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -25,18 +26,23 @@ object VaultFiles {
     const val FOLDER_MARKER = ".xnotes-folder-lock"
 
     /** Whether the file at [uri] is a locked note. Reads only its first bytes. */
-    fun isLocked(context: Context, uri: String): Boolean = runCatching {
-        context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
+    fun isLocked(context: Context, uri: String): Boolean =
+        isSealed(context.contentResolver, uri) == true
+
+    /** Null means the file could not be inspected. Background readers must keep its content hidden. */
+    internal fun isSealed(resolver: ContentResolver, uri: String): Boolean? = runCatching {
+        resolver.openInputStream(Uri.parse(uri))?.use { input ->
             val head = ByteArray(7)
             var n = 0
             while (n < head.size) {
                 val got = input.read(head, n, head.size - n)
-                if (got <= 0) break
+                if (got < 0) break
+                check(got > 0)
                 n += got
             }
             n == head.size && Vault.isLocked(head)
-        } ?: false
-    }.getOrDefault(false)
+        }
+    }.getOrNull()
 
     /** Stages both versions so a failed provider write can restore the original bytes. */
     internal fun rewriteNote(
@@ -69,6 +75,7 @@ object VaultFiles {
                     }
                 }.getOrDefault(false)
                 if (!written && opened) copyOver(original, buffer) { resolver.openOutputStream(target, "wt") }
+                if (written && seal) StickyWidgetProvider.forgetPin(context, uri)
                 written
             } finally {
                 updated.delete()
