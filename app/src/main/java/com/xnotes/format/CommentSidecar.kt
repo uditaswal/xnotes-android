@@ -25,6 +25,12 @@ object CommentSidecar {
     /** The sidecar's file name for a note called [noteName], such as `.Plan.md.comments.json`. */
     fun nameFor(noteName: String): String = ".$noteName.comments.json".replace("/", "_")
 
+    /** Whether [fileName] is a sidecar made by [nameFor], so listings can tell it from the note it belongs to. */
+    fun isSidecar(fileName: String): Boolean =
+        fileName.length > SUFFIX.length + 1 && fileName.startsWith(".") && fileName.endsWith(SUFFIX)
+
+    private const val SUFFIX = ".comments.json"
+
     fun write(threads: List<SidecarThread>): String {
         val root = JSONObject().put("version", VERSION)
         val array = JSONArray()

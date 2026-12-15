@@ -20,6 +20,19 @@ class CommentSidecarTest {
         assertEquals(".Plan.md.comments.json", CommentSidecar.nameFor("Plan.md"))
     }
 
+    @Test fun sidecarNamesAreToldFromNotes() {
+        assertTrue(CommentSidecar.isSidecar(CommentSidecar.nameFor("Plan.md")))
+        assertTrue(CommentSidecar.isSidecar(CommentSidecar.nameFor("Court (2).md")))
+        assertFalse(CommentSidecar.isSidecar("Plan.md"))
+        assertFalse(CommentSidecar.isSidecar("trash.json"))
+        assertFalse(CommentSidecar.isSidecar(".comments.json"))
+    }
+
+    @Test fun renamedNoteGetsItsOwnSidecarName() {
+        assertEquals(".Brief.md.comments.json", CommentSidecar.nameFor("Brief.md"))
+        assertFalse(CommentSidecar.nameFor("Plan.md") == CommentSidecar.nameFor("Brief.md"))
+    }
+
     @Test fun roundTripKeepsAnchorMessagesAndState() {
         val back = CommentSidecar.read(CommentSidecar.write(listOf(thread()))).single()
         assertEquals(thread(), back)

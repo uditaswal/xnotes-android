@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract as Saf
 import com.xnotes.core.crypt.Vault
+import com.xnotes.core.util.DocumentKind
 import com.xnotes.format.CommentSidecar
 import com.xnotes.format.SidecarThread
 
@@ -108,6 +109,52 @@ internal class CommentSidecarStore(private val context: Context, private val not
         }
         true
     }.getOrDefault(false)
+
+    /**
+     * Where [noteUri]'s comments are kept, looked up before the note is renamed, moved or trashed, so
+     * [follow] can bring them along. Null for a note with none, or for a file that is not a typed note. IO.
+     */
+    fun locate(noteUri: String): Uri? = runCatching {
+        val name = notes.displayName(Uri.parse(noteUri)) ?: return null
+        if (DocumentKind.ofName(name) != DocumentKind.MARKDOWN) return null
+        existing(place(noteUri) ?: return null)
+    }.getOrNull()
+
+    /**
+     * Moves and renames [sidecar] (from [locate]) to sit beside the note now at [noteUri], under the name
+     * that note looks for. A sidecar already there by that name is left alone, so no thread is overwritten.
+     * It takes no [lockObject]: its callers hold the folder-write lock, which [changeProtection] takes inside
+     * [lockObject], so taking both here in the other order could deadlock. IO.
+     */
+    fun follow(sidecar: Uri, noteUri: String): Boolean =
+        runCatching {
+            val p = checkNotNull(place(noteUri))
+            var at = sidecar
+            val from = checkNotNull(notes.parentId(sidecar.toString(), p.tree))
+            if (from != p.parent) {
+                at = checkNotNull(
+                    Saf.moveDocument(resolver, at, Saf.buildDocumentUriUsingTree(p.tree, from), Saf.buildDocumentUriUsingTree(p.tree, p.parent)),
+                )
+            }
+            if (notes.displayName(at) != p.name) {
+                if (existing(p) != null) return@runCatching false
+                checkNotNull(Saf.renameDocument(resolver, at, p.name))
+            }
+            true
+        }.getOrDefault(false)
+
+    /** After the note now at [noteUri] was renamed in place from [oldName]: gives its sidecar the matching name. IO. */
+    fun renamed(noteUri: String, oldName: String): Boolean = synchronized(lockObject) {
+        runCatching {
+            val p = checkNotNull(place(noteUri))
+            val old = CommentSidecar.nameFor(oldName)
+            if (old == p.name) return@runCatching true
+            val file = existing(Place(p.tree, p.parent, old)) ?: return@runCatching true
+            if (existing(p) != null) return@runCatching false
+            checkNotNull(Saf.renameDocument(resolver, file, p.name))
+            true
+        }.getOrDefault(false)
+    }
 
     companion object {
         val lockObject = Any()

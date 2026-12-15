@@ -236,6 +236,21 @@ internal suspend fun Editor.loadSidecar() {
     comments.setSidecar(uri, moved)
 }
 
+/**
+ * The note at [noteUri] was just renamed from [oldName]: its comment file takes the new name too, off the
+ * main thread, and the open note's comments are read again once it has. Main thread.
+ */
+internal fun Editor.renameComments(noteUri: String, oldName: String) {
+    autosaveScope.launch {
+        val ok = commentWrites.withLock {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CommentSidecarStore(appContext, markdownNotes).renamed(noteUri, oldName)
+            }
+        }
+        if (ok && state.document.path == noteUri) loadSidecar()
+    }
+}
+
 private fun Editor.saveSidecar(threads: List<SidecarThread>) {
     val uri = state.document.path ?: return
     if (comments.sidecarFor != uri) return
