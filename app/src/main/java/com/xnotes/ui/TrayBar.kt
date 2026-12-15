@@ -137,7 +137,16 @@ private fun FilesTrayCell(editor: Editor) {
     val tray = editor.tray
     val palette = LocalPalette.current
     val many = editor.tabs.strip.order.size > 1
-    Cell(stringResource(R.string.nav_files), lit = tray.filesOpen, onClick = { tray.filesOpen = !tray.filesOpen }) {
+    // With no notes folder chosen the drawer has nothing to list, so say how to get one instead of lighting up.
+    val noFolder = stringResource(R.string.ux_files_no_folder)
+    val toggle: () -> Unit = {
+        if (editor.browseRoot == null) {
+            editor.say(noFolder)
+        } else {
+            tray.filesOpen = !tray.filesOpen
+        }
+    }
+    Cell(stringResource(R.string.nav_files), lit = tray.filesOpen, onClick = toggle) {
         Box {
             CellIcon(XnotesIcons.folderTree, lit = tray.filesOpen)
             if (many) Box(

@@ -62,6 +62,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import com.xnotes.R
 import com.xnotes.core.tabs.StripLayout
 import com.xnotes.core.tabs.TabStrip
+import com.xnotes.core.tray.TrayStrip
 import com.xnotes.core.util.DocumentKind
 import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
@@ -125,14 +126,12 @@ internal class TabBarState {
 }
 
 /**
- * Whether the strip shows: not hidden, Home not up, and something to show: two or more tabs, or anything in
- * the tray. With tabs off, two stay up only while tabs off screen are left that turning tabs off could not close.
+ * Whether the strip shows: not hidden and Home not up, with a file open. It shows even with one tab and an
+ * empty tray, so the tray's + can always put the Files entry back ([TrayStrip.shown]).
  */
-internal fun stripShown(tabs: OpenTabs, tray: Tray): Boolean {
-    if (tabs.home || tabs.hidden || tabs.strip.order.isEmpty()) return false
-    val manyTabs = tabs.strip.order.size >= 2 && (tabs.enabled || tabs.strip.order.size > tabs.strip.shown.size)
-    return manyTabs || tray.items.isNotEmpty()
-}
+@Suppress("UNUSED_PARAMETER")
+internal fun stripShown(tabs: OpenTabs, tray: Tray): Boolean =
+    TrayStrip.shown(home = tabs.home, hidden = tabs.hidden, openTabs = tabs.strip.order.size)
 
 /** One laid-out frame of the strip, for the gestures to read. */
 private class StripFrame(

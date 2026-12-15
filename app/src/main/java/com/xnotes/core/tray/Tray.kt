@@ -18,7 +18,26 @@ enum class TrayItem(val id: String) {
         /** Ticked in the + menu, an item joins at the far end from the +; unticked, it leaves. */
         fun toggle(items: List<TrayItem>, item: TrayItem): List<TrayItem> =
             if (item in items) items - item else listOf(item) + items
+
+        /**
+         * The tray as restored from disk. A tray saved before the Files entry existed ([filesOffered]
+         * false) gains it once, at the far end from the +, with the rest kept in the user's order;
+         * after that, a Files entry the user took away stays away.
+         */
+        fun migrate(stored: List<TrayItem>, filesOffered: Boolean): List<TrayItem> {
+            val items = stored.distinct()
+            return if (filesOffered || FILES in items) items else listOf(FILES) + items
+        }
     }
+}
+
+/** Whether the window strip, and with it the tray's +, shows above the panes. */
+object TrayStrip {
+    /**
+     * Shown whenever a file is open, Home is not up and the user has not hidden the strip, even
+     * with one tab and an empty tray: the + is the only way to put something back in the tray.
+     */
+    fun shown(home: Boolean, hidden: Boolean, openTabs: Int): Boolean = !home && !hidden && openTabs > 0
 }
 
 enum class Run { IDLE, RUNNING, PAUSED, DONE }
