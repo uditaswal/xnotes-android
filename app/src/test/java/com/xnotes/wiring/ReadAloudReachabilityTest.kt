@@ -39,6 +39,12 @@ class ReadAloudReachabilityTest {
         assertTrue(text.contains("FOREGROUND_SERVICE_MEDIA_PLAYBACK"))
     }
 
+    @Test fun playbackChecksTheActiveVoiceAndStopsOnVaultLock() {
+        assertTrue(Reachability.mentions("ReadAloudEngine.kt", "if (!hasOfflineVoice(engine))"))
+        assertTrue(Reachability.mentions("ReadAloud.kt", "VaultSession.unlockedRoot.first"))
+        assertTrue(Reachability.mentions("ReadAloudService.kt", "NotificationCompat.VISIBILITY_PRIVATE"))
+    }
+
     @Test fun theHighlightHookIsCalledFromTheReading() {
         Reachability.assertAllUsed("Editor.kt", "showReadAloudHit")
     }

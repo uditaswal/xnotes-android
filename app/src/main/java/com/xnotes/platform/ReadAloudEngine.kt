@@ -60,11 +60,11 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
             override fun onError(utteranceId: String?, errorCode: Int) = onError(utteranceId)
         })
         offline = installedOfflineVoices(engine)
-        if (offline.isEmpty()) {
+        if (offline.isEmpty() || !pickVoice(engine)) {
+            pendingText = null
             listener?.onNoVoice()
             return
         }
-        pickVoice(engine)
         up = true
         listener?.onReady(offline.map { SpeechVoice(it.name, label(it)) })
         pendingText?.let { speak(pendingId, it, pendingRate) }
@@ -80,6 +80,13 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
             pendingRate = rate
             return
         }
+        // Engines can change their default after initialization. Never send a sentence to an unchecked voice.
+        if (!hasOfflineVoice(engine)) {
+            stop()
+            up = false
+            listener?.onNoVoice()
+            return
+        }
         engine.setSpeechRate(rate)
         val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id.toString())
         if (result != TextToSpeech.SUCCESS) main.post { listener?.onError(id) }
@@ -92,7 +99,12 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
 
     override fun setVoice(name: String?) {
         voiceName = name
-        tts?.let { if (up) pickVoice(it) }
+        val engine = tts ?: return
+        if (up && !pickVoice(engine)) {
+            stop()
+            up = false
+            listener?.onNoVoice()
+        }
     }
 
     override fun release() {
@@ -104,13 +116,20 @@ class AndroidSpeechEngine(context: Context) : SpeechEngine {
     }
 
     /** The chosen voice if it is still installed; else the engine's own default when it works offline; else one in the phone's language. */
-    private fun pickVoice(engine: TextToSpeech) {
+    private fun pickVoice(engine: TextToSpeech): Boolean = runCatching {
         val chosen = voiceName?.let { name -> offline.firstOrNull { it.name == name } }
         val fallback = engine.defaultVoice?.takeIf { d -> offline.any { it.name == d.name } }
             ?: offline.firstOrNull { it.locale.language == Locale.getDefault().language }
             ?: offline.first()
-        runCatching { engine.voice = chosen ?: offline.firstOrNull { it.name == fallback.name } ?: fallback }
-    }
+        val voice = chosen ?: offline.firstOrNull { it.name == fallback.name } ?: fallback
+        engine.setVoice(voice) == TextToSpeech.SUCCESS && hasOfflineVoice(engine)
+    }.getOrDefault(false)
+
+    private fun hasOfflineVoice(engine: TextToSpeech): Boolean = runCatching {
+        val current = engine.voice ?: return@runCatching false
+        !current.isNetworkConnectionRequired && TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED !in current.features &&
+            offline.any { it.name == current.name }
+    }.getOrDefault(false)
 
     private fun label(voice: Voice): String {
         val place = voice.locale.getDisplayName(Locale.getDefault()).ifBlank { voice.name }

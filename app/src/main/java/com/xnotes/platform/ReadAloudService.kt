@@ -39,7 +39,12 @@ class ReadAloudService : Service() {
                     return START_NOT_STICKY
                 }
                 val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
-                ServiceCompat.startForeground(this, NOTIFICATION_ID, build(this, state), type)
+                try {
+                    ServiceCompat.startForeground(this, NOTIFICATION_ID, build(this, state), type)
+                } catch (_: RuntimeException) {
+                    com.xnotes.ui.ReadAloud.stop()
+                    stopSelf()
+                }
             }
         }
         return START_NOT_STICKY
@@ -101,7 +106,7 @@ class ReadAloudService : Service() {
                 .setSilent(true)
                 .setShowWhen(false)
                 .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(open)
                 .addAction(0, context.getString(R.string.read_aloud_back), action(ACTION_BACK))
