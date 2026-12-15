@@ -33,9 +33,17 @@ class ShareReceiverActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val payload = SharedPayload.from(this, intent)
-        if (payload.isEmpty) {
-            Toast.makeText(this, R.string.share_in_nothing, Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val payload = withContext(Dispatchers.IO) {
+                runCatching { SharedPayload.from(this@ShareReceiverActivity, intent) }.getOrNull()
+            }
+            showShare(payload)
+        }
+    }
+
+    private fun showShare(payload: SharedPayload?) {
+        if (payload == null || payload.isEmpty) {
+            Toast.makeText(this, if (payload == null) R.string.share_in_invalid else R.string.share_in_nothing, Toast.LENGTH_SHORT).show()
             finish()
             return
         }

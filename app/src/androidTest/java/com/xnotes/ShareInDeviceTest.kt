@@ -60,10 +60,11 @@ class ShareInDeviceTest {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun saveShare(intent: Intent) {
-        ActivityScenario.launch<ShareReceiverActivity>(intent).use {
+        ActivityScenario.launch<ShareReceiverActivity>(intent).use { activity ->
             compose.waitUntil(15_000) { compose.onAllNodesWithText(label(R.string.share_in_title)).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(label(R.string.share_in_inbox)).assertExists()
             compose.onNodeWithText(label(R.string.save)).performClick()
+            compose.waitUntil(15_000) { activity.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
         }
     }
 
@@ -78,6 +79,26 @@ class ShareInDeviceTest {
             assertTrue(text, text.startsWith("# Inbox\n"))
             assertEquals(text, 1, Regex("(?m)^# Inbox$").findAll(text).count())
             assertEquals(text, 2, Regex("(?m)^### \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$").findAll(text).count())
+        }
+    }
+
+    @Test fun justSaveCopiesOnlyThePdfToTheNotesFolder() {
+        inFolder { folder ->
+            val source = File(context.cacheDir, "share/incoming.pdf").also { it.parentFile?.mkdirs() }
+            TestDocs.fixture("text3.pdf").copyTo(source, overwrite = true)
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", source)
+            val intent = Intent(context, ShareReceiverActivity::class.java)
+                .setAction(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            ActivityScenario.launch<ShareReceiverActivity>(intent).use { activity ->
+                compose.waitUntil(15_000) {
+                    compose.onAllNodesWithText(label(R.string.share_in_notes_folder)).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText(label(R.string.share_in_just_save)).performClick()
+                compose.waitUntil(15_000) { activity.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+                assertTrue(File(folder, "incoming.pdf").readBytes().contentEquals(source.readBytes()))
+                assertTrue(!File(folder, "Inbox.md").exists())
+            }
         }
     }
 

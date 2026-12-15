@@ -24,4 +24,5 @@
     <string name="share_in_failed">Could not save. Check the notes folder and try again.</string>
     <string name="share_in_locked">That folder is locked. Unlock it in xnotes first.</string>
     <string name="share_in_nothing">There is nothing here xnotes can save.</string>
+    <string name="share_in_invalid">Could not read this share. Send up to 40 pictures, PDFs or text files at a time.</string>
 </resources>

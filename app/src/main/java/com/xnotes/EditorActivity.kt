@@ -1,5 +1,7 @@
 package com.xnotes
 
+import com.xnotes.platform.isIncomingDocument
+
 import com.xnotes.ui.revealWidgetSticky
 import com.xnotes.ui.glass.glassSource
 import android.content.Context
@@ -310,10 +312,11 @@ class EditorActivity : ComponentActivity() {
     // The PDF or markdown uri carried by an inbound VIEW ("Open with") or SEND ("Share") intent, else null.
     private fun importUri(intent: Intent?): Uri? = when (intent?.action) {
         // Only the import filters take VIEW, but a task started by another build's filters keeps its intent.
-        Intent.ACTION_VIEW -> intent.data?.takeIf { (intent.type ?: runCatching { contentResolver.getType(it) }.getOrNull()) in IMPORT_TYPES }
+        Intent.ACTION_VIEW -> intent.data?.takeIf { it.isIncomingDocument(this) }?.takeIf { (intent.type ?: runCatching { contentResolver.getType(it) }.getOrNull()) in IMPORT_TYPES }
         Intent.ACTION_SEND ->
             if (intent.type in IMPORT_TYPES)
-                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+                runCatching { IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) }
+                    .getOrNull()?.takeIf { it.isIncomingDocument(this) }
             else null
         else -> null
     }

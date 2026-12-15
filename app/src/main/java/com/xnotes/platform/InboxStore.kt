@@ -48,20 +48,23 @@ internal class SharedPayload(val text: String?, val subject: String?, val items:
     companion object {
         private const val MAX_ITEMS = 40
 
-        /** Reads a `SEND` or `SEND_MULTIPLE` [intent]; files other than pictures, PDFs and text are dropped. */
+        /** Reads a `SEND` or `SEND_MULTIPLE` [intent]; rejects unsupported files before saving anything. */
         fun from(context: Context, intent: Intent): SharedPayload {
             val resolver = context.contentResolver
             val uris = when (intent.action) {
                 Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
                 Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
                 else -> emptyList()
-            }.take(MAX_ITEMS)
-            val items = uris.mapNotNull { uri ->
+            }
+            require(uris.size <= MAX_ITEMS)
+            val items = uris.map { uri ->
+                require(uri.isIncomingDocument(context))
                 val mime = (runCatching { resolver.getType(uri) }.getOrNull() ?: intent.type.orEmpty()).lowercase()
                     .takeIf { it.isNotEmpty() && it != "*/*" } ?: guess(uri)
                 val usable = mime == "application/pdf" || mime.startsWith("text/") ||
                     (mime.startsWith("image/") && mime != "image/svg+xml")
-                if (!usable) null else SharedItem(uri, mime, displayName(context, uri))
+                require(usable)
+                SharedItem(uri, mime, displayName(context, uri))
             }
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)
@@ -109,7 +112,9 @@ internal class InboxStore(private val context: Context) {
         val folders = LinkedHashMap<String, InboxTarget.Folder>()
         val notes = ArrayList<InboxTarget.Note>()
         for (doc in LiveSettings.get(SettingsRepository(context)).recentDocs) {
-            val id = runCatching { Saf.getDocumentId(Uri.parse(doc.uri)) }.getOrNull() ?: continue
+            val recent = Uri.parse(doc.uri)
+            if (recent.authority != tree.authority) continue
+            val id = runCatching { Saf.getDocumentId(recent) }.getOrNull() ?: continue
             if (!isInside(id, rootId)) continue
             val parent = parentOf(id, rootId)
             if (parent != rootId && parent !in folders && folders.size < MAX_FOLDERS) {
@@ -143,6 +148,12 @@ internal class InboxStore(private val context: Context) {
             is InboxTarget.Folder -> target.docId
             is InboxTarget.Note -> parentOf(Saf.getDocumentId(Uri.parse(target.uri)), rootId)
         }
+        require(isInside(folderId, rootId))
+        if (target is InboxTarget.Note) {
+            val note = Uri.parse(target.uri)
+            require(note.authority == tree.authority && Saf.getTreeDocumentId(note) == rootId &&
+                isInside(Saf.getDocumentId(note), rootId))
+        }
         if (VaultFiles.folderOrAncestorLocked(context, treeString, folderId)) throw InboxLocked()
         if (target is InboxTarget.Note && VaultFiles.isLocked(context, target.uri)) throw InboxLocked()
 
@@ -155,7 +166,7 @@ internal class InboxStore(private val context: Context) {
         val made = ArrayList<Uri>()
         try {
             for (item in payload.items.filter { it.mime.startsWith("text/") }) {
-                readText(item.uri)?.takeIf { it.isNotBlank() }?.let { texts += it }
+                readText(item.uri).takeIf { it.isNotBlank() }?.let { texts += it }
             }
             val images = payload.images
             if (images.size > 1 && imagesAsPdf) {
@@ -182,6 +193,7 @@ internal class InboxStore(private val context: Context) {
 
             val text = texts.joinToString("\n\n")
             val note: Uri? = when {
+                payload.onlyPdfs && comment.isBlank() && target == InboxTarget.Inbox -> null
                 target == InboxTarget.Inbox -> appendTo(tree, folderId, InboxEntry.FILE, InboxEntry.format(stamp, text, comment, embeds), header = true)
                 target is InboxTarget.Note -> appendUri(Uri.parse(target.uri), InboxEntry.format(stamp, text, comment, embeds), header = false)
                 // Only files were saved, with nothing to say about them: there is no note to make.
@@ -190,7 +202,7 @@ internal class InboxStore(private val context: Context) {
             }
             if (note != null) NoteSearchIndexer.saved(context, note.toString())
             val label = when (target) {
-                InboxTarget.Inbox -> InboxEntry.FILE
+                InboxTarget.Inbox -> if (note == null) context.getString(com.xnotes.R.string.share_in_notes_folder) else InboxEntry.FILE
                 is InboxTarget.Folder -> target.name
                 is InboxTarget.Note -> target.name
             }
@@ -207,12 +219,11 @@ internal class InboxStore(private val context: Context) {
         return if (!title.isNullOrEmpty() && InboxEntry.isLink(text) && title != text.trim()) "[$title](${text.trim()})" else text.trim()
     }
 
-    private fun readText(uri: Uri): String? = runCatching {
-        resolver.openInputStream(uri)?.use { input ->
+    private fun readText(uri: Uri): String =
+        checkNotNull(resolver.openInputStream(uri)).use { input ->
             val bytes = input.readNBytesCapped(MAX_TEXT_BYTES)
             String(bytes, Charsets.UTF_8).removePrefix("﻿")
         }
-    }.getOrNull()
 
     private fun pdfFrom(images: List<SharedItem>, destination: Uri) {
         val temps = ArrayList<File>()
@@ -243,10 +254,10 @@ internal class InboxStore(private val context: Context) {
     }
 
     private fun appendUri(uri: Uri, entry: String, header: Boolean): Uri {
-        val old = resolver.openInputStream(uri)?.use { String(it.readNBytesCapped(MAX_NOTE_BYTES), Charsets.UTF_8) }
+        val old = checkNotNull(resolver.openInputStream(uri)).use { String(it.readNBytesCapped(MAX_NOTE_BYTES), Charsets.UTF_8) }
         // Write only the tail, so a note's earlier text (and its frontmatter) is never rewritten.
         val tail = InboxEntry.addition(old, entry, header)
-        val mode = if (old.isNullOrEmpty()) "wt" else "wa"
+        val mode = if (old.isEmpty()) "wt" else "wa"
         checkNotNull(resolver.openOutputStream(uri, mode)).use { it.write(tail.toByteArray(Charsets.UTF_8)) }
         return uri
     }
