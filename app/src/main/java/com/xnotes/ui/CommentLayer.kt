@@ -80,7 +80,7 @@ private fun PageMarkers(editor: Editor, @Suppress("UNUSED_PARAMETER") version: I
             if (index !in visible) continue
             val rect = state.pageRects.getOrNull(index) ?: continue
             val edge = state.contentToViewport(com.xnotes.core.geometry.Pt(rect.right, rect.top)).x
-            val x = minOf(edge + gap, state.viewportW - size - gap).coerceAtLeast(0.0)
+            val x = minOf(edge + gap.toDouble(), state.viewportW - size.toDouble() - gap.toDouble()).coerceAtLeast(0.0)
             var lastBottom = -Double.MAX_VALUE
             for (c in group.sortedBy { it.item.anchor.y }) {
                 val at = state.contentToViewport(state.fromPageSpace(index, c.item.anchor))

@@ -27,7 +27,7 @@ internal class PdfPasswordStore(context: Context, private val tree: String?) {
             else -> return null
         }
         if (!usesVaultEntry && usesVault) return null
-        val vault = if (usesVaultEntry) VaultSession.get() ?: return null else null
+        val vault = if (usesVaultEntry) VaultSession.get(tree) ?: return null else null
         val bytes = Base64.decode(encoded.substring(1), Base64.NO_WRAP)
         val opened = cipher(Cipher.DECRYPT_MODE, id, bytes.copyOfRange(0, IV_LENGTH))
             .doFinal(bytes, IV_LENGTH, bytes.size - IV_LENGTH)
@@ -44,7 +44,7 @@ internal class PdfPasswordStore(context: Context, private val tree: String?) {
         val plain = password.toByteArray(Charsets.UTF_8)
         val encoded = try {
             val useVault = usesVault
-            val vault = if (useVault) VaultSession.get() ?: return false else null
+            val vault = if (useVault) VaultSession.get(tree) ?: return false else null
             val sealed = vault?.lock(plain) ?: plain
             // The device key also keeps vault-backed entries local across Android backup and restore.
             val enc = cipher(Cipher.ENCRYPT_MODE, id)

@@ -1446,7 +1446,6 @@ private fun EditorScreen(
     com.xnotes.ui.ReadAloudPill()
     // A PDF another app has written to since xnotes last did: which version it opens as is asked first.
     listOfNotNull(editor, editor.secondary).forEach { pane ->
-        com.xnotes.ui.VaultHost(pane)
         PdfPasswordHost(pane)
         if (pane.pdfConflict != null) {
             com.xnotes.ui.SheetDialog(

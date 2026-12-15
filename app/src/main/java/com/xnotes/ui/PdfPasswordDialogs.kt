@@ -25,7 +25,7 @@ internal fun PdfPasswordHost(editor: Editor) {
         var password by remember { mutableStateOf("") }
         var show by remember { mutableStateOf(false) }
         var rememberOnDevice by remember { mutableStateOf(false) }
-        val vaultLocked = request.usesVault && !VaultSession.isUnlocked
+        val vaultLocked = request.usesVault && VaultSession.unlockedRoot.value == null
         val cancel: () -> Unit = { request.answer.complete(null) }
         val submit: () -> Unit = {
             if (PdfPasswordRules.canOpen(password)) request.answer.complete(PdfPasswordEntry(password, rememberOnDevice))

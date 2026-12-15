@@ -7,6 +7,7 @@ import com.xnotes.core.md.MarkdownSource
 import com.xnotes.core.md.NoteIndex
 import com.xnotes.core.model.Document
 import com.xnotes.core.model.snapshot
+import com.xnotes.core.text.CellIndex
 import com.xnotes.core.text.FlowEditor
 import com.xnotes.core.text.FlowPos
 import com.xnotes.core.text.FlowRange

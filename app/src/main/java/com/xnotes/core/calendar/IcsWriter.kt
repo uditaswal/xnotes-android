@@ -86,7 +86,7 @@ object IcsWriter {
     fun escape(text: String): String = buildString {
         for (c in text) when (c) {
             '\\' -> append("\\\\")
-            ';' -> append("\;")
+            ';' -> append("\\;")
             ',' -> append("\\,")
             '\n' -> append("\\n")
             '\r' -> Unit

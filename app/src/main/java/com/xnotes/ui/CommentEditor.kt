@@ -17,6 +17,7 @@ import com.xnotes.core.model.CommentContent
 import com.xnotes.core.model.CommentMessage
 import com.xnotes.core.model.CommentThread
 import com.xnotes.core.model.Page
+import com.xnotes.core.model.displayRects
 import com.xnotes.format.CommentSidecar
 import com.xnotes.format.SidecarThread
 import com.xnotes.platform.CommentSidecarStore

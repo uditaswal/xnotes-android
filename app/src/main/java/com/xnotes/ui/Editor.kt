@@ -1266,7 +1266,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Bumped whenever the flow caret/selection or pending style moves (the format bar keys on it). */
     var flowSelTick by mutableStateOf(0)
-        private set
+        internal set
 
     /** The text the caret is in: a text box's while one is being typed in, else the note's own. */
     internal val liveFlow: com.xnotes.core.text.TextFlow get() = flowText.surface.flow

@@ -33,6 +33,8 @@ internal object EnglishWords : ExplorerWords {
         EntryKind.NOTE -> "Notes"
         EntryKind.PDF -> "PDFs"
         EntryKind.CANVAS -> "Canvases"
+        EntryKind.MARKDOWN -> "Typed notes"
+        EntryKind.SHEET -> "Spreadsheets"
     }
     override fun hue(h: Hue) = h.name.lowercase().replaceFirstChar { it.uppercase() }
     override val noColour = "No colour"

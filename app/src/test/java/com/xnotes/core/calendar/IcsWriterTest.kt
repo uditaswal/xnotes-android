@@ -59,9 +59,9 @@ class IcsWriterTest {
     }
 
     @Test fun escapesTextValues() {
-        assertEquals("a\;b\\,c\\\\d\\ne", IcsWriter.escape("a;b,c\\d\ne"))
+        assertEquals("a\\;b\\,c\\\\d\\ne", IcsWriter.escape("a;b,c\\d\ne"))
         val l = lines(IcsWriter.calendar(listOf(entry(title = "Smith; Jones, LLP")), now))
-        assertTrue(l.contains("SUMMARY:Smith\; Jones\\, LLP"))
+        assertTrue(l.contains("SUMMARY:Smith\\; Jones\\, LLP"))
     }
 
     @Test fun foldsLongLinesAt75OctetsWithoutCuttingCharacters() {

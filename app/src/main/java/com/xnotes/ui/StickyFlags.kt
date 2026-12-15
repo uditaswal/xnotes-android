@@ -165,11 +165,13 @@ private fun StickySurface(
             else -> CompactFlag
         }
         val density = LocalDensity.current
+        val widthDp = maxWidth
+        val heightDp = maxHeight
         Box(Modifier.fillMaxSize().background(LocalPalette.current.desk.toComposeColor())) {
             surface(Modifier.fillMaxSize().padding(end = gutter))
             if (hasNotes) {
                 with(density) {
-                    overlay((maxWidth - gutter).toPx().toDouble(), maxWidth.toPx().toDouble(), maxHeight.toPx().toDouble(),
+                    overlay((widthDp - gutter).toPx().toDouble(), widthDp.toPx().toDouble(), heightDp.toPx().toDouble(),
                         CompactFlag.toPx().toDouble(), gutter.toPx().toDouble())
                 }
             }

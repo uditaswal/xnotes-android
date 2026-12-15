@@ -41,10 +41,10 @@ class ScanPerspectiveTest {
         assertEquals(80, out.height)
         val first = out[0, 0]
         val last = out[79, 79]
-        assertEquals(20, (first shr 16) and 0xFF, 2)
-        assertEquals(20, (first shr 8) and 0xFF, 2)
-        assertEquals(178, (last shr 16) and 0xFF, 2)
-        assertEquals(178, (last shr 8) and 0xFF, 2)
+        assertEquals(20.0, ((first shr 16) and 0xFF).toDouble(), 2.0)
+        assertEquals(20.0, ((first shr 8) and 0xFF).toDouble(), 2.0)
+        assertEquals(178.0, ((last shr 16) and 0xFF).toDouble(), 2.0)
+        assertEquals(178.0, ((last shr 8) and 0xFF).toDouble(), 2.0)
     }
 
     @Test fun flatteningATurnedPageMakesItUpright() {
