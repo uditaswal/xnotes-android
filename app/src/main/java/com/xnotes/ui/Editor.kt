@@ -320,6 +320,7 @@ private object FileKnowledge {
     val sealedEnds = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     val tails = java.util.concurrent.ConcurrentHashMap<String, XnotesPdf.Tail>()
     val forks = com.xnotes.core.util.ForkLedger()
+    val moves = com.xnotes.core.util.MoveLedger()
 }
 
 /** Recent, shared by both panes of a split so a note opened in either shows up; null until first read from settings. */
@@ -1038,11 +1039,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
 
     private fun scheduleCanvasAutosave() {
-        val uri = canvasAutosaveUri ?: return
+        if (canvasAutosaveUri == null) return
         canvasDebounceJob?.cancel()
         canvasDebounceJob = autosaveScope.launch {
             kotlinx.coroutines.delay(1200L) // debounce: write after a short idle
             canvasWriteJob?.join() // wait out a write already going out rather than racing it
+            val uri = canvasAutosaveUri ?: return@launch // as in [scheduleAutosave]
             val canvas = infiniteOrNull ?: return@launch
             val doc = canvas.document
             if (!doc.dirty) return@launch
@@ -6172,13 +6174,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
         if (result.isFailure) return false
         val resultUri = result.getOrNull()?.toString() ?: docUri
-        if (state.document.path == docUri) {
-            state.document.path = resultUri
-            state.document.displayName = newName
-            if (autosaveUri == docUri) autosaveUri = resultUri
-            title = state.document.title
-        }
-        onDocumentMoved(docUri, resultUri, newName)
+        onDocumentMoved(docUri, resultUri, newName) // the open note follows on the main thread
         return true
     }
 
@@ -6187,17 +6183,27 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         com.xnotes.platform.NoteSearchIndexer.libraryChanged(appContext)
         val from = documentKey(oldUri)
         val to = documentKey(newUri)
-        tabsOrNull?.moved(oldUri, newUri, newName)
+        // Recorded first, on this thread: a save already queued for the old address follows it.
+        moves.record(oldUri, newUri, from, to, System.currentTimeMillis())
+        // A folder's move carries the notes inside it too, open or parked.
+        val follow: (String) -> String? = { uri ->
+            com.xnotes.core.util.MoveLedger.step(uri, oldUri, newUri, from, to, ::documentKey, ::rebuildUnder)
+        }
+        // Tabs and the open document are main-thread state; a move done on IO hands them over.
+        onMain {
+            tabsOrNull?.moved(oldUri, newUri, newName, follow)
+            followTreeMove(oldUri, newName, follow)
+        }
         if (oldUri != newUri) repin(oldUri, newUri)
         if (oldUri != newUri) {
             createdStore.rekeyTree(from, to)
             viewStates.rekeyTree(from, to)
             docMeta.rekeyTree(from, to)
-            knownStamps.remove(oldUri)?.let { knownStamps[newUri] = it }
-            knownEntries.remove(oldUri)?.let { knownEntries[newUri] = it }
-            knownEnds.remove(oldUri)?.let { knownEnds[newUri] = it }
-            knownSealedEnds.remove(oldUri)?.let { knownSealedEnds[newUri] = it }
-            pdfTails.remove(oldUri)?.let { pdfTails[newUri] = it }
+            rekeyMoved(knownStamps, follow)
+            rekeyMoved(knownEntries, follow)
+            rekeyMoved(knownEnds, follow)
+            rekeyMoved(knownSealedEnds, follow)
+            rekeyMoved(pdfTails, follow)
             com.xnotes.platform.PdfExports.moved(oldUri, newUri, newName ?: queryDisplayName(android.net.Uri.parse(newUri)).orEmpty())
             invalidateThumb(oldUri)
         }
@@ -6222,6 +6228,35 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 com.xnotes.settings.PinnedFolder(uri, if (key == to && newName != null) newName else pin.name)
             })
         }
+    }
+
+    /** The uri of a document beneath a moved folder, now at [key], rebuilt through the tree [uri] was reached by; null when it was not. */
+    private fun rebuildUnder(uri: String, key: String): String? = runCatching {
+        android.provider.DocumentsContract.buildDocumentUriUsingTree(android.net.Uri.parse(uri), key.substringAfter('|')).toString()
+    }.getOrNull()
+
+    /** Where [uri] is now, after any recent move or rename of it or of a folder above it. */
+    private fun followMoves(uri: String): String =
+        moves.follow(uri, System.currentTimeMillis(), ::documentKey, ::rebuildUnder)
+
+    /** Move each entry of [map] whose file [follow] says moved to its new uri. */
+    private fun <V : Any> rekeyMoved(map: java.util.concurrent.ConcurrentHashMap<String, V>, follow: (String) -> String?) {
+        for (uri in map.keys.toList()) {
+            val moved = follow(uri)?.takeIf { it != uri } ?: continue
+            map.remove(uri)?.let { map[moved] = it }
+        }
+    }
+
+    /** Run [block] on the main thread: now when already there, else as soon as it is free. */
+    private fun onMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block() else autosaveScope.launch { block() }
+    }
+
+    /** The document open here follows a move of [old] (renamed [name]) or of a folder above it. Main thread. */
+    private fun followTreeMove(old: String, name: String?, follow: (String) -> String?) {
+        val path = (if (canvasOpen) infiniteOrNull?.document?.path else state.document.path) ?: return
+        val target = follow(path) ?: return
+        followMove(path, target, name.takeIf { path == old || isSameDocument(path, old) })
     }
 
     /** The created time for a file just read: its own when it records one, else the earliest clue; cached either way. IO. */
@@ -6581,11 +6616,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 landed = queryDisplayName(renamed) ?: restoreName
             }
         }
-        if (state.document.path == sourceUri) {
-            state.document.path = newUri.toString()
-            if (autosaveUri == sourceUri) autosaveUri = newUri.toString()
-            if (landed != name) { state.document.displayName = landed; title = state.document.title }
-        }
+        // The open note, and any note inside a moved folder, follows on the main thread.
         onDocumentMoved(sourceUri, newUri.toString(), landed.takeIf { it != name })
         onMoved(newUri.toString(), landed)
         landed
@@ -6630,6 +6661,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The forks made, so a save queued before its document forked follows it into the fork. */
     private val forks = FileKnowledge.forks
+
+    /** Recent moves and renames, so a save still aimed at a file's old address lands at its new one. */
+    private val moves = FileKnowledge.moves
 
     /** Size + mtime of the document at [uri], or null when the provider will not report either. */
     private fun stampOf(uri: String): FileStamp? = runCatching {
@@ -6830,13 +6864,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Autosave [owner]'s [doc] to [uri], or to the fork [owner] already moved to, forking when that file moved under us. IO. */
     private fun saveNoteGuarded(uri: String, doc: Document, title: String, owner: Document): SaveResult? = synchronized(saveLock) {
-        val target = forks.target(uri, owner)
+        val target = followMoves(forks.target(uri, owner))
         val original = doc.markdownSource
         if (original != null) {
             val latest = readMarkdownForSave(target)
             // A read that failed while the file is still there proves nothing: keep the edits and try
             // again at the next save. A fork is only ever made for a body we have seen differ, or a file that is gone.
             if (latest == null && queryDisplayName(android.net.Uri.parse(target)) != null) return null
+            // A file that is "gone" because it was just moved is not gone: the next save goes to where it is now.
+            if (latest == null && followMoves(target) != target) return null
             if (latest == null || latest.changedSince(original)) {
                 if (shouldLock(target)) return null
                 val base = forks.base(target, DocumentKind.stripSuffix(title))
@@ -6870,7 +6906,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         title: String,
         owner: com.xnotes.core.infinite.InfiniteDocument,
     ): SaveResult? = synchronized(saveLock) {
-        val target = forks.target(uri, owner)
+        val target = followMoves(forks.target(uri, owner))
         if (changedUnderneath(target)) {
             if (knownSealedEnds.containsKey(target) || shouldLock(target)) return null
             val base = forks.base(target, DocumentKind.stripSuffix(title))
@@ -7350,12 +7386,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }.getOrDefault(-1L)
 
     private fun scheduleAutosave() {
-        val uri = autosaveUri ?: return
+        if (autosaveUri == null) return
         noteDebounceJob?.cancel()
         state.autosaveStatus = "pending" // debounce running; drives the debug overlay
         noteDebounceJob = autosaveScope.launch {
             kotlinx.coroutines.delay(1200L) // debounce: write after a short idle
             noteWriteJob?.join() // wait out a write already going out rather than racing it
+            // Read now, not when scheduled: the note may have moved, or been closed, in the meantime.
+            val uri = autosaveUri ?: return@launch
             val startNs = System.nanoTime() // the debug overlay's save timings start once the debounce fires
             // Pointers, on the main thread: the writer gets its own page lists over the live items
             // (see [snapshot]), so it never iterates a list the pen is adding to.
