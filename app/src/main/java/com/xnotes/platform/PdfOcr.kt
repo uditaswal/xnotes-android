@@ -5,10 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 /** One recognised word: its text and box in page points (72 per inch), top-left origin. */
 data class OcrWord(val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float)
@@ -37,10 +40,10 @@ class PdfOcr(private val context: Context) {
     /** The pages (0-based) already read for [key]. */
     fun readPages(key: String): Set<Int> = load(key)?.second.orEmpty()
 
-    private fun load(key: String): Pair<List<List<OcrWord>>, Set<Int>>? {
-        val f = File(dir, "$key.json").takeIf { it.isFile } ?: return null
-        return runCatching {
-            val all = JSONArray(f.readText())
+    private fun load(key: String): Pair<List<List<OcrWord>>, Set<Int>>? = synchronized(cacheLock) {
+        val f = cacheFile(key)
+        runCatching {
+            val all = JSONArray(String(f.readFully(), Charsets.UTF_8))
             val done = HashSet<Int>()
             val pages = (0 until all.length()).map { i ->
                 val a = all.optJSONArray(i) ?: return@map emptyList<OcrWord>()
@@ -67,33 +70,69 @@ class PdfOcr(private val context: Context) {
         isCancelled: () -> Boolean = { false },
         progress: (Int, Int) -> Unit = { _, _ -> },
     ): List<List<OcrWord>> {
+        // Scan and the PDF editor use the same native engine. Keep model load, recognition and
+        // unload under one lock so another caller cannot unload a model between pages.
+        while (!isCancelled()) {
+            if (!engineLock.tryLock(100, TimeUnit.MILLISECONDS)) continue
+            try {
+                return runLocked(pdf, key, only, isCancelled, progress)
+            } finally {
+                engineLock.unlock()
+            }
+        }
+        return cached(key).orEmpty()
+    }
+
+    private fun runLocked(
+        pdf: File,
+        key: String,
+        only: Set<Int>?,
+        isCancelled: () -> Boolean,
+        progress: (Int, Int) -> Unit,
+    ): List<List<OcrWord>> {
         val before = load(key)
         val done = before?.second.orEmpty()
-        val det = context.assets.open("ocr/text-detection.rten").use { it.readBytes() }
-        val rec = context.assets.open("ocr/text-recognition.rten").use { it.readBytes() }
-        check(JSONObject(PdfKitNative.nativeOcrLoad(det, rec)).has("ok")) { "OCR models would not load" }
-        try {
-            ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-                PdfRenderer(fd).use { renderer ->
-                    val count = renderer.pageCount
-                    val pages = ArrayList<List<OcrWord>?>(count)
-                    for (i in 0 until count) pages.add(if (i in done) before?.first?.getOrNull(i) else null)
-                    val todo = (0 until count).filter { (only == null || it in only) && it !in done }
-                    try {
-                        for ((n, i) in todo.withIndex()) {
-                            if (isCancelled()) break
-                            progress(n, todo.size)
-                            pages[i] = readPage(renderer, i)
-                        }
-                        if (!isCancelled()) progress(todo.size, todo.size)
-                    } finally {
-                        if (todo.isNotEmpty()) File(dir, "$key.json").writeText(toJson(pages).toString())
+        ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                val count = renderer.pageCount
+                val pages = MutableList(count) { if (it in done) before?.first?.getOrNull(it) else null }
+                val todo = (0 until count).filter { (only == null || it in only) && it !in done }
+                if (todo.isEmpty() || isCancelled()) return pages.map { it.orEmpty() }
+
+                val det = context.assets.open("ocr/text-detection.rten").use { it.readBytes() }
+                val rec = context.assets.open("ocr/text-recognition.rten").use { it.readBytes() }
+                val loaded = JSONObject(PdfKitNative.nativeOcrLoad(det, rec))
+                check(loaded.has("ok")) { loaded.optString("error", "OCR models would not load") }
+                var completed = 0
+                try {
+                    for (i in todo) {
+                        if (isCancelled()) break
+                        progress(completed, todo.size)
+                        pages[i] = readPage(renderer, i)
+                        completed++
                     }
-                    return pages.map { it.orEmpty() }
+                    if (!isCancelled()) progress(completed, todo.size)
+                } finally {
+                    PdfKitNative.nativeOcrUnload()
+                    if (completed > 0) writeCache(key, pages)
                 }
+                return pages.map { it.orEmpty() }
             }
-        } finally {
-            PdfKitNative.nativeOcrUnload()
+        }
+    }
+
+    private fun cacheFile(key: String) = AtomicFile(File(dir, "$key.json"))
+
+    private fun writeCache(key: String, pages: List<List<OcrWord>?>) = synchronized(cacheLock) {
+        val cache = cacheFile(key)
+        val bytes = toJson(pages).toString().toByteArray(Charsets.UTF_8)
+        val out = cache.startWrite()
+        try {
+            out.write(bytes)
+            cache.finishWrite(out)
+        } catch (error: Throwable) {
+            cache.failWrite(out)
+            throw error
         }
     }
 
@@ -102,13 +141,15 @@ class PdfOcr(private val context: Context) {
         val w = (page.width * scale).toInt().coerceAtLeast(1)
         val h = (page.height * scale).toInt().coerceAtLeast(1)
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        bmp.eraseColor(Color.WHITE)
-        page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-        val buf = ByteBuffer.allocate(w * h * 4)
-        bmp.copyPixelsToBuffer(buf)
-        bmp.recycle()
-        val answer = JSONObject(PdfKitNative.nativeOcrPage(buf.array(), w, h))
-        if (answer.has("error")) return@use emptyList()
+        val rgba = try {
+            bmp.eraseColor(Color.WHITE)
+            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+            ByteBuffer.allocate(w * h * 4).also { bmp.copyPixelsToBuffer(it) }.array()
+        } finally {
+            bmp.recycle()
+        }
+        val answer = JSONObject(PdfKitNative.nativeOcrPage(rgba, w, h))
+        check(!answer.has("error")) { answer.getString("error") }
         val lines = answer.getJSONArray("ok")
         val out = ArrayList<OcrWord>()
         for (l in 0 until lines.length()) {
@@ -132,6 +173,8 @@ class PdfOcr(private val context: Context) {
     fun pageText(pages: List<List<OcrWord>>): List<String> = pages.map { p -> p.joinToString(" ") { it.text } }
 
     private companion object {
+        val engineLock = ReentrantLock()
+        val cacheLock = Any()
         const val DPI = 200f
         const val MAX_SIDE = 4000f
     }
