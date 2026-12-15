@@ -26,6 +26,14 @@ class OcrLiveReachabilityTest {
         assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "ocr.cached(key)"))
     }
 
+    @Test fun editorAndScanUseTheSharedOcrEngineAndExplainMissingModels() {
+        assertTrue(Reachability.mentions("PdfOcrLive.kt", "ocr.run(file,"))
+        assertTrue(Reachability.mentions("ScanDocument.kt", "ocr.run(pdf,"))
+        assertTrue(Reachability.mentions("PdfOcr.kt", "engineLock.tryLock("))
+        assertTrue(Reachability.mentions("PdfOcrLive.kt", "R.string.pdf_tools_ocr_missing"))
+        assertTrue(Reachability.mentions("ScanDocument.kt", "R.string.pdf_tools_ocr_missing"))
+    }
+
     @Test fun modelsArePackedInBothFlavours() {
         val assets = listOf(java.io.File("src/main/assets/ocr"), java.io.File("app/src/main/assets/ocr")).first { it.parentFile.exists() }
         // The model files are fetched by hand (tools/fetch-ocr-models.sh --from DIR); until then this check is skipped, not failed.

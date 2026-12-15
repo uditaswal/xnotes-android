@@ -45,6 +45,7 @@ import com.xnotes.core.history.RestyleItems
 import com.xnotes.core.model.Bookmark
 import com.xnotes.core.model.CanvasItem
 import com.xnotes.core.model.Document
+import com.xnotes.core.model.PdfRedaction
 import com.xnotes.core.model.DrawStyle
 import com.xnotes.core.model.ImageData
 import com.xnotes.core.model.ImageItem
@@ -151,6 +152,7 @@ import com.xnotes.ui.theme.dynamicMaterialColors
 import java.io.InputStream
 import java.io.OutputStream
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
@@ -315,6 +317,7 @@ private object FileKnowledge {
     val stamps = java.util.concurrent.ConcurrentHashMap<String, FileStamp>()
     val entries = java.util.concurrent.ConcurrentHashMap<String, com.xnotes.format.ZipTail.Directory>()
     val ends = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    val sealedEnds = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     val tails = java.util.concurrent.ConcurrentHashMap<String, XnotesPdf.Tail>()
     val forks = com.xnotes.core.util.ForkLedger()
 }
@@ -2392,11 +2395,26 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return doc.pdfFile?.let { file -> doc.pages.getOrNull(notePage)?.pdfPage?.let { file to it } }
     }
 
-    /** Replaces the note's PDF with the edited [bytes]. IO, so call off the main thread; [pdfReplaced] follows on it. */
-    fun writeEditedPdf(bytes: ByteArray): Boolean {
-        val file = state.document.pdfFile ?: return false
-        val staged = java.io.File(file.parentFile, file.name + ".edit")
-        return runCatching { staged.writeBytes(bytes) }.isSuccess && (staged.renameTo(file) || run { staged.delete(); false })
+    /** Replace the revision the PDF editor opened. IO, with [pdfReplaced] following on the main thread. */
+    internal fun writeEditedPdf(file: java.io.File, expected: PdfFileStamp, bytes: ByteArray): Boolean =
+        runCatching {
+            val staged = java.io.File.createTempFile("pdf-edit-", ".pdf", file.parentFile)
+            try {
+                staged.writeBytes(bytes)
+                state.document.pdfFile == file && PdfFileStamp.of(file) == expected && staged.renameTo(file)
+            } finally {
+                staged.delete()
+            }
+        }.getOrDefault(false)
+
+    /** Adopt a redacted source at a new path, beyond the reach of old PDF undo commands. Main thread. */
+    internal fun adoptRedactedPdf(doc: Document, file: java.io.File, expected: PdfFileStamp, redacted: java.io.File): Boolean {
+        if (state.document !== doc || doc.pdfFile != file || PdfFileStamp.of(file) != expected) return false
+        doc.pdfRedaction = PdfRedaction()
+        doc.pdfFile = redacted
+        adoptOpenPdf(doc)
+        pdfReplaced()
+        return true
     }
 
     /** The note's PDF file was replaced: read it again, redraw the pages and mark the note changed. Main thread. */
@@ -4428,7 +4446,53 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }
 
-    private fun withPdfSaveChoice(doc: Document, save: () -> Unit) {
+    /** Wait for a scheduled write even if its note has been set aside. Main thread. */
+    internal suspend fun awaitNoteWrite() {
+        do {
+            val write = noteWriteJob
+            write?.join()
+        } while (noteWriteJob !== write)
+    }
+
+    /** Save the identified open PDF before reading its provider copy. The result checks the same
+     * revision again just before it is handed off. Main thread. */
+    internal suspend fun preparePdfHandoff(uri: String, doc: Document): (() -> Boolean)? {
+        fun isCurrent() = noteOpen && openIsPdf && state.document === doc &&
+            currentUri?.let { isSameDocument(it, uri) } == true
+
+        awaitNoteWrite()
+        if (!isCurrent()) return null
+        if (doc.dirty) {
+            if (autosaveUri?.let { isSameDocument(it, uri) } != true) return null
+            if (PdfPasswordSessions[doc]?.ask == true) {
+                if (pdfPasswordSaveRequest != null) return null
+                val answer = CompletableDeferred<Boolean>()
+                withPdfSaveChoice(doc, onCancelled = { answer.complete(false) }) { answer.complete(true) }
+                val request = pdfPasswordSaveRequest
+                try {
+                    if (!answer.await() || !isCurrent()) return null
+                } finally {
+                    if (request != null && pdfPasswordSaveRequest === request) request.cancel()
+                }
+            }
+            flushAutosave()
+            awaitNoteWrite()
+        }
+        if (!isCurrent() || doc.dirty || doc.pdfRedaction?.needsRewrite(com.xnotes.platform.PdfExports.keyOf(uri)) == true) return null
+        val version = contentVersion
+        return { isCurrent() && !doc.dirty && !writingNote && contentVersion == version }
+    }
+
+    /** Copy the stored PDF without reading through a concurrent provider write. IO. */
+    internal fun copyPdfForHandoff(uri: String, output: OutputStream) {
+        com.xnotes.platform.PdfExports.locked(uri) {
+            val input = appContext.contentResolver.openInputStream(android.net.Uri.parse(uri))
+                ?: throw java.io.IOException("Could not open PDF")
+            input.use { it.copyTo(output) }
+        }
+    }
+
+    private fun withPdfSaveChoice(doc: Document, onCancelled: () -> Unit = {}, save: () -> Unit) {
         val session = PdfPasswordSessions[doc]
         val protection = session?.protection
         if (session == null || !session.ask || protection == null) {
@@ -4442,8 +4506,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 doc.dirty = true
                 dirty = true
                 save()
+            } else {
+                onCancelled()
             }
-        }, cancel = { pdfPasswordSaveRequest = null })
+        }, cancel = {
+            pdfPasswordSaveRequest = null
+            onCancelled()
+        })
     }
 
     internal fun changePdfProtection(protection: PdfProtection?) {
@@ -6127,6 +6196,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             knownStamps.remove(oldUri)?.let { knownStamps[newUri] = it }
             knownEntries.remove(oldUri)?.let { knownEntries[newUri] = it }
             knownEnds.remove(oldUri)?.let { knownEnds[newUri] = it }
+            knownSealedEnds.remove(oldUri)?.let { knownSealedEnds[newUri] = it }
             pdfTails.remove(oldUri)?.let { pdfTails[newUri] = it }
             com.xnotes.platform.PdfExports.moved(oldUri, newUri, newName ?: queryDisplayName(android.net.Uri.parse(newUri)).orEmpty())
             invalidateThumb(oldUri)
@@ -6309,11 +6379,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         copyDocumentAs(treeUri, sourceUri, targetParentDocId) != null
 
     /** [copyDocumentInto], returning the copy's name, or null when it failed. */
-    private fun copyDocumentAs(treeUri: String, sourceUri: String, targetParentDocId: String): String? = runCatching {
+    private fun copyDocumentAs(treeUri: String, sourceUri: String, targetParentDocId: String): String? = com.xnotes.platform.VaultFiles.folderWrite {
         val tree = android.net.Uri.parse(treeUri)
         val target = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, targetParentDocId)
         val src = android.net.Uri.parse(sourceUri)
-        val srcName = queryDisplayName(src) ?: return@runCatching null
+        val srcName = queryDisplayName(src) ?: return@folderWrite null
+        val isDir = appContext.contentResolver.getType(src) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR
+        if (!com.xnotes.platform.VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId, sourceUri, srcName, isDir)) {
+            return@folderWrite null
+        }
         // Native copy first: it succeeds outright when there's no name clash (e.g. a different folder).
         // Wrapped on its own, because providers *throw* (rather than return null) on a same-name clash —
         // we must catch that here so it falls through to making a renamed duplicate below instead of
@@ -6321,9 +6395,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val direct = runCatching {
             android.provider.DocumentsContract.copyDocument(appContext.contentResolver, src, target)
         }.getOrNull()
-        if (direct != null) return@runCatching queryDisplayName(direct) ?: srcName
+        if (direct != null) return@folderWrite queryDisplayName(direct) ?: srcName
         // The clash case (usually pasting into the same folder): duplicate under a free "… copy" name.
-        val isDir = appContext.contentResolver.getType(src) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR
         val taken = browseChildren(treeUri, targetParentDocId).mapTo(HashSet()) { it.name.lowercase() }
         val newName = uniqueCopyName(srcName, taken, splitExtension = !isDir)
         if (isDir) {
@@ -6331,16 +6404,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         } else {
             val newUri = android.provider.DocumentsContract.createDocument(
                 appContext.contentResolver, target, "application/octet-stream", newName,
-            ) ?: return@runCatching null
+            ) ?: return@folderWrite null
             val copied = runCatching {
                 appContext.contentResolver.openInputStream(src)?.use { input ->
                     appContext.contentResolver.openOutputStream(newUri, "wt")?.use { output -> input.copyTo(output); true } ?: false
                 } ?: false
             }.getOrDefault(false)
-            if (!copied) { runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, newUri) }; return@runCatching null }
+            if (!copied) { runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, newUri) }; return@folderWrite null }
             queryDisplayName(newUri) ?: newName
         }
-    }.getOrNull()
+    }
 
     /** Copies [entries] into [targetParentDocId], colour codes included; returns how many were copied. IO. */
     fun copyEntriesInto(treeUri: String, entries: List<BrowseEntry>, targetParentDocId: String): Int {
@@ -6472,15 +6545,18 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         treeUri: String, sourceUri: String, name: String, isDir: Boolean, sourceParentDocId: String, targetParentDocId: String,
         restoreName: String? = null,
         onMoved: (uri: String, name: String) -> Unit = { _, _ -> },
-    ): String? = runCatching {
-        if (sourceParentDocId == targetParentDocId) return@runCatching name
+    ): String? = com.xnotes.platform.VaultFiles.folderWrite {
+        if (sourceParentDocId == targetParentDocId) return@folderWrite name
+        if (!com.xnotes.platform.VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId, sourceUri, name, isDir)) {
+            return@folderWrite null
+        }
         val tree = android.net.Uri.parse(treeUri)
         val resolver = appContext.contentResolver
         val sourceParent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, sourceParentDocId)
         val target = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, targetParentDocId)
         var uri = android.net.Uri.parse(sourceUri)
         val taken = childRows(tree, targetParentDocId).mapTo(HashSet()) { it.second.lowercase() }
-        if (restoreName != null && restoreName.lowercase() in taken) return@runCatching null
+        if (restoreName != null && restoreName.lowercase() in taken) return@folderWrite null
         // On the way back, keep the current name in the source folder so an item that caused the
         // original clash can stay there. Restore the old name after the move.
         val free = if (name.lowercase() in taken) {
@@ -6488,11 +6564,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         } else {
             name
         }
-        if (free != name) uri = android.provider.DocumentsContract.renameDocument(resolver, uri, free) ?: return@runCatching null
+        if (free != name) uri = android.provider.DocumentsContract.renameDocument(resolver, uri, free) ?: return@folderWrite null
         val movedUri = runCatching { android.provider.DocumentsContract.moveDocument(resolver, uri, sourceParent, target) }.getOrNull()
         if (movedUri == null) {
             if (free != name) runCatching { android.provider.DocumentsContract.renameDocument(resolver, uri, name) }
-            return@runCatching null
+            return@folderWrite null
         }
         var newUri = movedUri
         var landed = queryDisplayName(movedUri) ?: free
@@ -6513,7 +6589,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onDocumentMoved(sourceUri, newUri.toString(), landed.takeIf { it != name })
         onMoved(newUri.toString(), landed)
         landed
-    }.getOrNull()
+    }
 
     // --- autosave (notes living in the granted folder write back automatically) ---
 
@@ -6539,6 +6615,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The last bytes of each PDF as xnotes last read or wrote it, by uri: a PDF's stand-in for [knownEntries]. */
     private val knownEnds = FileKnowledge.ends
+
+    /** The ciphertext tail of each sealed bundle as it last stood on disk. */
+    private val knownSealedEnds = FileKnowledge.sealedEnds
 
     /** The tail xnotes has written into each PDF since that file was last whole, by uri: the one a save may rewrite. */
     private val pdfTails = FileKnowledge.tails
@@ -6594,16 +6673,19 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun rememberStamp(uri: String, entries: com.xnotes.format.ZipTail.Directory? = null) {
         if (isPdfFile(uri)) {
             // A PDF is no zip to read a directory from: its last bytes stand in, and move with every save.
-            val end = endOfPdf(uri)
+            val end = fileEnding(uri)
             val stamp = stampOf(uri)
             if (stamp != null) knownStamps[uri] = stamp else knownStamps.remove(uri)
             if (stamp != null && end != null) knownEnds[uri] = end else knownEnds.remove(uri)
             return
         }
-        val dir = entries ?: entriesOf(uri)
         val stamp = stampOf(uri)
+        val sealed = com.xnotes.platform.VaultFiles.isLocked(appContext, uri)
+        val end = if (sealed) fileEnding(uri)?.takeIf { it.isNotEmpty() } else null
+        val dir = if (sealed) null else entries ?: entriesOf(uri)
         if (stamp != null) knownStamps[uri] = stamp else knownStamps.remove(uri)
         if (stamp != null && dir != null) knownEntries[uri] = dir else knownEntries.remove(uri)
+        if (end != null) knownSealedEnds[uri] = end else knownSealedEnds.remove(uri)
     }
 
     /**
@@ -6621,11 +6703,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * no longer matches the one this editor knows, or cannot be compared with it.
      */
     private fun changedUnderneath(uri: String): Boolean {
+        knownSealedEnds[uri]?.let { end ->
+            if (fileEnding(uri)?.contentEquals(end) != true) return true
+            stampOf(uri)?.let { knownStamps[uri] = it }
+            return false
+        }
         val known = knownStamps[uri] ?: return false
         val now = stampOf(uri) ?: return false
         if (known.matches(now)) return false
         knownEnds[uri]?.let { end ->
-            if (endOfPdf(uri)?.contentEquals(end) != true) return true
+            if (fileEnding(uri)?.contentEquals(end) != true) return true
             knownStamps[uri] = now // the same save under a new stamp
             return false
         }
@@ -6664,8 +6751,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }.getOrNull()
 
-    /** The last bytes of the PDF at [uri], or null when they cannot be read. */
-    private fun endOfPdf(uri: String): ByteArray? = runCatching {
+    /** The last bytes of the file at [uri], or null when they cannot be read. */
+    private fun fileEnding(uri: String): ByteArray? = runCatching {
         appContext.contentResolver.openFileDescriptor(android.net.Uri.parse(uri), "r")?.use { pfd ->
             XnotesPdf.ending(java.io.FileInputStream(pfd.fileDescriptor).channel)
         }
@@ -6762,6 +6849,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         fun save(): SaveResult? {
             // A PDF whose end does not read is not one to write into either: the save goes beside it.
             if (changedUnderneath(target) || (PdfPasswordSessions[doc] == null && unreadablePdf(target))) {
+                if (!isPdfFile(target) && (knownSealedEnds.containsKey(target) || shouldLock(target))) return null
                 val base = forks.base(target, DocumentKind.stripSuffix(title))
                 val fork = forkNote(target, doc, base) ?: return null
                 forks.record(target, fork.uri, owner, DocumentKind.stripSuffix(fork.name), base)
@@ -6784,6 +6872,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     ): SaveResult? = synchronized(saveLock) {
         val target = forks.target(uri, owner)
         if (changedUnderneath(target)) {
+            if (knownSealedEnds.containsKey(target) || shouldLock(target)) return null
             val base = forks.base(target, DocumentKind.stripSuffix(title))
             val fork = forkCanvas(target, doc, base) ?: return null
             forks.record(target, fork.uri, owner, DocumentKind.stripSuffix(fork.name), base)
@@ -6915,9 +7004,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 com.xnotes.core.util.copyOver(tmp, copyBuffer) {
                     appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
                 }.also { copied ->
-                    // Sealed bytes are no zip, so the zip directory kept for the plain file can never match them:
-                    // leaving it would make the next save fork. A sealed note is not guarded against outside edits.
-                    if (copied) { knownStamps.remove(uri); knownEntries.remove(uri) }
+                    if (copied) {
+                        rememberStamp(uri)
+                        com.xnotes.platform.StickyWidgetProvider.forgetPin(appContext, uri)
+                    }
                 }
             } finally {
                 tmp.delete()
@@ -6927,13 +7017,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Changes a note's encryption under a key borrowed for the current operation. IO. */
     internal fun rewriteNoteLock(uri: String, vault: com.xnotes.core.crypt.Vault, seal: Boolean): Boolean = synchronized(saveLock) {
-        if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri) == seal) return true
+        val sealed = com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) ?: return false
+        if (sealed == seal) return true
         val before = stampOf(uri)?.modified ?: -1L
         val ok = com.xnotes.platform.VaultFiles.rewriteNote(appContext, uri, vault, seal, saveTmpDir, copyBuffer)
         if (ok) {
             invalidateThumb(thumbKey(uri, displayNameOf(uri), before))
-            knownStamps.remove(uri)
-            knownEntries.remove(uri)
+            rememberStamp(uri)
             com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
         }
         ok
@@ -7057,7 +7147,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * has nothing to append to, so it is written whole, as an export with the note inside.
      */
     private fun writePdf(uri: String, doc: Document): Boolean = runCatching {
-        if (PdfPasswordSessions[doc] != null) return@runCatching writePdfWhole(uri, doc)
+        if (PdfPasswordSessions[doc] != null ||
+            doc.pdfRedaction?.needsRewrite(com.xnotes.platform.PdfExports.keyOf(uri)) == true
+        ) return@runCatching writePdfWhole(uri, doc)
         val start = System.nanoTime()
         val timing = com.xnotes.format.DocumentCodec.WriteTiming()
         // A provider that will not open the file to be written in place still takes it whole,
@@ -7166,8 +7258,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val session = PdfPasswordSessions[doc]
             val protection = session?.protection
             if (protection != null) invalidateThumb(thumbKey(uri, pdfName, stampOf(uri)?.modified ?: -1L))
-            // Kept in app storage until the copy over the file is seen whole; see [PdfExports.replace].
-            if (!com.xnotes.platform.PdfExports.replace(uri, pdfName, pdf)) return false
+            // Mark only the exact redacted revision in this save snapshot, and only when the
+            // provider's replacement has been read back in full.
+            val destination = com.xnotes.platform.PdfExports.keyOf(uri)
+            val redaction = doc.pdfRedaction?.takeIf { it.needsRewrite(destination) }
+            if (!com.xnotes.platform.PdfExports.replace(uri, pdfName, pdf, verifyContents = redaction != null)) return false
+            redaction?.saved(destination)
             if (session != null) {
                 val store = PdfPasswordStore(appContext, browseRoot)
                 if (protection != null) invalidateThumb(thumbKey(uri, pdfName, stampOf(uri)?.modified ?: -1L))
@@ -7316,7 +7412,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 doc.dirty = true // nothing was written; the edits are still unsaved, on screen or set aside
                 if (state.document === doc) {
                     dirty = true
-                    if (doc.markdownSource != null || PdfPasswordSessions[doc] != null) {
+                    if (doc.markdownSource != null || PdfPasswordSessions[doc] != null || doc.pdfRedaction != null) {
                         message = appContext.getString(R.string.err_save_note)
                     }
                 }

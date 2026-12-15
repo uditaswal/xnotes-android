@@ -113,15 +113,11 @@ class PdfKit private constructor(private var handle: Long, val pageCount: Int) :
     /** Adds a complete `.ttf`/`.otf` face for [page]; returns its font resource. */
     fun addFont(page: Int, bytes: ByteArray): String = call { PdfKitNative.nativeAddFont(it, page, bytes) } as String
 
-    /** Marks [rects] on [page] for redaction. Nothing is removed until [applyRedactions]. */
-    fun markRedaction(page: Int, rects: List<DoubleArray>) {
+    /** Removes everything under [rects] on [page] in one edit. The next [save] rewrites the file. */
+    fun redact(page: Int, rects: List<DoubleArray>): PdfRedacted {
         val json = JSONArray().apply { rects.forEach { put(JSONArray(it.toList())) } }.toString()
-        call { PdfKitNative.nativeMarkRedaction(it, page, json) }
-    }
-
-    /** Removes for good everything under the marks. The next [save] rewrites the whole file. */
-    fun applyRedactions(): PdfRedacted = (call { PdfKitNative.nativeApplyRedactions(it) } as JSONObject).let {
-        PdfRedacted(it.getInt("marks"), it.getInt("pages"), it.getInt("glyphs"), it.getInt("images"), it.getInt("paths"), it.getInt("annotations"))
+        val report = call { PdfKitNative.nativeRedact(it, page, json) } as JSONObject
+        return PdfRedacted(report.getInt("marks"), report.getInt("pages"), report.getInt("glyphs"), report.getInt("images"), report.getInt("paths"), report.getInt("annotations"))
     }
 
     /** Inserts a blank page of [width] by [height] points before page [at]; the page count appends. */
@@ -170,6 +166,9 @@ class PdfKit private constructor(private var handle: Long, val pageCount: Int) :
 
     /** Goes back one edit; false when there is none. */
     fun undo(): Boolean = synchronized(lock) { PdfKitNative.nativeUndo(live()) }
+
+    /** Whether the current revision contains a redaction and requires a complete rewrite. */
+    fun needsFullSave(): Boolean = synchronized(lock) { PdfKitNative.nativeNeedsFullSave(live()) }
 
     /** The PDF with every edit applied. */
     fun save(): ByteArray = synchronized(lock) { PdfKitNative.nativeSave(live()) } ?: throw PdfKitException("The PDF could not be saved.")

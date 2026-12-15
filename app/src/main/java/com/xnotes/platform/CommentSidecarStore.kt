@@ -3,6 +3,7 @@ package com.xnotes.platform
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract as Saf
+import com.xnotes.core.crypt.Vault
 import com.xnotes.format.CommentSidecar
 import com.xnotes.format.SidecarThread
 
@@ -10,7 +11,7 @@ import com.xnotes.format.SidecarThread
  * Reads and writes the `.<name>.comments.json` file beside a Markdown note, through the same
  * granted tree as the note, so the note's own text stays clean for other editors.
  */
-internal class CommentSidecarStore(context: Context, private val notes: MarkdownNoteStore) {
+internal class CommentSidecarStore(private val context: Context, private val notes: MarkdownNoteStore) {
     private val resolver = context.contentResolver
 
     private class Place(val tree: Uri, val parent: String, val name: String)
@@ -23,27 +24,93 @@ internal class CommentSidecarStore(context: Context, private val notes: Markdown
         return Place(tree, parent, CommentSidecar.nameFor(name))
     }
 
-    private fun existing(p: Place): MarkdownNoteStore.Entry? =
-        notes.children(p.tree, p.parent).firstOrNull { !it.folder && it.name == p.name }
+    // A failed listing must not be confused with a note that has no comments.
+    private fun existing(p: Place): Uri? {
+        val children = Saf.buildChildDocumentsUriUsingTree(p.tree, p.parent)
+        val columns = arrayOf(Saf.Document.COLUMN_DISPLAY_NAME, Saf.Document.COLUMN_DOCUMENT_ID)
+        checkNotNull(resolver.query(children, columns, null, null, null)).use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.getString(0) == p.name) return Saf.buildDocumentUriUsingTree(p.tree, cursor.getString(1))
+            }
+        }
+        return null
+    }
 
-    fun read(noteUri: String): List<SidecarThread> = runCatching {
-        val p = place(noteUri) ?: return emptyList()
+    private fun sealed(uri: Uri): Boolean = checkNotNull(resolver.openInputStream(uri)).use { input ->
+        val header = ByteArray(7)
+        var size = 0
+        while (size < header.size) {
+            val n = input.read(header, size, header.size - size)
+            if (n < 0) return@use false
+            check(n > 0)
+            size += n
+        }
+        Vault.isLocked(header)
+    }
+
+    /** Lock the quotes first and unlock them last. A failed transition must not expose a locked note. */
+    fun changeProtection(noteUri: String, vault: Vault, lock: Boolean, changeNote: (Boolean) -> Boolean): Boolean =
+        synchronized(lockObject) {
+            runCatching {
+                val file = existing(checkNotNull(place(noteUri))) ?: return@runCatching changeNote(lock)
+                fun rewrite(seal: Boolean) =
+                    VaultFiles.rewriteNote(context, file.toString(), vault, seal, context.cacheDir, 65536)
+                val wasSealed = sealed(file)
+                if (lock) {
+                    if (!wasSealed && !rewrite(true)) return@runCatching false
+                    val changed = changeNote(true)
+                    if (!changed && !wasSealed && !sealed(Uri.parse(noteUri))) rewrite(false)
+                    changed
+                } else {
+                    if (!changeNote(false)) return@runCatching false
+                    val changed = !wasSealed || rewrite(false)
+                    if (!changed) changeNote(true)
+                    changed
+                }
+            }.getOrDefault(false)
+        }
+
+    /** Null means unreadable. Do not replace unreadable comments with a new thread. */
+    fun read(noteUri: String): List<SidecarThread>? = runCatching {
+        val p = checkNotNull(place(noteUri))
         val file = existing(p) ?: return emptyList()
-        val text = resolver.openInputStream(file.uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: return emptyList()
-        CommentSidecar.read(text)
-    }.getOrDefault(emptyList())
+        val text = OfficeFiles(context).read(file) { input ->
+            val bytes = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16384)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                require(bytes.size() + count <= MAX_BYTES)
+                bytes.write(buffer, 0, count)
+            }
+            bytes.toString("UTF-8")
+        }
+        val json = org.json.JSONObject(text)
+        require(json.getInt("version") == CommentSidecar.VERSION)
+        CommentSidecar.read(text).also { require(it.size == json.getJSONArray("threads").length()) }
+    }.getOrNull()
 
-    /** Saves [threads]; with none left the sidecar is removed so no empty file lingers. */
     fun write(noteUri: String, threads: List<SidecarThread>): Boolean = runCatching {
         val p = place(noteUri) ?: return false
         val file = existing(p)
-        if (threads.isEmpty()) {
-            if (file != null) Saf.deleteDocument(resolver, file.uri)
-            return true
-        }
-        val target = file?.uri ?: Saf.createDocument(resolver, Saf.buildDocumentUriUsingTree(p.tree, p.parent), "application/json", p.name)
+        val protect = sealed(Uri.parse(noteUri))
+        if (protect && VaultSession.get(p.tree.toString()) == null) return false
+        if (threads.isEmpty()) return file == null || Saf.deleteDocument(resolver, file)
+        val text = CommentSidecar.write(threads)
+        require(text.toByteArray().size <= MAX_BYTES)
+        val target = file ?: Saf.createDocument(resolver, Saf.buildDocumentUriUsingTree(p.tree, p.parent), "application/json", p.name)
             ?: return false
-        resolver.openOutputStream(target, "wt")?.use { it.write(CommentSidecar.write(threads).toByteArray(Charsets.UTF_8)) } ?: return false
+        try {
+            OfficeFiles(context).saveText(target, text, protect)
+        } catch (failure: Exception) {
+            if (file == null) runCatching { Saf.deleteDocument(resolver, target) }
+            throw failure
+        }
         true
     }.getOrDefault(false)
+
+    companion object {
+        val lockObject = Any()
+        private const val MAX_BYTES = 8 * 1024 * 1024
+    }
 }

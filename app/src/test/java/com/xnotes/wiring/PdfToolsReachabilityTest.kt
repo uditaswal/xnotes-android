@@ -55,6 +55,14 @@ class PdfToolsReachabilityTest {
         assertTrue(Reachability.mentions("PdfToolsDocument.kt", "PdfPasswordTool("))
     }
 
+    @Test fun confirmingRedactionRunsOneEngineEditBeforeSavingTheCapturedFile() {
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "pdfEditStartsInRedact = redact"))
+        assertTrue(Reachability.mentions("PdfEditScreen.kt", "kit.redact(pdfPage, marks)"))
+        assertTrue(Reachability.mentions("PdfEditScreen.kt", "editor.adoptRedactedPdf(model.document, file, revision, redacted)"))
+        assertTrue(Reachability.mentions("Editor.kt", "verifyContents = redaction != null"))
+        assertTrue(Reachability.mentions("PdfExports.kt", "verifyContents && !matchesProvider(uri, staged)"))
+    }
+
     @Test fun pageThumbnailMenusStillUseTheSharedDialogs() {
         for (dialog in listOf("PdfPagesInsertDialog", "PdfPagesStampDialog", "PdfPagesSplitDialog", "PdfPagesExhibitDialog")) {
             assertTrue(dialog, Reachability.mentions("SidePanel.kt", "$dialog("))

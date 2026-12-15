@@ -127,4 +127,4 @@ fun Document.snapshot(): Document = Document(
     newPageSize = newPageSize,
     markdownSource = markdownSource,
     markdownPaperEdited = markdownPaperEdited,
-)
+).also { it.pdfRedaction = pdfRedaction }

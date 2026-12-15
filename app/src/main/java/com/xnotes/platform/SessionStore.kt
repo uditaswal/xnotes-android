@@ -2,6 +2,7 @@ package com.xnotes.platform
 
 import com.xnotes.canvas.NoteViewOverrides
 import com.xnotes.core.model.Document
+import com.xnotes.core.model.PdfRedaction
 import com.xnotes.format.DocumentCodec
 import org.json.JSONObject
 import java.io.File
@@ -50,7 +51,8 @@ class SessionStore(private val dir: File, private val codec: DocumentCodec, priv
     ) {
         runCatching {
             dir.mkdirs()
-            if (writeDocument || !docFile.exists()) {
+            val writing = writeDocument || !docFile.exists()
+            if (writing) {
                 val tmp = File(dir, "document.xnote.tmp")
                 FileOutputStream(tmp).use { codec.write(document, it) }
                 if (!tmp.renameTo(docFile)) {
@@ -58,8 +60,14 @@ class SessionStore(private val dir: File, private val codec: DocumentCodec, priv
                     tmp.renameTo(docFile)
                 }
             }
+            val pendingRedaction = if (writing) {
+                document.pdfRedaction?.needsRewrite(document.path?.let(PdfExports::keyOf)) == true
+            } else {
+                meta.read().optBoolean("pdfRedactionPending")
+            }
             val m = JSONObject()
                 .put("dirty", document.dirty)
+                .put("pdfRedactionPending", pendingRedaction)
                 .put("zoom", zoom)
                 .put("scrollX", scrollX)
                 .put("scrollY", scrollY)
@@ -91,7 +99,8 @@ class SessionStore(private val dir: File, private val codec: DocumentCodec, priv
         val m = meta.read()
         doc.path = m.optString("path", "").ifEmpty { null }
         doc.displayName = m.optString("displayName", "").ifEmpty { null }
-        doc.dirty = m.optBoolean("dirty", false)
+        if (m.optBoolean("pdfRedactionPending")) doc.pdfRedaction = PdfRedaction()
+        doc.dirty = m.optBoolean("dirty", false) || doc.pdfRedaction != null
         doc.markdownSource = m.optString("markdownSource").takeIf { m.has("markdownSource") }
             ?.let { com.xnotes.core.md.MarkdownSource(it).also { source ->
                 source.knownBody = m.optString("markdownKnownBody", source.knownBody)

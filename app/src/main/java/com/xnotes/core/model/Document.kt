@@ -13,6 +13,17 @@ class PageMarks(val bookmarks: List<Pair<Int, Bookmark>>, val breaks: List<com.x
     }
 }
 
+/** A redacted revision needs a whole PDF write at each destination that has not received it. */
+internal class PdfRedaction {
+    @Volatile private var savedTo: String? = null
+
+    fun needsRewrite(destination: String?): Boolean = destination == null || savedTo != destination
+
+    fun saved(destination: String) {
+        savedTo = destination
+    }
+}
+
 /**
  * An ordered collection of pages plus on-disk identity (spec 02 §3). New notes
  * open with one blank page at the user's default page size/orientation.
@@ -55,6 +66,9 @@ class Document(
     var markdownPaperEdited: Boolean = false,
     var markdownSource: com.xnotes.core.md.MarkdownSource? = null,
 ) {
+    /** Shared with save snapshots. A later redaction gets a new receipt. */
+    internal var pdfRedaction: PdfRedaction? = null
+
     /** Transient: set by the codec when legacy ink was compacted at load (debug overlay readout). */
     var compactedOnLoad = false
 

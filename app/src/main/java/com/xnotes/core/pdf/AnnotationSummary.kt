@@ -136,7 +136,7 @@ object AnnotationSummary {
         val chosen = select(entries, options).distinctBy { it.id }.sortedWith(order(options.group))
         val blocks = chosen.associate { it.id to block(it, pdfName) }
         if (existing == null) return fresh(chosen, blocks, title, options.group)
-        return merge(existing.replace("\r\n", "\n"), chosen, blocks, options.group)
+        return merge(existing.replace("\r\n", "\n"), chosen, blocks, options.group, pdfName)
     }
 
     /** The ids of the entries a note carries, in the order they stand. */
@@ -212,29 +212,47 @@ object AnnotationSummary {
         return out.joinToString("\n") + "\n"
     }
 
-    /** A run of lines starting `>` that holds a page link carrying a mark id. */
-    private class Span(val start: Int, val end: Int, val id: String)
+    /** Only a generated footer for this PDF owns a block. Ordinary quoted links belong to the user. */
+    private class Span(val start: Int, val end: Int, val id: String, val heading: String?)
+    private val FOOTER = Regex("""> (?:\*(?:[A-Za-z]+ (?:highlight|sticky)|Comment|Underline|Strikeout|Squiggly)\*|Drawing on page \d+) — """)
 
-    private fun spans(lines: List<String>): List<Span> {
+    private fun spans(lines: List<String>, pdfName: String): List<Span> {
+        val target = PageLink.address(pdfName, 1).substringBefore('#')
         val found = mutableListOf<Span>()
-        var i = 0
-        while (i < lines.size) {
-            if (!lines[i].startsWith(">")) { i++; continue }
-            var j = i
-            while (j < lines.size && lines[j].startsWith(">")) j++
-            val id = (i until j).firstNotNullOfOrNull { MARK.find(lines[it])?.groupValues?.get(1) }
-            if (id != null) found.add(Span(i, j, id))
-            i = j
+        var heading: String? = null
+        var start = 0
+        var fence: String? = null
+        for ((index, line) in lines.withIndex()) {
+            val trimmed = line.trimStart()
+            if (fence != null) {
+                if (trimmed.startsWith(fence) && trimmed.drop(fence.length).isBlank()) fence = null
+                start = index + 1
+                continue
+            }
+            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) fence = trimmed.take(3)
+            if (line.startsWith("#")) heading = line
+            if (!line.startsWith(">")) {
+                start = index + 1
+                continue
+            }
+            val mark = MARK.find(line) ?: continue
+            if (!FOOTER.matches(line.take(mark.range.first)) || mark.range.last != line.lastIndex ||
+                !mark.value.startsWith("[[$target#page=")) continue
+            found.add(Span(start, index + 1, mark.groupValues[1], heading))
+            start = index + 1
         }
         return found
     }
 
-    private fun merge(existing: String, chosen: List<Entry>, blocks: Map<String, List<String>>, group: Group): String {
+    private fun merge(existing: String, chosen: List<Entry>, blocks: Map<String, List<String>>, group: Group, pdfName: String): String {
         var lines = existing.removeSuffix("\n").lines().toMutableList()
         // Swap or drop the blocks already there, last first so the earlier spans keep their places.
         val seen = HashSet<String>()
-        for (span in spans(lines).asReversed()) {
-            val replacement = blocks[span.id]
+        val previous = spans(lines, pdfName)
+        if (previous.isEmpty() && chosen.isEmpty()) return existing
+        val headings = chosen.associate { it.id to heading(it, group) }
+        for (span in previous.asReversed()) {
+            val replacement = blocks[span.id]?.takeIf { headings[span.id] == span.heading }
             if (replacement != null && seen.add(span.id)) {
                 repeat(span.end - span.start) { lines.removeAt(span.start) }
                 lines.addAll(span.start, replacement)
@@ -246,16 +264,16 @@ object AnnotationSummary {
                 ) lines.removeAt(span.start - 1)
             }
         }
-        val present = spans(lines).map { it.id }.toSet()
+        val present = spans(lines, pdfName).map { it.id }.toSet()
         for (e in chosen) {
             if (e.id in present) continue
-            lines = insert(lines, e, blocks.getValue(e.id), group)
+            lines = insert(lines, e, blocks.getValue(e.id), group, pdfName)
         }
-        lines = dropEmptySections(lines)
+        lines = dropEmptySections(lines, previous.mapNotNull { it.heading }.toSet())
         return lines.joinToString("\n").trimEnd('\n') + "\n"
     }
 
-    private fun insert(lines: MutableList<String>, e: Entry, block: List<String>, group: Group): MutableList<String> {
+    private fun insert(lines: MutableList<String>, e: Entry, block: List<String>, group: Group, pdfName: String): MutableList<String> {
         val h = heading(e, group)
         val at = lines.indexOfFirst { it.trimEnd() == h }
         if (at < 0) {
@@ -274,7 +292,7 @@ object AnnotationSummary {
         var end = at + 1
         while (end < lines.size && !lines[end].startsWith("#")) end++
         // After the section's last block when it has one, else straight under the heading.
-        val last = spans(lines).lastOrNull { it.start > at && it.end <= end }
+        val last = spans(lines, pdfName).lastOrNull { it.start > at && it.end <= end }
         val insertAt = last?.end ?: (at + 1)
         val add = mutableListOf<String>()
         add.add("")
@@ -284,10 +302,10 @@ object AnnotationSummary {
         return lines
     }
 
-    private fun dropEmptySections(lines: MutableList<String>): MutableList<String> {
+    private fun dropEmptySections(lines: MutableList<String>, previous: Set<String>): MutableList<String> {
         var i = 0
         while (i < lines.size) {
-            if (MANAGED_HEADING.matches(lines[i])) {
+            if (lines[i] in previous && MANAGED_HEADING.matches(lines[i])) {
                 var end = i + 1
                 while (end < lines.size && !lines[end].startsWith("#")) end++
                 if ((i + 1 until end).all { lines[it].isBlank() }) {

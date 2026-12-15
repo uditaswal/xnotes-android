@@ -63,6 +63,7 @@ import kotlinx.coroutines.withContext
 sealed class VaultPrompt {
     class Unlock(val uri: String?, val name: String?, val then: (() -> Unit)? = null) : VaultPrompt()
     class Setup(val then: (() -> Unit)? = null) : VaultPrompt()
+    internal class RemoveFolderLock(val confirm: () -> Unit) : VaultPrompt()
     internal class Manage(val action: VaultManagement) : VaultPrompt()
 }
 
@@ -107,6 +108,21 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
                     owner.vaultPrompt = null
                     prompt.then?.invoke() ?: prompt.uri?.let { editor.tabs.open(it, prompt.name) }
                 }
+            }
+            is VaultPrompt.RemoveFolderLock -> {
+                val close = { owner.vaultPrompt = null }
+                SheetDialog(
+                    title = stringResource(R.string.vault_unlock_note),
+                    text = stringResource(R.string.vault_remove_folder_warning),
+                    onDismiss = close,
+                    properties = secureVaultDialog,
+                    foot = {
+                        ConfirmButtons(stringResource(R.string.vault_unlock_note), close) {
+                            close()
+                            prompt.confirm()
+                        }
+                    },
+                ) {}
             }
             is VaultPrompt.Manage -> if (root != null) VaultManageDialog(root, prompt.action) { owner.vaultPrompt = null }
             null -> if (covered != null) {

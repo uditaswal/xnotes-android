@@ -1,6 +1,12 @@
 package com.xnotes
 
 import android.net.Uri
+import android.provider.DocumentsContract
+import com.xnotes.core.crypt.Vault
+import com.xnotes.platform.AppStorageDocumentsProvider
+import com.xnotes.platform.CommentSidecarStore
+import com.xnotes.platform.MarkdownNoteStore
+import com.xnotes.platform.VaultFiles
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,6 +36,33 @@ class CommentsDeviceTest {
     @get:Rule val ui = createAndroidComposeRule<EditorActivity>()
 
     private fun threads(editor: Editor) = ui.runOnIdle { editor.state.document.pages.flatMap { p -> p.items.filterIsInstance<CommentThread>() } }
+
+    @Test fun lockingMarkdownAlsoSealsItsQuotedTextAndReplies() {
+        val context = ui.activity
+        val tree = AppStorageDocumentsProvider.treeUri(context)
+        val folder = File(AppStorageDocumentsProvider.rootDir(context), "comments-${java.util.UUID.randomUUID()}")
+        check(folder.mkdir())
+        try {
+            val note = TestDocs.fixture("note.md").copyTo(File(folder, "private.md"))
+            val sidecar = File(folder, ".private.md.comments.json")
+            val original = """{"version":1,"threads":[{"id":"1","quote":"private quote","messages":[{"text":"reply"}]}]}"""
+            sidecar.writeText(original)
+            val id = "${DocumentsContract.getTreeDocumentId(tree)}/${folder.name}/${note.name}"
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
+            val store = CommentSidecarStore(context, MarkdownNoteStore(context, context.cacheDir))
+            Vault.fromKey(ByteArray(32) { it.toByte() }).use { vault ->
+                fun change(seal: Boolean) = VaultFiles.rewriteNote(context, uri, vault, seal, context.cacheDir, 65536)
+                assertTrue(store.changeProtection(uri, vault, true, ::change))
+                assertTrue(Vault.isLocked(note.readBytes()))
+                assertTrue(Vault.isLocked(sidecar.readBytes()))
+                assertTrue(store.changeProtection(uri, vault, false, ::change))
+                assertEquals(original, sidecar.readText())
+                assertEquals("reply", store.read(uri)?.single()?.messages?.single()?.text)
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
 
     @Test fun commentOnAPdfPageRepliesResolvesAndPersists() {
         val editor = openFixture()

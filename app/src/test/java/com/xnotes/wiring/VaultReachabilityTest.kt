@@ -9,7 +9,17 @@ class VaultReachabilityTest {
         assertTrue(Reachability.mentions("EditorActivity.kt", "VaultHost(editor,"))
         assertTrue(Reachability.mentions("OpenTabs.kt", "vaultNeedsUnlock(app.appContext, uri)"))
         assertTrue(Reachability.mentions("VaultDialogs.kt", "is VaultPrompt.Unlock ->"))
+        assertTrue(Reachability.mentions("VaultActions.kt", "VaultPrompt.RemoveFolderLock"))
+        assertTrue(Reachability.mentions("VaultDialogs.kt", "R.string.vault_remove_folder_warning"))
         assertTrue(Reachability.mentions("VaultDialogs.kt", "VaultLockScreen("))
+    }
+
+    @Test fun explorerTransfersCheckTheVaultFolderBeforeCallingTheProvider() {
+        val editor = Reachability.root().walkTopDown().first { it.name == "Editor.kt" }.readText()
+        val copy = editor.substringAfter("private fun copyDocumentAs(").substringBefore("fun copyEntriesInto(")
+        val move = editor.substringAfter("private fun moveDocumentAs(").substringBefore("// --- autosave")
+        assertTrue(copy.substringBefore("DocumentsContract.copyDocument(").contains("VaultFiles.allowsRawTransfer("))
+        assertTrue(move.substringBefore("DocumentsContract.moveDocument(").contains("VaultFiles.allowsRawTransfer("))
     }
 
     @Test fun explorerOffersVaultActionsAndHidesProtectedPreviews() {
@@ -20,6 +30,9 @@ class VaultReachabilityTest {
         assertTrue(Reachability.mentions("ExplorerTree.kt", "VaultEntryMenu(editor, entry)"))
         assertTrue(Reachability.mentions("ExplorerTiles.kt", "if (vaultEntryLocked(editor, entry) != false) return null"))
         assertTrue(Reachability.mentions("FilePreview.kt", "vaultEntryLocked(b.editor, e) == false"))
-        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "sealed(hit.uri) == false"))
+        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "sealed(uri) == false"))
+        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "index.tagPairs(tree)"))
+        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "index.tagNotes(tree, tag)"))
+        assertTrue(Reachability.mentions("VaultFiles.kt", "StickyWidgetProvider.forgetPin(context, uri)"))
     }
 }

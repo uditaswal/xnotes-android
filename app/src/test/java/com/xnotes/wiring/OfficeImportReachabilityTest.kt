@@ -75,8 +75,10 @@ class OfficeImportReachabilityTest {
     }
 
     @Test fun theFormulaBarReadsTheCellRatherThanTheDrawnGrid() {
-        assertTrue(Reachability.mentions("SheetScreen.kt", "LaunchedEffect(selected, session.revision) { draft = session.input(index, selected) }"))
+        assertTrue(Reachability.mentions("SheetScreen.kt", "val value = session.input(index, address)"))
         assertTrue(Reachability.mentions("SheetScreen.kt", "key(selected, session.revision)"))
+        assertTrue(Reachability.mentions("SheetScreen.kt", "onDismiss(closeAndSave)"))
+        assertTrue(Reachability.mentions("SheetScreen.kt", "session.commitDraft(); selected = next"))
     }
 
     @Test fun sheetTilesShowTheirOwnIconWhileThereIsNoThumbnail() {

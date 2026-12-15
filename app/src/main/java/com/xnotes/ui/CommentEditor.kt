@@ -22,6 +22,7 @@ import com.xnotes.format.CommentSidecar
 import com.xnotes.format.SidecarThread
 import com.xnotes.platform.CommentSidecarStore
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /** A comment about to be written: where it will sit and what it is about. */
 internal data class CommentDraft(val page: Int, val anchor: Pt, val target: Rect?, val quote: String, val text: TextAnchor? = null)
@@ -45,7 +46,7 @@ internal class CommentEditorState {
         private set
     var sidecar by mutableStateOf<List<SidecarThread>>(emptyList())
         private set
-    var sidecarFor: String? = null
+    var sidecarFor by mutableStateOf<String?>(null)
         private set
     var sidecarText: String = ""
 
@@ -80,7 +81,7 @@ internal fun Editor.pageComments(): List<PageComment> =
 internal fun Editor.commentRows(): List<CommentRow> =
     if (openIsMarkdown) {
         val text = comments.sidecarText
-        comments.sidecar.mapIndexed { i, t ->
+        comments.sidecar.takeIf { comments.sidecarFor == state.document.path }.orEmpty().mapIndexed { i, t ->
             val at = CommentAnchoring.locate(text, t.anchor)
             CommentRow(t.id, t.anchor.quote, t.messages, t.resolved, null, lost = at == null, order = at ?: Int.MAX_VALUE - i)
         }.sortedBy { it.order }
@@ -137,6 +138,7 @@ internal fun Editor.commentOnFlowSelection() {
 internal fun Editor.postDraft(textValue: String) {
     val draft = comments.draft ?: return
     if (textValue.isBlank() || readOnly) return
+    if (openIsMarkdown && (comments.sidecarFor == null || comments.sidecarFor != state.document.path)) return
     comments.draft = null
     val message = newMessage(textValue)
     if (openIsMarkdown) {
@@ -208,15 +210,26 @@ internal fun Editor.openComment(row: CommentRow) {
     }
 }
 
-private val sidecarLock = Any()
+private val sidecarLock = CommentSidecarStore.lockObject
+private val commentWrites = kotlinx.coroutines.sync.Mutex()
 
 /** Reads the open typed note's sidecar and re-anchors it against the text; called when the Comments tab shows. */
 internal suspend fun Editor.loadSidecar() {
     val uri = state.document.path ?: return
     if (!openIsMarkdown) return
     val text = liveFlow.plainText()
-    val threads = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        synchronized(sidecarLock) { CommentSidecarStore(appContext, markdownNotes).read(uri) }
+    val document = state.document
+    val version = comments.version
+    val threads = commentWrites.withLock {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            synchronized(sidecarLock) { CommentSidecarStore(appContext, markdownNotes).read(uri) }
+        }
+    }
+    if (state.document !== document || state.document.path != uri || comments.version != version) return
+    if (threads == null) {
+        comments.setSidecar(null, emptyList())
+        say(string(R.string.comment_read_failed))
+        return
     }
     val moved = CommentSidecar.reanchor(text, threads).map { it.first }
     comments.sidecarText = text
@@ -225,13 +238,18 @@ internal suspend fun Editor.loadSidecar() {
 
 private fun Editor.saveSidecar(threads: List<SidecarThread>) {
     val uri = state.document.path ?: return
+    if (comments.sidecarFor != uri) return
     // Anchors follow the text as it is now, so a later edit re-finds the quote by its context.
     val text = liveFlow.plainText()
     val fresh = CommentSidecar.reanchor(text, threads).map { it.first }
     comments.sidecarText = text
     comments.setSidecar(uri, fresh)
-    autosaveScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-        val ok = synchronized(sidecarLock) { CommentSidecarStore(appContext, markdownNotes).write(uri, fresh) }
+    autosaveScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+        val ok = commentWrites.withLock {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                synchronized(sidecarLock) { CommentSidecarStore(appContext, markdownNotes).write(uri, fresh) }
+            }
+        }
         if (!ok) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { say(string(R.string.comment_save_failed)) }
     }
 }

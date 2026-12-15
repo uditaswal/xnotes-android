@@ -4,6 +4,7 @@ import android.net.Uri
 import com.xnotes.core.calendar.CalendarEntry
 import com.xnotes.core.calendar.DateGather
 import com.xnotes.platform.TaskFolderSource
+import com.xnotes.platform.VaultFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -15,10 +16,12 @@ internal object CalendarScan {
 
     /** Every dated entry under [root]; stops early when the caller's coroutine is cancelled. */
     suspend fun scan(editor: Editor, root: String): List<CalendarEntry> = withContext(Dispatchers.IO) {
-        val source = TaskFolderSource(editor.appContext.contentResolver, Uri.parse(root))
+        val resolver = editor.appContext.contentResolver
+        val source = TaskFolderSource(resolver, Uri.parse(root))
         val out = ArrayList<CalendarEntry>()
         for (note in source.notes().take(MAX_NOTES)) {
             currentCoroutineContext().ensureActive()
+            if (VaultFiles.isSealed(resolver, note.uri) != false) continue
             out += DateGather.fromNote(note.uri, note.name, source.read(note))
         }
         out

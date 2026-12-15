@@ -38,6 +38,8 @@ import java.io.File
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -302,7 +304,7 @@ private enum class SearchPhase { IDLE, BUSY, DONE, FAILED }
 /**
  * A scan that is saved: Open it, or first Make searchable, which reads the words with the OCR
  * engine and keeps them beside the app's files keyed by the PDF's content, so they are found when
- * the note is opened and by search. The engine is optional; without it the button is not offered.
+ * the note is opened and by search. The engine is optional.
  */
 @Composable
 private fun ScanSavedDialog(name: String, pages: Int, pdf: File, onDone: () -> Unit, onOpen: () -> Unit) {
@@ -338,7 +340,7 @@ private fun ScanSavedDialog(name: String, pages: Int, pdf: File, onDone: () -> U
         text = text,
         onDismiss = onDone,
         foot = {
-            if (available && phase == SearchPhase.IDLE) {
+            if (available && (phase == SearchPhase.IDLE || phase == SearchPhase.FAILED)) {
                 SheetButton(stringResource(R.string.scan_make_searchable), Modifier.testTag("scan-searchable")) {
                     stop.set(false)
                     stopping = false
@@ -346,8 +348,11 @@ private fun ScanSavedDialog(name: String, pages: Int, pdf: File, onDone: () -> U
                     phase = SearchPhase.BUSY
                     scope.launch {
                         val read = withContext(Dispatchers.IO) {
+                            val job = currentCoroutineContext()
                             runCatching {
-                                ocr.run(pdf, PdfPageOps.contentHash(pdf), null, stop::get) { done, count -> progress = done to count }
+                                ocr.run(pdf, PdfPageOps.contentHash(pdf), isCancelled = { stop.get() || !job.isActive }) { done, count ->
+                                    progress = done to count
+                                }
                             }.getOrNull()
                         }
                         if (read == null) {
@@ -364,7 +369,11 @@ private fun ScanSavedDialog(name: String, pages: Int, pdf: File, onDone: () -> U
                 DialogButton(stringResource(R.string.scan_open), ButtonKind.CONFIRM, onClick = onOpen)
             }
         },
-    )
+    ) {
+        if (!available) {
+            Text(stringResource(R.string.pdf_tools_ocr_missing), color = LocalPalette.current.textDim.toComposeColor())
+        }
+    }
 }
 
 private const val MAX_PICKS = 20

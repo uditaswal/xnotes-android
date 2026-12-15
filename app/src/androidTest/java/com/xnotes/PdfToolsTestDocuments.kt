@@ -41,8 +41,23 @@ class PdfToolsTestDocuments : ContentProvider() {
         }
     }
 
-    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
-        ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
+    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+        // Share from a separate UID, just like an external app. Only serve these fixed fixtures.
+        val fixture = when (uri.path) {
+            "/fixtures/incoming.pdf" -> "text3.pdf"
+            "/fixtures/shared.png" -> "shared.png"
+            else -> return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.parseMode(mode))
+        }
+        require(mode == "r")
+        val app = requireNotNull(context)
+        val copy = File.createTempFile("fixture-", ".tmp", app.cacheDir)
+        try {
+            app.assets.open("fixtures/$fixture").use { input -> copy.outputStream().use { input.copyTo(it) } }
+            return ParcelFileDescriptor.open(copy, ParcelFileDescriptor.MODE_READ_ONLY)
+        } finally {
+            copy.delete()
+        }
+    }
 
     private fun file(uri: Uri): File {
         val id = DocumentsContract.getDocumentId(uri)
@@ -59,7 +74,7 @@ class PdfToolsTestDocuments : ContentProvider() {
         return File(requireNotNull(context).cacheDir, folder)
     }
 
-    override fun getType(uri: Uri) = "application/pdf"
+    override fun getType(uri: Uri) = if (uri.path == "/fixtures/shared.png") "image/png" else "application/pdf"
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0

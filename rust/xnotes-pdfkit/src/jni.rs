@@ -105,18 +105,12 @@ pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeAddFont(mut e
 
 /// `rects` is a JSON array of `[x0, y0, x1, y1]` in PDF user space.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeMarkRedaction(mut env: JNIEnv, _: JClass, handle: jlong, page: jint, rects: JString) -> jstring {
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeRedact(mut env: JNIEnv, _: JClass, handle: jlong, page: jint, rects: JString) -> jstring {
     let rects = read_string(&mut env, &rects);
     let json = guarded(|| {
         let rects: Vec<[f64; 4]> = serde_json::from_str(&rects?).map_err(|e| e.to_string())?;
-        unsafe { session(handle) }?.mark_redaction(page as usize, &rects)
+        unsafe { session(handle) }?.redact(page as usize, &rects)
     });
-    to_jstring(&mut env, json)
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeApplyRedactions(mut env: JNIEnv, _: JClass, handle: jlong) -> jstring {
-    let json = guarded(|| unsafe { session(handle) }?.apply_redactions());
     to_jstring(&mut env, json)
 }
 
@@ -131,6 +125,11 @@ pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeInsertBlankPa
 ) -> jstring {
     let json = guarded(|| unsafe { session(handle) }?.insert_blank_page(at as usize, width, height));
     to_jstring(&mut env, json)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeNeedsFullSave(_: JNIEnv, _: JClass, handle: jlong) -> jboolean {
+    unsafe { session(handle) }.map_or(true, |s| s.needs_full_save) as jboolean
 }
 
 #[unsafe(no_mangle)]

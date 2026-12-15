@@ -16,6 +16,14 @@ class SaveStampWiringTest {
         assertFalse("ExternalChange was removed; use changedUnderneath / changedSince", editor().contains("ExternalChange"))
     }
 
+    @Test fun sealedWritesKeepAStampAndCheckForConflicts() {
+        val editor = editor()
+        val write = editor.substringAfter("internal fun writeSealed(").substringBefore("internal fun rewriteNoteLock(")
+        assertTrue(write.contains("rememberStamp(uri)"))
+        assertTrue(editor.contains("knownSealedEnds[uri]?.let"))
+        assertTrue(editor.contains("knownSealedEnds.containsKey(target) || shouldLock(target)"))
+    }
+
     @Test fun markdownSaveNeverForksOnAFailedRead() {
         assertTrue(editor().contains("readMarkdownForSave"))
     }

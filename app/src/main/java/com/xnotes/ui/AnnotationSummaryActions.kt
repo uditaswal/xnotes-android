@@ -30,14 +30,10 @@ internal fun Editor.summariseAnnotations(options: AnnotationSummary.Options) {
     val pdfName = shownName ?: displayNameOf(pdfUri) ?: return
     val entries = AnnotationSummary.entries(pagesSnapshot())
     val count = AnnotationSummary.select(entries, options).size
-    if (count == 0) {
-        say(string(R.string.annotation_summary_none))
-        return
-    }
     autosaveScope.launch {
         val made = withContext(Dispatchers.IO) { runCatching { writeSummaryNote(pdfUri, pdfName, entries, options) }.getOrNull() }
         if (made == null) {
-            say(string(R.string.annotation_summary_failed))
+            say(string(if (count == 0) R.string.annotation_summary_none else R.string.annotation_summary_failed))
         } else {
             invalidateExplorerTree()
             say(string(R.string.annotation_summary_done, count), string(R.string.open) to { openInPane?.invoke(made) ?: tabs.open(made) })
@@ -57,12 +53,16 @@ private fun Editor.writeSummaryNote(
     val title = annotationSummaryTitle(pdfName)
     val existing = markdownNotes.children(tree, parent).firstOrNull { !it.folder && it.name.equals("$title.md", ignoreCase = true) }
     if (existing == null) {
+        if (AnnotationSummary.select(entries, options).isEmpty()) return null
         return createPlainMarkdown(tree.toString(), parent, title, AnnotationSummary.write(null, entries, pdfName, title, options))
     }
     val uri = existing.uri.toString()
     val source = markdownNotes.read(uri) ?: return null
     val text = AnnotationSummary.write(source.text, entries, pdfName, title, options)
-    return if (text == source.text || markdownNotes.write(uri, text, source.text)) uri else null
+    if (text == source.text) return uri
+    if (!markdownNotes.write(uri, text, source.text)) return null
+    com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
+    return uri
 }
 
 /**

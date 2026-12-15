@@ -26,7 +26,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.xnotes.canvas.CanvasView
 import com.xnotes.core.crypt.Vault
 import com.xnotes.platform.AppStorageDocumentsProvider
+import com.xnotes.platform.NoteSearchIndex
 import com.xnotes.platform.NoteSearchIndexer
+import com.xnotes.platform.VaultFiles
 import com.xnotes.platform.VaultSession
 import com.xnotes.platform.VaultSettings
 import com.xnotes.settings.ExplorerView
@@ -34,6 +36,8 @@ import com.xnotes.settings.LiveSettings
 import com.xnotes.settings.SettingsRepository
 import java.io.File
 import java.util.UUID
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -52,6 +56,12 @@ class VaultDeviceTest {
         val folder = File(AppStorageDocumentsProvider.rootDir(context), "vault-${UUID.randomUUID()}").apply { mkdir() }
         val name = "Vault fixture"
         val note = TestDocs.fixture("note.md").copyTo(File(folder, "$name.md"))
+        val noteUri = DocumentsContract.buildDocumentUriUsingTree(
+            appTree, "${DocumentsContract.getTreeDocumentId(appTree)}/${folder.name}/${note.name}",
+        ).toString()
+        val widget = context.getSharedPreferences("sticky_widget", android.content.Context.MODE_PRIVATE)
+        val pinKeys = setOf("pin_uri", "pin_id", "pin_page", "pin_text", "pin_color", "token")
+        val previousPin = widget.all.filterKeys { it in pinKeys }
         val tree = DocumentsContract.buildTreeDocumentUri(
             requireNotNull(appTree.authority), "${DocumentsContract.getTreeDocumentId(appTree)}/${folder.name}",
         ).toString()
@@ -90,6 +100,9 @@ class VaultDeviceTest {
                 compose.waitUntil(10_000) {
                     compose.onAllNodes(hasTestTag("explorer-thumbnail"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
                 }
+                // Seed a launcher snapshot using the same document through its wider tree grant.
+                widget.edit().putString("pin_uri", noteUri).putString("pin_id", "fixture")
+                    .putString("pin_text", "Private widget text").putString("token", "fixture").apply()
                 listedNote().performTouchInput { longClick(durationMillis = 800) }
                 click(R.string.vault_lock_entry)
                 awaitText(R.string.vault_password_again)
@@ -121,6 +134,11 @@ class VaultDeviceTest {
                 }
                 assertTrue(note.inputStream().use { Vault.isLocked(ByteArray(7).also { header -> it.read(header) }) })
                 assertTrue(indexer.search(tree, "Review draft").none { hit -> hit.name == note.name })
+                NoteSearchIndex(context).use { database ->
+                    assertTrue(database.search(tree, "Review draft").none { hit -> hit.name == note.name })
+                }
+                assertNull(widget.getString("pin_text", null))
+                assertNull(widget.getString("token", null))
                 compose.onNodeWithTag("explorer-thumbnail", useUnmergedTree = true).assertDoesNotExist()
                 if (compose.onAllNodesWithContentDescription(label(R.string.preferences)).fetchSemanticsNodes().isEmpty()) {
                     compose.onNodeWithContentDescription(label(R.string.show_sidebar)).performClick()
@@ -158,12 +176,38 @@ class VaultDeviceTest {
                 compose.onNodeWithTag("vault-lock-screen").assertDoesNotExist()
             }
         } finally {
+            widget.edit().apply {
+                for (key in pinKeys) remove(key)
+                for ((key, value) in previousPin) when (value) {
+                    is String -> putString(key, value)
+                    is Int -> putInt(key, value)
+                }
+            }.apply()
             VaultSession.lock()
             VaultSettings.setAutoLock(context, priorAutoLock)
             settings.save(previous)
             LiveSettings.set(previous)
             indexer.selectRoot(previous.browseRoot)
             folder.deleteRecursively()
+        }
+    }
+
+    @Test fun nativeTransfersRequireCiphertextInMarkedFolders() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tree = AppStorageDocumentsProvider.treeUri(context)
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        val dir = File(AppStorageDocumentsProvider.rootDir(context), "vault-transfer-${UUID.randomUUID()}").apply { mkdir() }
+        val lockedDir = File(dir, "Private").apply { mkdir() }
+        val destination = "$root/${dir.name}/${lockedDir.name}"
+        val note = TestDocs.fixture("note.md").copyTo(File(dir, "Move.md"))
+        val noteUri = DocumentsContract.buildDocumentUriUsingTree(tree, "$root/${dir.name}/${note.name}").toString()
+        try {
+            assertTrue(VaultFiles.setFolderLocked(context, tree.toString(), destination, true))
+            assertFalse(VaultFiles.allowsRawTransfer(context, tree.toString(), destination, noteUri, note.name, false))
+            Vault.fromKey(ByteArray(32)).use { note.writeBytes(it.lock(note.readBytes())) }
+            assertTrue(VaultFiles.allowsRawTransfer(context, tree.toString(), destination, noteUri, note.name, false))
+        } finally {
+            dir.deleteRecursively()
         }
     }
 

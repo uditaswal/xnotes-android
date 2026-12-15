@@ -80,7 +80,24 @@ internal class SheetSession(
     suspend fun input(index: Int, address: CellAddress): String =
         mutex.withLock { book.sheets[index][address]?.inputText().orEmpty() }
 
-    suspend fun entry(index: Int, address: CellAddress, input: String) = edit(index) { sheet ->
+    private class Draft(val index: Int, val address: CellAddress, val text: String)
+    private var pending: Draft? = null
+
+    fun draft(index: Int, address: CellAddress, text: String) {
+        pending = Draft(index, address, text)
+    }
+
+    fun editing(index: Int, address: CellAddress): Boolean =
+        pending?.let { it.index == index && it.address == address } == true
+
+    /** The keyboard Done action is optional. Navigation and exports must also keep the typed value. */
+    suspend fun commitDraft() {
+        val current = pending ?: return
+        entry(current.index, current.address, current.text)
+        if (pending === current) pending = null
+    }
+
+    private suspend fun entry(index: Int, address: CellAddress, input: String) = edit(index) { sheet ->
         val old = sheet[address]
         if (old?.inputText().orEmpty() == input) return@edit null
         val value = CellValue.input(input)

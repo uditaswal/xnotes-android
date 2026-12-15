@@ -39,16 +39,25 @@ internal fun lockEntries(
     scope: CoroutineScope,
     entries: List<BrowseEntry>,
     lock: Boolean,
+    confirmedFolderRemoval: Boolean = false,
     onDone: () -> Unit = {},
 ) {
     val tree = editor.browseRoot ?: return
     scope.launch {
         if (VaultSession.get(tree) == null) {
-            val again = { lockEntries(editor, context, scope, entries, lock, onDone) }
+            val again = { lockEntries(editor, context, scope, entries, lock, confirmedFolderRemoval, onDone) }
             val existing = withContext(Dispatchers.IO) { VaultFiles.hasKeyFile(context, tree) }
             if (editor.browseRoot != tree) return@launch
             editor.vaultPrompt = if (lock && !existing) VaultPrompt.Setup(again)
                 else VaultPrompt.Unlock(null, entries.singleOrNull()?.name, again)
+            return@launch
+        }
+        if (!lock && !confirmedFolderRemoval && entries.any { it.isDir }) {
+            editor.vaultPrompt = VaultPrompt.RemoveFolderLock {
+                if (editor.browseRoot == tree) {
+                    lockEntries(editor, context, scope, entries, lock = false, confirmedFolderRemoval = true, onDone = onDone)
+                }
+            }
             return@launch
         }
         var inherited = false
@@ -57,8 +66,14 @@ internal fun lockEntries(
                 val vault = VaultSession.borrow(tree) ?: return@withLock false
                 vault.use {
                     val supported = entries.filter(::vaultCanLock)
-                    fun rewrite(entry: BrowseEntry): Boolean =
-                        editor.rewriteNoteLock(entry.documentUri, vault, seal = lock)
+                    val sidecars = com.xnotes.platform.CommentSidecarStore(context, editor.markdownNotes)
+                    fun rewriteWithComments(entry: BrowseEntry, seal: Boolean): Boolean {
+                        fun change(protect: Boolean) = editor.rewriteNoteLock(entry.documentUri, vault, protect)
+                        return if (DocumentKind.ofName(entry.name) == DocumentKind.MARKDOWN)
+                            sidecars.changeProtection(entry.documentUri, vault, seal, ::change)
+                        else change(seal)
+                    }
+                    fun rewrite(entry: BrowseEntry) = rewriteWithComments(entry, lock)
                     var ok = supported.isNotEmpty()
                     for (entry in supported) {
                         val document = Uri.parse(entry.documentUri)
@@ -75,22 +90,23 @@ internal fun lockEntries(
                         }
                         val done = if (entry.isDir) {
                             val id = editor.browseDocId(entry.documentUri)
-                            val notes = editor.filesUnder(tree, id, recursive = true).files.filter(::vaultCanLock)
                             if (lock) {
                                 val marked = VaultFiles.setFolderLocked(context, tree, id, true)
                                 var sealed = marked
-                                if (marked) for (note in notes) {
-                                    if (!rewrite(note)) sealed = false
+                                if (marked) {
+                                    val notes = editor.filesUnder(tree, id, recursive = true).files.filter(::vaultCanLock)
+                                    for (note in notes) if (!rewrite(note)) sealed = false
                                 }
                                 sealed
                             } else {
+                                val notes = editor.filesUnder(tree, id, recursive = true).files.filter(::vaultCanLock)
                                 val sealed = notes.filter {
                                     VaultFiles.isLocked(context, it.documentUri) &&
                                         !VaultFiles.folderOrAncestorLocked(context, tree, it.parentDocId, excluding = id)
                                 }
                                 val opened = sealed.takeWhile(::rewrite)
                                 val removed = opened.size == sealed.size && VaultFiles.setFolderLocked(context, tree, id, false)
-                                if (!removed) opened.forEach { editor.rewriteNoteLock(it.documentUri, vault, seal = true) }
+                                if (!removed) opened.forEach { rewriteWithComments(it, true) }
                                 removed
                             }
                         } else rewrite(entry)

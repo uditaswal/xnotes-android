@@ -271,7 +271,7 @@ object PdfExports {
         oneAtATime.lock()
         try {
             val entry = store.get(key)?.takeIf { it.waits } ?: return true // drawn while this waited its turn
-            export(entry, onProgress, isCancelled)
+            export(entry, onProgress, isCancelled, explicit = true)
             return store.get(key)?.waits != true
         } finally {
             oneAtATime.unlock()
@@ -288,7 +288,7 @@ object PdfExports {
     }
 
     /** One export, start to finish; [oneAtATime] is held. */
-    private fun export(entry: PdfExportStore.Entry, onProgress: (Float) -> Unit, isCancelled: () -> Boolean) {
+    private fun export(entry: PdfExportStore.Entry, onProgress: (Float) -> Unit, isCancelled: () -> Boolean, explicit: Boolean = false) {
         val exporter = exporter ?: return
         val job = Job(entry.key, entry.name)
         current = job
@@ -299,7 +299,8 @@ object PdfExports {
             if (!temp.mkdirs()) return
             val note = File(dir, "note.xnote")
             val out = File(dir, "out.pdf")
-            val stopped = { job.cancel.get() || entry.key in held || isCancelled() }
+            // A deliberate share may export the open note. A later hold still cancels this job.
+            val stopped = { job.cancel.get() || (!explicit && entry.key in held) || isCancelled() }
             if (stopped()) return
             val taken = locked(entry.uri) { takeNote(entry, note) } ?: return
             val began = SystemClock.elapsedRealtime()
@@ -378,7 +379,7 @@ object PdfExports {
      * copy is seen whole, so one cut short is finished at the next launch. False when the copy did
      * not land.
      */
-    fun replace(uri: String, name: String, finished: File): Boolean {
+    fun replace(uri: String, name: String, finished: File, verifyContents: Boolean = false): Boolean {
         val key = keyOf(uri)
         val before = stampOf(uri)
         val oldEnd = runCatching {
@@ -391,12 +392,28 @@ object PdfExports {
             finished.delete()
         }
         store.stage(key, uri, name, PdfExportStore.Staged(staged.name, before.first, oldEnd))
-        if (!copyIn(uri, staged)) return false
+        if (!copyIn(uri, staged) || (verifyContents && !matchesProvider(uri, staged))) return false
         store.unstage(key)
         staged.delete()
         replaced(uri, name, before.second)
         return true
     }
+
+    /** A size match alone cannot confirm that a redacted replacement reached the provider. */
+    private fun matchesProvider(uri: String, staged: File): Boolean = runCatching {
+        val buffer = ByteArray(64 * 1024)
+        fun digest(input: java.io.InputStream): ByteArray {
+            val hash = MessageDigest.getInstance("SHA-256")
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) return hash.digest()
+                if (count == 0) throw java.io.IOException("No progress reading PDF")
+                hash.update(buffer, 0, count)
+            }
+        }
+        val expected = staged.inputStream().use { digest(it) }
+        app.contentResolver.openInputStream(Uri.parse(uri))?.use { expected.contentEquals(digest(it)) } == true
+    }.getOrDefault(false)
 
     private fun copyIn(uri: String, staged: File): Boolean = runCatching {
         copyOver(staged, COPY_BUFFER) { app.contentResolver.openOutputStream(Uri.parse(uri), "wt") } &&

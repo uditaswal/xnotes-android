@@ -1,11 +1,13 @@
 package com.xnotes.platform
 
+import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.xnotes.core.crypt.NewVault
 import com.xnotes.core.crypt.Vault
 import com.xnotes.core.crypt.VaultKeyFile
+import com.xnotes.core.util.DocumentKind
 import com.xnotes.core.util.copyOver
 import java.io.File
 
@@ -25,18 +27,23 @@ object VaultFiles {
     const val FOLDER_MARKER = ".xnotes-folder-lock"
 
     /** Whether the file at [uri] is a locked note. Reads only its first bytes. */
-    fun isLocked(context: Context, uri: String): Boolean = runCatching {
-        context.contentResolver.openInputStream(Uri.parse(uri))?.use { input ->
+    fun isLocked(context: Context, uri: String): Boolean =
+        isSealed(context.contentResolver, uri) == true
+
+    /** Null means the file could not be inspected. Background readers must keep its content hidden. */
+    internal fun isSealed(resolver: ContentResolver, uri: String): Boolean? = runCatching {
+        resolver.openInputStream(Uri.parse(uri))?.use { input ->
             val head = ByteArray(7)
             var n = 0
             while (n < head.size) {
                 val got = input.read(head, n, head.size - n)
-                if (got <= 0) break
+                if (got < 0) break
+                check(got > 0)
                 n += got
             }
             n == head.size && Vault.isLocked(head)
-        } ?: false
-    }.getOrDefault(false)
+        }
+    }.getOrNull()
 
     /** Stages both versions so a failed provider write can restore the original bytes. */
     internal fun rewriteNote(
@@ -46,7 +53,7 @@ object VaultFiles {
         seal: Boolean,
         temporaryDirectory: File,
         buffer: Int,
-    ): Boolean = runCatching {
+    ): Boolean = folderWrite {
         val resolver = context.contentResolver
         val target = Uri.parse(uri)
         val original = File.createTempFile("vault-original", ".tmp", temporaryDirectory)
@@ -69,6 +76,10 @@ object VaultFiles {
                     }
                 }.getOrDefault(false)
                 if (!written && opened) copyOver(original, buffer) { resolver.openOutputStream(target, "wt") }
+                if (written && seal) {
+                    StickyWidgetProvider.forgetPin(context, uri)
+                    runCatching { NoteSearchIndexer.forgetSealed(context, uri) }
+                }
                 written
             } finally {
                 updated.delete()
@@ -76,7 +87,7 @@ object VaultFiles {
         } finally {
             original.delete()
         }
-    }.getOrDefault(false)
+    } ?: false
 
     /** The library that granted access to a document. */
     fun treeOf(document: Uri): String? = runCatching {
@@ -201,8 +212,27 @@ object VaultFiles {
         }
     }
 
+    private val folderWrites = Any()
+
+    /** Keep the protection decision and the write together, preserving provider failures. */
+    internal fun <T> withFolderPolicy(write: () -> T): T = synchronized(folderWrites, write)
+
+    /** Orders a folder-marker change and a transfer so the transfer sees the active policy. */
+    internal fun <T> folderWrite(write: () -> T): T? = synchronized(folderWrites) {
+        runCatching(write).getOrNull()
+    }
+
+    /** A raw provider transfer into a marked folder must already carry sealed note bytes. */
+    internal fun allowsRawTransfer(context: Context, tree: String, parent: String, uri: String, name: String, folder: Boolean): Boolean {
+        if (!folderOrAncestorLocked(context, tree, parent)) return true
+        if (folder) return false
+        val kind = DocumentKind.ofName(name) ?: return true
+        return kind == DocumentKind.PDF ||
+            (treeOf(Uri.parse(uri)) == tree && isSealed(context.contentResolver, uri) == true)
+    }
+
     /** Marks or unmarks folder [folderDocId] as locked. IO. */
-    fun setFolderLocked(context: Context, tree: String, folderDocId: String, locked: Boolean): Boolean = runCatching {
+    fun setFolderLocked(context: Context, tree: String, folderDocId: String, locked: Boolean): Boolean = folderWrite {
         val treeUri = Uri.parse(tree)
         val existing = findChild(context, treeUri, folderDocId, FOLDER_MARKER, directory = false)
         when {
@@ -214,7 +244,7 @@ object VaultFiles {
                 DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(treeUri, existing))
             else -> true
         }
-    }.getOrDefault(false)
+    } ?: false
 
     private fun findChild(context: Context, tree: Uri, parentDocId: String, name: String, directory: Boolean): String? {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDocId)

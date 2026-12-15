@@ -28,13 +28,10 @@ import com.xnotes.ui.theme.toComposeColor
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** One OCR run at a time: the models are big and the engine is shared. */
-private val ocrLock = Mutex()
 
 private enum class OcrPhase { IDLE, BUSY, DONE, FAILED }
 
@@ -57,6 +54,7 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, allPages: Boolean, on
     val stop = remember { AtomicBoolean(false) }
     var stopping by remember { mutableStateOf(false) }
     val busy = phase == OcrPhase.BUSY
+    val canRun = (phase == OcrPhase.IDLE || phase == OcrPhase.FAILED) && available && target != null
 
     val status = when {
         phase == OcrPhase.FAILED -> stringResource(R.string.ocr_failed)
@@ -79,27 +77,27 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, allPages: Boolean, on
                     stopping = true
                     stop.set(true)
                 }
-                phase == OcrPhase.IDLE && available && target != null ->
+                canRun && target != null ->
                     ConfirmButtons(stringResource(R.string.ocr_run), close) {
                         val (file, pdfPage) = target
                         stop.set(false)
                         stopping = false
                         progress = 0 to 0
                         phase = OcrPhase.BUSY
+                        val source = editor.ocrSource
                         scope.launch {
                             val pages = withContext(Dispatchers.IO) {
-                                ocrLock.withLock {
-                                    runCatching {
-                                        ocr.run(file, PdfPageOps.contentHash(file), if (all) null else setOf(pdfPage), stop::get) { done, count ->
-                                            progress = done to count
-                                        }
-                                    }.getOrNull()
-                                }
+                                val job = currentCoroutineContext()
+                                runCatching {
+                                    ocr.run(file, PdfPageOps.contentHash(file), if (all) null else setOf(pdfPage),
+                                        isCancelled = { stop.get() || !job.isActive },
+                                    ) { done, count -> progress = done to count }
+                                }.getOrNull()
                             }
                             if (pages == null) {
                                 phase = OcrPhase.FAILED
                             } else {
-                                if (editor.pdfEditTarget(index)?.first == file) editor.applyOcrWords(pages)
+                                if (editor.ocrSource === source) editor.applyOcrWords(pages)
                                 words = if (all) pages.sumOf { it.size } else pages.getOrNull(pdfPage)?.size ?: 0
                                 phase = OcrPhase.DONE
                             }
@@ -109,7 +107,7 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, allPages: Boolean, on
             }
         },
     ) {
-        if (phase == OcrPhase.IDLE && available && target != null && editor.pageCount > 1) {
+        if (canRun && editor.pageCount > 1) {
             PdfPagesChoice(stringResource(R.string.ocr_scope_page), !all) { all = false }
             PdfPagesChoice(stringResource(R.string.ocr_scope_all), all) { all = true }
         }

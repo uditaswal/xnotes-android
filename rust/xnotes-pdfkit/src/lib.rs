@@ -29,7 +29,7 @@ const UNDO_DEPTH: usize = 32;
 /// One open PDF: the current document and the states before each edit.
 pub struct Session {
     doc: Document,
-    undo: Vec<Document>,
+    undo: Vec<(Document, bool)>,
     /// Set by a redaction: the next save must rewrite the whole file, so that the removed content
     /// isn't still in an earlier revision.
     needs_full_save: bool,
@@ -150,20 +150,20 @@ impl Session {
         self.change(|doc| pdfcraft_edit::text::register_text_font(doc, page, bytes).map_err(|e| e.to_string()))
     }
 
-    /// Mark `rects` (`[x0, y0, x1, y1]`, user space) of `page` for redaction. Nothing is removed
-    /// until [`Session::apply_redactions`].
-    pub fn mark_redaction(&mut self, page: usize, rects: &[[f64; 4]]) -> Result<(), String> {
+    /// Apply the marked areas of one page in one edit, so undo restores the page without leaving
+    /// behind redaction annotations. The next save rewrites the whole file.
+    pub fn redact(&mut self, page: usize, rects: &[[f64; 4]]) -> Result<Redacted, String> {
         use pdfcraft_annot::{Meta, NewAnnotation, Shape, Style, add_annotation, rect_quad};
+        if rects.is_empty() {
+            return Err("No areas marked for redaction".into());
+        }
         let shape = Shape::Redact { quads: rects.iter().map(|r| rect_quad(*r)).collect(), overlay: String::new(), look: Default::default() };
         let style = Style::default_for(&shape);
         let new = NewAnnotation { page, shape, style, contents: String::new(), author: String::new() };
-        self.change(|doc| add_annotation(doc, &new, &Meta::default()).map(|_| ()).map_err(|e| e.to_string()))
-    }
-
-    /// Remove for good everything under the redaction marks: text, image pixels, paths, and the
-    /// annotations and form fields there. The next save rewrites the whole file.
-    pub fn apply_redactions(&mut self) -> Result<Redacted, String> {
-        let report = self.change(|doc| pdfcraft_redact::apply(doc, None).map_err(|e| e.to_string()))?;
+        let report = self.change(|doc| {
+            add_annotation(doc, &new, &Meta::default()).map_err(|e| e.to_string())?;
+            pdfcraft_redact::apply(doc, Some(&[page])).map_err(|e| e.to_string())
+        })?;
         self.needs_full_save = true;
         Ok(Redacted {
             marks: report.marks,
@@ -183,8 +183,9 @@ impl Session {
     /// Go back one edit; false when there is none.
     pub fn undo(&mut self) -> bool {
         match self.undo.pop() {
-            Some(doc) => {
+            Some((doc, needs_full_save)) => {
                 self.doc = doc;
+                self.needs_full_save = needs_full_save;
                 true
             }
             None => false,
@@ -207,7 +208,7 @@ impl Session {
         if self.undo.len() == UNDO_DEPTH {
             self.undo.remove(0);
         }
-        self.undo.push(before);
+        self.undo.push((before, self.needs_full_save));
         Ok(out)
     }
 }

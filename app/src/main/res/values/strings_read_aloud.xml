@@ -18,4 +18,5 @@
     <string name="read_aloud_channel">Reading aloud</string>
     <string name="read_aloud_notice_title">Reading aloud</string>
     <string name="read_aloud_settings_missing">Could not open the text-to-speech settings.</string>
+    <string name="read_aloud_start_failed">Could not start playback. Return to the note and try again.</string>
 </resources>

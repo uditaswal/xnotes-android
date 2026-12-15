@@ -11,9 +11,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.xnotes.platform.PdfOcr
 import com.xnotes.ui.Editor
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,10 +30,9 @@ class OcrLiveDeviceTest {
     @get:Rule val ui = createAndroidComposeRule<EditorActivity>()
 
     @Test fun recognisedWordsAreFoundBySearch() {
+        assumeTrue(PdfOcr(ui.activity).available())
         val editor = openScanned()
-        ui.onNodeWithContentDescription(label(R.string.pdf_tools_title)).performClick()
-        ui.onNodeWithTag("pdf-tools-tiles").assertExists()
-        ui.onNodeWithText(label(R.string.pdf_tools_ocr)).performScrollTo().performClick()
+        tapRecogniseText()
         ui.onNodeWithText(label(R.string.ocr_run)).performClick()
         ui.waitUntil(timeoutMillis = 180_000) {
             ui.onAllNodesWithText(label(R.string.ocr_nothing)).fetchSemanticsNodes().isNotEmpty() ||
@@ -43,6 +45,20 @@ class OcrLiveDeviceTest {
         }
         ui.waitUntil(timeoutMillis = 30_000) { ui.runOnIdle { editor.searchResults?.done == true } }
         ui.runOnIdle { assertTrue("no hit for the recognised word", (editor.searchResults?.count ?: 0) > 0) }
+    }
+
+    @Test fun missingModelsAreExplainedWhenOpeningRecogniseText() {
+        assumeFalse(PdfOcr(ui.activity).available())
+        openScanned()
+        tapRecogniseText()
+        ui.onNodeWithText(label(R.string.pdf_tools_ocr_missing)).assertExists()
+        ui.onNodeWithText(label(R.string.ocr_run)).assertDoesNotExist()
+    }
+
+    private fun tapRecogniseText() {
+        ui.onNodeWithContentDescription(label(R.string.pdf_tools_title)).performClick()
+        ui.onNodeWithTag("pdf-tools-tiles").assertExists()
+        ui.onNodeWithText(label(R.string.pdf_tools_ocr)).performScrollTo().performClick()
     }
 
     private fun openScanned(): Editor {

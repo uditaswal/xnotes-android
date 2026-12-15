@@ -33,6 +33,17 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
     private val sources = HashMap<String, String>()
     private val loading = HashSet<String>()
     private var shownCaretPara = -1
+    private var owner: String? = null
+    private var generation = 0L
+
+    private fun checkOwner() {
+        if (owner == editor.shownUri) return
+        owner = editor.shownUri
+        generation++
+        cache.clear()
+        sources.clear()
+        loading.clear()
+    }
 
     /** Opens a note beside this one; installed by the screen around the editor. */
     var openBeside: ((String) -> Unit)? = null
@@ -85,6 +96,7 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
     // --- reading ---
 
     override fun resolve(ref: Embeds.Ref, trail: List<String>): EmbedContent {
+        checkOwner()
         cache[ref.key]?.let { return it }
         if (loading.add(ref.key)) read(ref)
         return EmbedContent.Loading
@@ -92,17 +104,21 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
 
     /** Reads every embed shown again; ones that came out the same keep what they had. */
     fun refresh() {
-        val keys = cache.keys.toList()
-        for (key in keys) {
-            val ref = editor.flowText.surface.flow.paragraphs.firstNotNullOfOrNull { Embeds.parse(it.plainText())?.takeIf { r -> r.key == key } }
-                ?: run { cache.remove(key); sources.remove(key); null }
-            if (ref != null && loading.add(key)) read(ref)
-        }
+        checkOwner()
+        if (cache.isEmpty()) return
+        val shown = editor.flowText.surface.flow.paragraphs.mapNotNull { Embeds.parse(it.plainText()) }.associateBy { it.key }
+        val removed = cache.keys.retainAll(shown.keys)
+        sources.keys.retainAll(shown.keys)
+        for ((key, ref) in shown) if (key in cache && loading.add(key)) read(ref)
+        if (removed && editor.openIsMarkdown) editor.republishFlow(invalidate = true)
     }
 
     private fun read(ref: Embeds.Ref) {
+        val request = generation
         editor.autosaveScope.launch {
             val found = withContext(Dispatchers.IO) { runCatching { load(ref) }.getOrNull() }
+            checkOwner()
+            if (generation != request) return@launch
             loading.remove(ref.key)
             val (content, text) = found ?: (EmbedContent.Missing to null)
             val old = cache[ref.key]
@@ -122,16 +138,14 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
         val uri = note.destination
         return when (ref.kind) {
             Embeds.Kind.NOTE -> {
-                val file = Uri.decode(uri).substringAfterLast('/').lowercase()
-                if (!file.endsWith(".md") && !file.endsWith(".markdown")) return EmbedContent.Unsupported to null
                 val source = editor.markdownNotes.read(uri) ?: return EmbedContent.Unsupported to null
                 val section = Embeds.section(source.body, ref) ?: return EmbedContent.Missing to null
                 val paragraphs = MarkdownParser.parse(section, portable = true)
                 editor.markdownNotes.loadFlowImages(uri, paragraphs)
                 EmbedContent.Body(paragraphs) to section
             }
-            Embeds.Kind.IMAGE -> imageBody(uri)?.let { it to uri } ?: (EmbedContent.Unsupported to null)
-            Embeds.Kind.PDF -> pdfBody(uri, ref.page ?: 1)?.let { it to "$uri#${ref.page}" } ?: (EmbedContent.Unsupported to null)
+            Embeds.Kind.IMAGE -> imageBody(uri)?.let { it to null } ?: (EmbedContent.Unsupported to null)
+            Embeds.Kind.PDF -> pdfBody(uri, ref.page ?: 1)?.let { it to null } ?: (EmbedContent.Unsupported to null)
         }
     }
 
@@ -139,7 +153,7 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
 
     private fun imageBody(uri: String): EmbedContent.Body? {
         val resolver = editor.appContext.contentResolver
-        val image = readFlowImage(workDir(), AndroidImageCodec()) { resolver.openInputStream(Uri.parse(uri)) } ?: return null
+        val image = readFlowImage(workDir(), AndroidImageCodec(), editor.markdownNotes::copyLimited) { resolver.openInputStream(Uri.parse(uri)) } ?: return null
         return pictureBody(image)
     }
 
@@ -152,16 +166,22 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
         val temp = File.createTempFile("embed", ".pdf", workDir())
         val png = File.createTempFile("embed", ".png", workDir())
         try {
-            resolver.openInputStream(Uri.parse(uri))?.use { input -> temp.outputStream().use { input.copyTo(it) } } ?: return null
+            resolver.openInputStream(Uri.parse(uri))?.use { input -> temp.outputStream().use { editor.markdownNotes.copyLimited(input, it) } } ?: return null
             val source = PdfSource.create(temp) ?: return null
             try {
-                val index = (page - 1).coerceIn(0, source.pageCount - 1)
+                if (page !in 1..source.pageCount) return null
+                val index = page - 1
                 val (w, h) = source.pageSizePoints(index) ?: return null
-                val width = PAGE_PX
-                val height = (width * h / w).toInt().coerceAtLeast(1)
+                if (!w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) return null
+                val scale = minOf(PAGE_PX / w.toDouble(), MAX_HEIGHT / h.toDouble())
+                val width = (scale * w).toInt().coerceIn(1, PAGE_PX)
+                val height = (scale * h).toInt().coerceIn(1, MAX_HEIGHT)
                 val surface = source.renderPage(index, width, height) ?: return null
-                png.outputStream().use { surface.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                surface.recycle()
+                try {
+                    png.outputStream().use { check(surface.bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                } finally {
+                    surface.recycle()
+                }
             } finally {
                 source.close()
             }
@@ -176,11 +196,18 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
     // --- finding ---
 
     suspend fun noteFor(ref: Embeds.Ref): WikiNote? {
-        val notes = editor.folderWikiNotes()
-        if (ref.kind == Embeds.Kind.NOTE) {
-            return notes.firstOrNull { it.name.equals(ref.name, true) || it.name.equals(ref.target, true) }
+        val origin = editor.shownUri ?: return null
+        val target = ref.target
+        val file = if (ref.kind == Embeds.Kind.NOTE && !target.endsWith(".md", true) &&
+            !target.endsWith(".markdown", true)) "$target.md" else target
+        // Images are absent from the explorer's document list. Resolve real sibling names and
+        // attachment paths through SAF, whose document IDs need not contain the filename.
+        return withContext(Dispatchers.IO) {
+            val uri = editor.markdownNotes.relativeUri(origin, file, ignoreCase = true)
+                ?: editor.markdownNotes.relativeUri(origin, Uri.encode(file, "/"), ignoreCase = true)
+                ?: return@withContext null
+            WikiNote(ref.name, uri.toString())
         }
-        return notes.firstOrNull { Uri.decode(it.destination).substringAfterLast('/').substringAfterLast(':').equals(ref.target, true) }
     }
 
     /** The headings of the note called [name], for a picker; empty when it cannot be read. */
@@ -231,5 +258,6 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
 
     private companion object {
         const val PAGE_PX = 1000
+        const val MAX_HEIGHT = 2400
     }
 }

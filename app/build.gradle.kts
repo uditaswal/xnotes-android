@@ -135,15 +135,22 @@ val buildRustPdfKit by tasks.registering(Exec::class) {
     val rustDir = rootProject.file("rust")
     val out = layout.buildDirectory.dir("rustJniLibs")
     workingDir = rustDir
+    inputs.property("abis", rustAbis)
+    inputs.file(rustDir.resolve("Cargo.lock"))
     inputs.dir(rustDir.resolve("xnotes-pdfkit/src"))
     inputs.files(rustDir.resolve("Cargo.toml"), rustDir.resolve("xnotes-pdfkit/Cargo.toml"))
     outputs.dir(out)
     val abiArgs = rustAbis.flatMap { listOf("-t", it) }
-    commandLine(listOf("cargo", "ndk") + abiArgs + listOf("-o", out.get().asFile.absolutePath, "build", "--release", "-j", "2"))
+    commandLine(listOf("cargo", "ndk") + abiArgs + listOf("-o", out.get().asFile.absolutePath, "build", "--release", "--locked", "-j", "2"))
     isIgnoreExitValue = false
     onlyIf {
         val found = runCatching { ProcessBuilder("cargo", "ndk", "--version").start().waitFor() == 0 }.getOrDefault(false)
-        if (!found) logger.warn("cargo-ndk not found: building without PDF text editing")
+        if (!found) {
+            check(!out.get().asFile.walkTopDown().any { it.name == "libxnotes_pdfkit.so" }) {
+                "Cannot package an old PDF engine. Restore cargo-ndk or clean the generated rustJniLibs directory."
+            }
+            logger.warn("cargo-ndk not found: PDF editing, forms, compression and OCR will be unavailable")
+        }
         found
     }
 }

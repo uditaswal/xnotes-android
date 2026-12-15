@@ -7,4 +7,9 @@
     <string name="kind_spreadsheets">Spreadsheets</string>
     <string name="new_sheet_menu">New spreadsheet</string>
     <string name="new_sheet">New spreadsheet</string>
+    <string name="sheet_open_failed">Could not open this spreadsheet. Check the file and folder access.</string>
+    <string name="sheet_save_failed">Could not save this spreadsheet</string>
+    <string name="sheet_keep_open">Your changes are still open. Check folder access and tap Done to try again. Discard closes without saving.</string>
+    <string name="sheet_keep_editing">Keep editing</string>
+    <string name="sheet_fill_too_large">Fill up to 20,000 cells at a time.</string>
 </resources>

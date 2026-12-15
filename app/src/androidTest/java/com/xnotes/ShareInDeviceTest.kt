@@ -7,7 +7,6 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.core.content.FileProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -60,10 +59,11 @@ class ShareInDeviceTest {
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     private fun saveShare(intent: Intent) {
-        ActivityScenario.launch<ShareReceiverActivity>(intent).use {
+        ActivityScenario.launch<ShareReceiverActivity>(intent).use { activity ->
             compose.waitUntil(15_000) { compose.onAllNodesWithText(label(R.string.share_in_title)).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(label(R.string.share_in_inbox)).assertExists()
             compose.onNodeWithText(label(R.string.save)).performClick()
+            compose.waitUntil(15_000) { activity.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
         }
     }
 
@@ -81,15 +81,39 @@ class ShareInDeviceTest {
         }
     }
 
+    @Test fun aSenderCannotUsePrivateAppUrisAsIncomingFiles() {
+        for (authority in listOf("documents", "fileprovider")) {
+            val uri = Uri.parse("content://${context.packageName}.$authority/private.pdf")
+            val intent = Intent(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
+            assertTrue(runCatching { com.xnotes.platform.SharedPayload.from(context, intent) }.exceptionOrNull() is IllegalArgumentException)
+        }
+    }
+
+    @Test fun justSaveCopiesOnlyThePdfToTheNotesFolder() {
+        inFolder { folder ->
+            val source = TestDocs.fixture("text3.pdf")
+            val uri = Uri.parse("content://com.xnotes.pdf-tools-test/fixtures/incoming.pdf")
+            val intent = Intent(context, ShareReceiverActivity::class.java)
+                .setAction(Intent.ACTION_SEND).setType("application/pdf").putExtra(Intent.EXTRA_STREAM, uri)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            ActivityScenario.launch<ShareReceiverActivity>(intent).use { activity ->
+                compose.waitUntil(15_000) {
+                    compose.onAllNodesWithText(label(R.string.share_in_notes_folder)).fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithText(label(R.string.share_in_just_save)).performClick()
+                compose.waitUntil(15_000) { activity.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+                assertTrue(File(folder, "incoming.pdf").readBytes().contentEquals(source.readBytes()))
+                assertTrue(!File(folder, "Inbox.md").exists())
+            }
+        }
+    }
+
     @Test fun sharedPictureIsSavedToAttachmentsAndEmbedded() {
         inFolder { folder ->
-            // The app's file provider only serves its cache `share/` folder, so stage the fixture there.
-            val picture = File(context.cacheDir, "share/shared.png").also { it.parentFile?.mkdirs() }
-            TestDocs.fixture("shared.png").copyTo(picture, overwrite = true)
-            val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", picture)
+            val uri = Uri.parse("content://com.xnotes.pdf-tools-test/fixtures/shared.png")
             val intent = Intent(context, ShareReceiverActivity::class.java)
                 .setAction(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             saveShare(intent)
             val inbox = File(folder, "Inbox.md")
             compose.waitUntil(15_000) { inbox.exists() && inbox.readText().contains("![](attachments/") }

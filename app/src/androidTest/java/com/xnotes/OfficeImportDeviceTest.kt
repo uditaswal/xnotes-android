@@ -4,6 +4,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -93,6 +94,21 @@ class OfficeImportDeviceTest {
             compose.onNodeWithText(label(R.string.sheet_close)).performClick()
             compose.waitUntil(10_000) { File(folder, "sample.xsheet").exists() }
             compose.waitUntil(10_000) { File(folder, "sample.xsheet").readText().contains("\"frozen\":1") }
+        }
+    }
+
+    @Test fun backKeepsTheUnsubmittedFormulaBarEdit() {
+        inFolder { scenario, folder ->
+            offer(scenario, "sample.xlsx")
+            val first = hasSetTextAction() and hasText("6")
+            compose.waitUntil(30_000) { compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(first).performTextReplacement("pending edit")
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            androidx.test.espresso.Espresso.pressBack()
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithTag("sheet-screen").fetchSemanticsNodes().isEmpty() &&
+                    File(folder, "sample.xsheet").readText().contains("pending edit")
+            }
         }
     }
 

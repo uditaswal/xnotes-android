@@ -58,4 +58,5 @@
     <string name="vault_auto_5">After 5 minutes of inactivity</string>
     <string name="vault_auto_15">After 15 minutes of inactivity</string>
     <string name="vault_auto_background">When leaving the app</string>
+    <string name="vault_remove_folder_warning">Removing a folder lock also decrypts notes you locked individually inside it. Notes inside other locked subfolders stay locked. Continue?</string>
 </resources>

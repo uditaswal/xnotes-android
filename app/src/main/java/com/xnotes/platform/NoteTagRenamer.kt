@@ -38,10 +38,8 @@ internal class NoteTagRenamer(
     fun apply(plan: Plan): Boolean {
         val done = ArrayList<Change>()
         for (change in plan.changes) {
-            // A note edited since the plan was made is left alone rather than overwritten.
-            val now = store.read(change.uri)?.text
-            if (now != change.before || !store.write(change.uri, change.after, previous = change.before)) {
-                restore(done)
+            if (!store.write(change.uri, change.after, previous = change.before)) {
+                restore(done.asReversed())
                 return false
             }
             done.add(change)
@@ -50,8 +48,8 @@ internal class NoteTagRenamer(
         return true
     }
 
-    /** Puts every note of [plan] back as it was. IO. */
-    fun undo(plan: Plan): Boolean = restore(plan.changes)
+    /** Restores the notes in [plan] that still match the applied rename. IO. */
+    fun undo(plan: Plan): Boolean = restore(plan.changes.asReversed())
 
     private fun restore(changes: List<Change>): Boolean {
         var all = true

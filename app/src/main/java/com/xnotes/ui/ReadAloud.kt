@@ -21,6 +21,9 @@ import com.xnotes.core.search.SearchTarget
 import com.xnotes.core.search.SearchText
 import com.xnotes.platform.AndroidSpeechEngine
 import com.xnotes.platform.ReadAloudService
+import com.xnotes.platform.VaultFiles
+import com.xnotes.platform.VaultSession
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,6 +56,8 @@ internal object ReadAloud {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var loader: Job? = null
+    private var vaultWatch: Job? = null
+    private var privateReading = false
     private var player: ReadAloudPlayer? = null
     private var owner: Editor? = null
     private var ownerDocument: Any? = null
@@ -90,7 +95,8 @@ internal object ReadAloud {
     fun notice(): ReadAloudService.Notice? {
         val p = player ?: return null
         val s = p.current ?: return null
-        return ReadAloudService.Notice(owner?.title.orEmpty(), s.text, p.playing)
+        return if (privateReading) ReadAloudService.Notice("", "", p.playing)
+        else ReadAloudService.Notice(owner?.title.orEmpty(), s.text, p.playing)
     }
 
     /** Starts reading [editor]'s note from [from], in place of any reading before. */
@@ -123,7 +129,20 @@ internal object ReadAloud {
         }
         val mine = ArrayList<ReadBlock>()
         blocks = mine
+        val uri = editor.shownUri
         loader = scope.launch {
+            if (uri != null && withContext(Dispatchers.IO) { VaultFiles.isLocked(editor.appContext, uri) }) {
+                privateReading = true
+                val tree = VaultFiles.treeOf(android.net.Uri.parse(uri))
+                if (tree == null || VaultSession.get(tree) == null) {
+                    stop()
+                    return@launch
+                }
+                vaultWatch = scope.launch {
+                    VaultSession.unlockedRoot.first { it != tree }
+                    if (owner === editor) stop()
+                }
+            }
             val sentences = ArrayList<ReadSentence>()
 
             /** Takes in the text of pages [from, to), as blocks and their sentences. Returns the new sentences. */
@@ -163,7 +182,13 @@ internal object ReadAloud {
             made.expectMore = next < pageCount
             player = made
             made.start(sentences.toList(), at)
-            ReadAloudService.start(editor.appContext)
+            try {
+                ReadAloudService.start(editor.appContext)
+            } catch (_: RuntimeException) {
+                stop()
+                editor.say(editor.appContext.getString(R.string.read_aloud_start_failed))
+                return@launch
+            }
             while (next < pageCount && owner === editor) {
                 val to = minOf(pageCount, next + MORE_PAGES)
                 val fresh = take(next, to)
@@ -188,6 +213,9 @@ internal object ReadAloud {
     fun stop() {
         loader?.cancel()
         loader = null
+        vaultWatch?.cancel()
+        vaultWatch = null
+        privateReading = false
         val ed = owner
         val p = player
         player = null

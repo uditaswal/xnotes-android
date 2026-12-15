@@ -14,18 +14,33 @@ import com.xnotes.R
 import com.xnotes.core.model.StickyColor
 import com.xnotes.core.model.StickyItem
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 internal data class StickyWidgetLink(val uri: String, val stickyId: String? = null, val page: Int? = null)
 
 open class StickyWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        manager.updateAppWidget(ids, views(context))
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                synchronized(pinLock) {
+                    val prefs = store(context)
+                    val pinned = prefs.getString(PIN_URI, null)
+                    if (pinned != null && !canSnapshot(context, Uri.parse(pinned))) clearPin(prefs)
+                    manager.updateAppWidget(ids, views(context))
+                }
+            } finally {
+                pending.finish()
+            }
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == UNPIN) {
             synchronized(pinLock) {
-                store(context).edit().remove(PIN_URI).remove(PIN_ID).remove(PIN_PAGE).remove(PIN_TEXT).remove(PIN_COLOR).apply()
+                clearPin(store(context))
                 refresh(context)
             }
         } else {
@@ -66,11 +81,26 @@ open class StickyWidgetProvider : AppWidgetProvider() {
         }
 
         private fun canSnapshot(context: Context, uri: Uri): Boolean = runCatching {
-            val readable = context.contentResolver.openInputStream(uri)?.use { true } ?: false
-            if (!readable || VaultFiles.isLocked(context, uri.toString())) return false
+            if (VaultFiles.isSealed(context.contentResolver, uri.toString()) != false) return false
             val tree = VaultFiles.treeOf(uri) ?: return true
             VaultFiles.ancestors(context, tree, uri).none { VaultFiles.folderIsLocked(context, tree, it) }
         }.getOrDefault(false)
+
+        /** Remove the persistent snapshot as soon as a note is sealed locally. */
+        internal fun forgetPin(context: Context, uri: String) {
+            synchronized(pinLock) {
+                val prefs = store(context)
+                val pinned = prefs.getString(PIN_URI, null) ?: return
+                if (PdfExports.keyOf(pinned) != PdfExports.keyOf(uri)) return
+                clearPin(prefs)
+                runCatching { refresh(context) }
+            }
+        }
+
+        private fun clearPin(prefs: SharedPreferences) {
+            prefs.edit().remove(TOKEN).remove(PIN_URI).remove(PIN_ID).remove(PIN_PAGE)
+                .remove(PIN_TEXT).remove(PIN_COLOR).apply()
+        }
 
         /** Update the launcher snapshot when an open document edits or removes its pinned note. */
         internal fun sync(context: Context, uri: String?, allowed: Boolean, find: (String) -> Pair<Int?, StickyItem>?) {
@@ -81,7 +111,7 @@ open class StickyWidgetProvider : AppWidgetProvider() {
                 val id = prefs.getString(PIN_ID, null) ?: return
                 val pin = if (allowed) find(id) else null
                 if (pin == null) {
-                    prefs.edit().remove(PIN_URI).remove(PIN_ID).remove(PIN_PAGE).remove(PIN_TEXT).remove(PIN_COLOR).apply()
+                    clearPin(prefs)
                 } else {
                     val (page, item) = pin
                     val text = item.content.text.take(320)
