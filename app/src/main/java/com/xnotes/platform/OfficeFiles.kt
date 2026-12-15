@@ -11,6 +11,7 @@ import com.xnotes.core.ooxml.OfficeDocx
 import com.xnotes.core.ooxml.OfficeXlsx
 import com.xnotes.core.sheet.SheetBook
 import com.xnotes.core.sheet.SheetJson
+import com.xnotes.core.util.copyOver
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -39,13 +40,14 @@ internal class OfficeFiles(private val context: Context) {
     fun name(uri: Uri): String? = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null }
 
-    fun readSheet(uri: Uri): SheetBook = read(uri) { SheetJson.read(text(it)) }
+    fun readSheet(uri: Uri): Pair<SheetBook, Boolean> =
+        readWithProtection(uri) { input, sealed -> SheetJson.read(text(input)) to sealed }
 
     fun saveSheet(uri: Uri, book: SheetBook, sealed: Boolean) {
         val vault = if (sealed || VaultFiles.isLocked(context, uri.toString())) {
             VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked()
         } else null
-        staged(uri) { out -> writePlainOrSealed(out, vault) { it.write(SheetJson.write(book).toByteArray()) } }
+        staged(uri, preserveOriginal = true) { out -> writePlainOrSealed(out, vault) { it.write(SheetJson.write(book).toByteArray()) } }
         NoteSearchIndexer.saved(context, uri.toString())
     }
 
@@ -99,7 +101,7 @@ internal class OfficeFiles(private val context: Context) {
     /** Replaces the text of the note at [uri], sealed again when it is locked. */
     fun saveText(uri: Uri, text: String) {
         val vault = if (VaultFiles.isLocked(context, uri.toString())) VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked() else null
-        staged(uri) { out -> writePlainOrSealed(out, vault) { it.write(text.toByteArray()) } }
+        staged(uri, preserveOriginal = true) { out -> writePlainOrSealed(out, vault) { it.write(text.toByteArray()) } }
         NoteSearchIndexer.saved(context, uri.toString())
     }
 
@@ -131,11 +133,38 @@ internal class OfficeFiles(private val context: Context) {
         }
     }
 
-    private fun staged(uri: Uri, write: (OutputStream) -> Unit) {
+    private fun staged(uri: Uri, preserveOriginal: Boolean = false, write: (OutputStream) -> Unit) {
         val temp = File.createTempFile("office-", ".tmp", context.cacheDir)
         try {
             temp.outputStream().use(write)
-            temp.inputStream().use { input -> checkNotNull(resolver.openOutputStream(uri, "wt")).use { input.copyTo(it) } }
+            if (!preserveOriginal) {
+                check(copyOver(temp, 64 * 1024) { resolver.openOutputStream(uri, "wt") })
+                return
+            }
+            // SAF truncates on open. Keep the original bytes, including encryption, until close succeeds.
+            val original = File.createTempFile("office-original-", ".tmp", context.cacheDir)
+            try {
+                checkNotNull(resolver.openInputStream(uri)).use { input ->
+                    original.outputStream().use { input.copyTo(it) }
+                }
+                fun isSealed(file: File): Boolean = file.length() >= 7 && file.inputStream().use { input ->
+                    val header = ByteArray(7)
+                    java.io.DataInputStream(input).readFully(header)
+                    Vault.isLocked(header)
+                }
+                check(!isSealed(original) || isSealed(temp))
+                var opened = false
+                try {
+                    check(copyOver(temp, 64 * 1024) {
+                        resolver.openOutputStream(uri, "wt")?.also { opened = true }
+                    })
+                } catch (failure: Exception) {
+                    if (opened) runCatching { copyOver(original, 64 * 1024) { resolver.openOutputStream(uri, "wt") } }
+                    throw failure
+                }
+            } finally {
+                original.delete()
+            }
         } finally {
             temp.delete()
         }
@@ -146,6 +175,9 @@ internal class OfficeFiles(private val context: Context) {
     }
 
     internal fun <T> read(uri: Uri, read: (InputStream) -> T): T =
+        readWithProtection(uri) { input, _ -> read(input) }
+
+    private fun <T> readWithProtection(uri: Uri, read: (InputStream, Boolean) -> T): T =
         checkNotNull(resolver.openInputStream(uri)).buffered().use { input ->
             input.mark(8)
             val head = ByteArray(7)
@@ -156,8 +188,8 @@ internal class OfficeFiles(private val context: Context) {
                 size += count
             }
             input.reset()
-            if (size != head.size || !Vault.isLocked(head)) read(input)
-            else (VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked()).unlockingStream(input).use(read)
+            if (size != head.size || !Vault.isLocked(head)) read(input, false)
+            else (VaultSession.get(VaultFiles.treeOf(uri)) ?: throw OfficeVaultLocked()).unlockingStream(input).use { read(it, true) }
         }
 
     private fun text(input: InputStream): String {
