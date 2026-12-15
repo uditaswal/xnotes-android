@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- The infinite canvas renders on GLES 3.0. Not required: the paged notebook does not use
          it, so a device without it keeps the rest of the app. -->
@@ -33,9 +34,14 @@
         </intent>
     </queries>
 
-    <!-- Left to right in every locale: the chrome places menus and overlays by screen coordinates. -->
+    <!-- Left to right in every locale: the chrome places menus and overlays by screen coordinates.
+         No backup or device transfer: the app's private data holds the notes' plain text (search
+         index, sessions, caches), and the notes themselves live in the user's folder. -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        tools:targetApi="31"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:largeHeap="true"
