@@ -464,6 +464,7 @@ private fun BackstageSidebar(modifier: Modifier, nav: SidebarNav, onCollapse: ()
             Command(XnotesIcons.home, stringResource(R.string.home), selected = nav.homeSelected) { nav.onHome() }
             Command(XnotesIcons.search, stringResource(R.string.quick_switcher), selected = false) { QuickSwitcher.show() }
             Command(XnotesIcons.calendar, stringResource(R.string.daily_today), selected = false) { DailyNotes.today() }
+            Command(XnotesIcons.calendarMonth, stringResource(R.string.calendar_title), selected = DailyCalendar.open) { DailyCalendar.show() }
             nav.recent?.let { on -> Command(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
             if (nav.colors.isNotEmpty()) {
                 SidebarLabel(stringResource(R.string.toolbar_colours))
@@ -514,6 +515,7 @@ private fun BackstageRail(modifier: Modifier, nav: SidebarNav, onExpand: () -> U
             RailItem(XnotesIcons.home, stringResource(R.string.home), selected = nav.homeSelected) { nav.onHome() }
             RailItem(XnotesIcons.search, stringResource(R.string.quick_switcher), selected = false) { QuickSwitcher.show() }
             RailItem(XnotesIcons.calendar, stringResource(R.string.daily_today), selected = false) { DailyNotes.today() }
+            RailItem(XnotesIcons.calendarMonth, stringResource(R.string.calendar_title), selected = DailyCalendar.open) { DailyCalendar.show() }
             nav.recent?.let { on -> RailItem(XnotesIcons.clock, stringResource(R.string.recent), selected = on) { nav.onRecent() } }
             if (nav.pins.isNotEmpty()) Spacer(Modifier.height(8.dp))
             nav.pins.forEachIndexed { i, pin ->
@@ -614,7 +616,8 @@ private fun Command(icon: ImageVector, label: String, selected: Boolean = false,
             .padding(SIDEBAR_ROW_PADDING),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = label, tint = (if (selected) palette.selectionForeground else palette.accent).toComposeColor(), modifier = Modifier.size(20.dp))
+        // The label beside it names the row; a description here would make TalkBack read it twice.
+        Icon(icon, contentDescription = null, tint = (if (selected) palette.selectionForeground else palette.accent).toComposeColor(), modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(14.dp))
         Text(
             label,
