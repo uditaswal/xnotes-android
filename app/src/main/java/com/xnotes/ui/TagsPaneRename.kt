@@ -73,14 +73,23 @@ internal fun TagRenameSheet(editor: Editor, root: String, tag: String, onDismiss
         title = stringResource(R.string.tags_rename), onDismiss = onDismiss, width = 420.dp,
         foot = {
             ConfirmButtons(stringResource(R.string.tags_rename_apply), onDismiss, enabled = ready) {
-                val batch = current ?: return@ConfirmButtons
+                val planned = current ?: return@ConfirmButtons
                 onDismiss()
                 editor.autosaveScope.launch {
-                    val ok = withContext(Dispatchers.IO) { runCatching { synchronized(editor.saveLock) { renamer.apply(batch) } }.getOrDefault(false) }
+                    // The open note's unsaved edits go out first, and the plan is made again over them.
+                    val open = editor.settleOpenNoteFor(planned.changes.map { it.uri })
+                    val batch = if (open == null) planned else withContext(Dispatchers.IO) {
+                        runCatching { renamer.plan(root, planned.from, planned.to) }.getOrNull()
+                    }
+                    val ok = batch != null &&
+                        withContext(Dispatchers.IO) { runCatching { synchronized(editor.saveLock) { renamer.apply(batch) } }.getOrDefault(false) }
+                    editor.reloadOpenNote(open)
                     editor.invalidateExplorerTree()
-                    if (!ok) editor.say(failedMessage) else editor.say(renamedMessage.orEmpty(), undoLabel to {
+                    if (!ok || batch == null) editor.say(failedMessage) else editor.say(renamedMessage.orEmpty(), undoLabel to {
                         editor.autosaveScope.launch {
+                            val reopen = editor.settleOpenNoteFor(batch.changes.map { it.uri })
                             val back = withContext(Dispatchers.IO) { runCatching { synchronized(editor.saveLock) { renamer.undo(batch) } }.getOrDefault(false) }
+                            editor.reloadOpenNote(reopen)
                             editor.invalidateExplorerTree()
                             editor.say(if (back) undoneMessage else undoFailed)
                         }
