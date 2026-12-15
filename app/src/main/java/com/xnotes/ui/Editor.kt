@@ -315,6 +315,7 @@ private object FileKnowledge {
     val stamps = java.util.concurrent.ConcurrentHashMap<String, FileStamp>()
     val entries = java.util.concurrent.ConcurrentHashMap<String, com.xnotes.format.ZipTail.Directory>()
     val ends = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    val sealedEnds = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     val tails = java.util.concurrent.ConcurrentHashMap<String, XnotesPdf.Tail>()
     val forks = com.xnotes.core.util.ForkLedger()
 }
@@ -6127,6 +6128,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             knownStamps.remove(oldUri)?.let { knownStamps[newUri] = it }
             knownEntries.remove(oldUri)?.let { knownEntries[newUri] = it }
             knownEnds.remove(oldUri)?.let { knownEnds[newUri] = it }
+            knownSealedEnds.remove(oldUri)?.let { knownSealedEnds[newUri] = it }
             pdfTails.remove(oldUri)?.let { pdfTails[newUri] = it }
             com.xnotes.platform.PdfExports.moved(oldUri, newUri, newName ?: queryDisplayName(android.net.Uri.parse(newUri)).orEmpty())
             invalidateThumb(oldUri)
@@ -6540,6 +6542,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The last bytes of each PDF as xnotes last read or wrote it, by uri: a PDF's stand-in for [knownEntries]. */
     private val knownEnds = FileKnowledge.ends
 
+    /** The ciphertext tail of each sealed bundle as it last stood on disk. */
+    private val knownSealedEnds = FileKnowledge.sealedEnds
+
     /** The tail xnotes has written into each PDF since that file was last whole, by uri: the one a save may rewrite. */
     private val pdfTails = FileKnowledge.tails
 
@@ -6594,16 +6599,19 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun rememberStamp(uri: String, entries: com.xnotes.format.ZipTail.Directory? = null) {
         if (isPdfFile(uri)) {
             // A PDF is no zip to read a directory from: its last bytes stand in, and move with every save.
-            val end = endOfPdf(uri)
+            val end = fileEnding(uri)
             val stamp = stampOf(uri)
             if (stamp != null) knownStamps[uri] = stamp else knownStamps.remove(uri)
             if (stamp != null && end != null) knownEnds[uri] = end else knownEnds.remove(uri)
             return
         }
-        val dir = entries ?: entriesOf(uri)
         val stamp = stampOf(uri)
+        val sealed = com.xnotes.platform.VaultFiles.isLocked(appContext, uri)
+        val end = if (sealed) fileEnding(uri)?.takeIf { it.isNotEmpty() } else null
+        val dir = if (sealed) null else entries ?: entriesOf(uri)
         if (stamp != null) knownStamps[uri] = stamp else knownStamps.remove(uri)
         if (stamp != null && dir != null) knownEntries[uri] = dir else knownEntries.remove(uri)
+        if (end != null) knownSealedEnds[uri] = end else knownSealedEnds.remove(uri)
     }
 
     /**
@@ -6621,11 +6629,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * no longer matches the one this editor knows, or cannot be compared with it.
      */
     private fun changedUnderneath(uri: String): Boolean {
+        knownSealedEnds[uri]?.let { end ->
+            if (fileEnding(uri)?.contentEquals(end) != true) return true
+            stampOf(uri)?.let { knownStamps[uri] = it }
+            return false
+        }
         val known = knownStamps[uri] ?: return false
         val now = stampOf(uri) ?: return false
         if (known.matches(now)) return false
         knownEnds[uri]?.let { end ->
-            if (endOfPdf(uri)?.contentEquals(end) != true) return true
+            if (fileEnding(uri)?.contentEquals(end) != true) return true
             knownStamps[uri] = now // the same save under a new stamp
             return false
         }
@@ -6664,8 +6677,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }.getOrNull()
 
-    /** The last bytes of the PDF at [uri], or null when they cannot be read. */
-    private fun endOfPdf(uri: String): ByteArray? = runCatching {
+    /** The last bytes of the file at [uri], or null when they cannot be read. */
+    private fun fileEnding(uri: String): ByteArray? = runCatching {
         appContext.contentResolver.openFileDescriptor(android.net.Uri.parse(uri), "r")?.use { pfd ->
             XnotesPdf.ending(java.io.FileInputStream(pfd.fileDescriptor).channel)
         }
@@ -6762,6 +6775,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         fun save(): SaveResult? {
             // A PDF whose end does not read is not one to write into either: the save goes beside it.
             if (changedUnderneath(target) || (PdfPasswordSessions[doc] == null && unreadablePdf(target))) {
+                if (!isPdfFile(target) && (knownSealedEnds.containsKey(target) || shouldLock(target))) return null
                 val base = forks.base(target, DocumentKind.stripSuffix(title))
                 val fork = forkNote(target, doc, base) ?: return null
                 forks.record(target, fork.uri, owner, DocumentKind.stripSuffix(fork.name), base)
@@ -6784,6 +6798,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     ): SaveResult? = synchronized(saveLock) {
         val target = forks.target(uri, owner)
         if (changedUnderneath(target)) {
+            if (knownSealedEnds.containsKey(target) || shouldLock(target)) return null
             val base = forks.base(target, DocumentKind.stripSuffix(title))
             val fork = forkCanvas(target, doc, base) ?: return null
             forks.record(target, fork.uri, owner, DocumentKind.stripSuffix(fork.name), base)
@@ -6915,9 +6930,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 com.xnotes.core.util.copyOver(tmp, copyBuffer) {
                     appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
                 }.also { copied ->
-                    // Sealed bytes are no zip, so the zip directory kept for the plain file can never match them:
-                    // leaving it would make the next save fork. A sealed note is not guarded against outside edits.
-                    if (copied) { knownStamps.remove(uri); knownEntries.remove(uri) }
+                    if (copied) {
+                        rememberStamp(uri)
+                        com.xnotes.platform.StickyWidgetProvider.forgetPin(appContext, uri)
+                    }
                 }
             } finally {
                 tmp.delete()
@@ -6927,13 +6943,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Changes a note's encryption under a key borrowed for the current operation. IO. */
     internal fun rewriteNoteLock(uri: String, vault: com.xnotes.core.crypt.Vault, seal: Boolean): Boolean = synchronized(saveLock) {
-        if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri) == seal) return true
+        val sealed = com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) ?: return false
+        if (sealed == seal) return true
         val before = stampOf(uri)?.modified ?: -1L
         val ok = com.xnotes.platform.VaultFiles.rewriteNote(appContext, uri, vault, seal, saveTmpDir, copyBuffer)
         if (ok) {
             invalidateThumb(thumbKey(uri, displayNameOf(uri), before))
-            knownStamps.remove(uri)
-            knownEntries.remove(uri)
+            rememberStamp(uri)
             com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
         }
         ok
