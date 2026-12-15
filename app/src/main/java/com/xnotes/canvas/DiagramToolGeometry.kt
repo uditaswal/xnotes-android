@@ -110,7 +110,8 @@ object DiagramGeometry {
      */
     fun connectedCopy(source: ShapeItem, copy: ShapeItem, side: DiagramSide, gap: Double): ConnectorItem {
         val b = source.bounds()
-        val step = if (side.dx != 0.0) b.w + gap else b.h + gap
+        // The box itself, not the bounds with the stroke around it, so the gap is the one asked for.
+        val step = if (side.dx != 0.0) source.box.w + gap else source.box.h + gap
         copy.translate(side.dx * step, side.dy * step)
         val from = pointFacing(source, side)
         val to = pointFacing(copy, side.opposite)

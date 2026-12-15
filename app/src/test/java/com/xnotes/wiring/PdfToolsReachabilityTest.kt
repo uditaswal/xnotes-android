@@ -16,7 +16,7 @@ class PdfToolsReachabilityTest {
     @Test fun allTilesRouteToTheirProductionEntryPoints() {
         val groups = listOf(
             "PdfTool.EDIT, PdfTool.REDACT, PdfTool.OCR",
-            "PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SPLIT",
+            "PdfTool.BLANK, PdfTool.TEMPLATE, PdfTool.IMPORT, PdfTool.SCAN, PdfTool.SPLIT",
             "PdfTool.ROTATE, PdfTool.REORDER, PdfTool.DELETE",
             "PdfTool.SIGNATURE, PdfTool.IMAGE, PdfTool.STAMP, PdfTool.BATES, PdfTool.EXHIBIT",
             "R.string.pdf_tools_protect_group to listOf(PdfTool.PASSWORD, PdfTool.COMPRESS, PdfTool.SAVE_AS, PdfTool.EXPORT)",

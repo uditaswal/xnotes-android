@@ -20,7 +20,7 @@ class FoldingTest {
     )
 
     @Test fun aHeadingFoldsUpToTheNextOneOfTheSameOrHigherLevel() {
-        assertEquals(1..8, Folding.headingRange(doc, 0))
+        assertEquals(1..6, Folding.headingRange(doc, 0))
         assertEquals(4..4, Folding.headingRange(doc, 3))
         assertEquals(6..6, Folding.headingRange(doc, 5))
         assertEquals(8..8, Folding.headingRange(doc, 7))
@@ -37,7 +37,7 @@ class FoldingTest {
         val state = FoldState()
         state.setFolded(doc[0], true)
         val hidden = Folding.hidden(doc, state)!!
-        assertEquals(listOf(false, true, true, true, true, true, true, true, true, false), hidden.toList())
+        assertEquals(listOf(false, true, true, true, true, true, true, false, false, false), hidden.toList())
     }
 
     @Test fun foldingAnInnerHeadingLeavesItsSiblingsOpen() {

@@ -42,7 +42,9 @@ class FlowPaginationTest {
         val frame = layout.layout(flow, pages(1), 150)
         assertEquals(3, frame.pages[0].lines.size)
         assertEquals(2, frame.extraPagesNeeded)
-        assertEquals(0 to 46.8, frame.lastLineEnd())
+        val end = frame.lastLineEnd()!!
+        assertEquals(0, end.first)
+        assertEquals(46.8, end.second, 1e-9)
     }
 
     @Test

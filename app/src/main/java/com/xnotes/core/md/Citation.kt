@@ -31,7 +31,7 @@ object Citation {
     fun paragraphAt(pageText: String, offset: Int): Int? {
         val breaks = Regex("""\n[ \t]*\n""")
         if (!breaks.containsMatchIn(pageText)) return null
-        val before = pageText.substring(0, offset.coerceIn(0, pageText.length)).trimEnd()
+        val before = pageText.substring(0, offset.coerceIn(0, pageText.length))
         return breaks.findAll(before).count() + 1
     }
 

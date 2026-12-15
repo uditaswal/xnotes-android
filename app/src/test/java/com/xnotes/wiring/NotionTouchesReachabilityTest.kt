@@ -30,7 +30,7 @@ class NotionTouchesReachabilityTest {
         assertTrue(Reachability.mentions("QuickSwitcher.kt", "indexer.names(root)"))
         assertTrue(Reachability.mentions("QuickSwitcher.kt", "QuickSwitcherRanker.rank("))
         Reachability.assertAllUsed("NoteSearchIndex.kt", "names")
-        Reachability.assertAllUsed("QuickSwitcher.kt", "createQuickTypedNote")
+        assertTrue(Reachability.mentions("QuickSwitcher.kt", "editor.createQuickTypedNote()"))
     }
 
     @Test fun favouritesShowAtTheTopOfTheDrawerAndCanBeToggledFromARowMenu() {

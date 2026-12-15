@@ -70,7 +70,8 @@ class SlashCommandsTest {
 
     @Test
     fun aBareHPrefixOffersEveryHeading() {
-        assertEquals(listOf("h1", "h2", "h3", "h4", "h5", "h6"), ids("/h"))
+        // The divider answers to "hr", so it trails the headings.
+        assertEquals(listOf("h1", "h2", "h3", "h4", "h5", "h6", "divider"), ids("/h"))
     }
 
     @Test

@@ -19,6 +19,7 @@ class Homography(private val m: DoubleArray) {
          */
         fun between(from: List<ScanPoint>, to: List<ScanPoint>): Homography {
             require(from.size == 4 && to.size == 4) { "Four points each" }
+            require(!threeOnALine(from) && !threeOnALine(to)) { "Degenerate corners" }
             // Eight unknowns (the ninth entry is 1): two equations per point pair.
             val a = Array(8) { DoubleArray(9) }
             for (i in 0 until 4) {
@@ -42,6 +43,16 @@ class Homography(private val m: DoubleArray) {
             for (i in 0 until 8) h[i] = a[i][8] / a[i][i]
             h[8] = 1.0
             return Homography(h)
+        }
+
+        /** True when any three of [p] lie on one line, which no perspective map can carry to a quad. */
+        private fun threeOnALine(p: List<ScanPoint>): Boolean {
+            val scale = p.maxOf { maxOf(abs(it.x), abs(it.y)) }.coerceAtLeast(1.0)
+            for (i in 0 until 4) for (j in i + 1 until 4) for (k in j + 1 until 4) {
+                val cross = (p[j].x - p[i].x) * (p[k].y - p[i].y) - (p[j].y - p[i].y) * (p[k].x - p[i].x)
+                if (abs(cross) < 1e-9 * scale * scale) return true
+            }
+            return false
         }
     }
 }

@@ -18,7 +18,9 @@ class TagsReachabilityTest {
     }
 
     @Test fun typedNotesOfferTagCompletion() {
-        Reachability.assertAllUsed("TagsPaneComplete.kt", "TagMenu", "pickTag", "tagQuery")
+        Reachability.assertAllUsed("TagsPaneComplete.kt", "TagMenu")
+        assertTrue(Reachability.mentions("TagsPaneComplete.kt", "editor.tagQuery()"))
+        assertTrue(Reachability.mentions("TagsPaneComplete.kt", "editor.pickTag(query, tag)"))
         assertTrue(Reachability.mentions("SlashMenu.kt", "TagMenu(editor)"))
     }
 

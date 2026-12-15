@@ -97,6 +97,7 @@ class AnnotationSummaryTest {
         val typed = first.replace("## Page 2", "My own thoughts on the rest.\n\n## Page 2")
         val edited = pages().also { p ->
             p[0].markups = listOf(highlight("h1", "first line reworded", yellow), highlight("h2", "second line", green, top = 200f))
+            p[0].items.clear()
             p[1].items.clear()
             p[1].markups = listOf(highlight("h3", "late find", green))
         }

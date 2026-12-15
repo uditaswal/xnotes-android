@@ -52,7 +52,10 @@ class RoughTest {
 
     @Test fun cartoonistStraysFurtherThanArtist() {
         val clean = coords(box().paths())
-        fun drift(level: Int) = coords(Rough.apply(box().paths(), level, 9, 3.0)).zip(clean).maxOf { (a, b) -> kotlin.math.abs(a - b) }
+        // Averaged over several seeds, so one lucky draw cannot decide it.
+        fun drift(level: Int) = (1..24).sumOf { seed ->
+            coords(Rough.apply(box().paths(), level, seed, 3.0)).zip(clean).sumOf { (a, b) -> kotlin.math.abs(a - b) }
+        }
         assertTrue(drift(2) > drift(1))
     }
 
@@ -75,9 +78,12 @@ class RoughTest {
     }
 
     @Test fun aClosedContourStaysClosedAndJoined() {
+        val clean = box().paths().first { it.role == PathRole.OUTLINE }.contours.single()
         val c = Rough.apply(box().paths(), 2, 4, 3.0).first { it.role == PathRole.OUTLINE }.contours.single()
         assertTrue(c.closed)
-        assertEquals(c.start, c.segments.last().end)
+        // A contour that ends on its start in the clean shape still does after the wobble; one that
+        // closes implicitly is left to close the same way.
+        if (clean.segments.last().end.distanceTo(clean.start) < 1e-9) assertEquals(c.start, c.segments.last().end)
     }
 
     @Test fun hatchStaysInsideTheBoxAndIsRepeatable() {

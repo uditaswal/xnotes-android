@@ -116,6 +116,8 @@ object MarkdownParser {
     private val PAGE_BREAK = Regex("\\s*\\\\(pagebreak|newpage)\\s*")
 
     /** `[!kind]`, then optionally `+` or `-` and a title: Obsidian's foldable callout. */
+    private val WIKI_IN_TEXT = Regex("""(?<![\\!])\[\[([^\[\]\r\n]{1,512})]]""")
+
     private val CALLOUT_HEAD = Regex("^\\[!([A-Za-z]+)]([+-])?(?:\\s+(.*))?$")
 
     private val parser by lazy { parserFor(portable = false) }
@@ -451,13 +453,30 @@ object MarkdownParser {
             }
         }
 
+        /**
+         * [text] with each `[[note]]` or `[[note|label]]` made a link run. The parser leaves them as plain
+         * text, because its own bracket handling claims `[` before a custom inline parser can; an
+         * `![[embed]]` or an escaped one is left alone.
+         */
+        private fun wikiLinked(runs: MutableList<Run>, text: String, style: CharStyle) {
+            var at = 0
+            for (m in WIKI_IN_TEXT.findAll(text)) {
+                val source = m.groupValues[1]
+                if (MarkdownLinks.wikiAddress(source).isBlank()) continue
+                if (m.range.first > at) appendRun(runs, text.substring(at, m.range.first), style)
+                runs.add(Run(MarkdownLinks.wikiLabel(source), style.copy(link = MarkdownLinks.wiki(source))))
+                at = m.range.last + 1
+            }
+            if (at < text.length) appendRun(runs, text.substring(at), style)
+        }
+
         /** Inline content of [parent] in [style], appended to the last of [lines]; a hard break opens another. */
         private fun inlines(parent: Node, style: CharStyle, lines: MutableList<MutableList<Run>>) {
             var node = parent.firstChild
             while (node != null) {
                 val runs = lines.last()
                 when (node) {
-                    is Text -> appendRun(runs, node.literal, style)
+                    is Text -> if (portable) wikiLinked(runs, node.literal, style) else appendRun(runs, node.literal, style)
                     is Code -> appendRun(runs, node.literal, style.copy(code = true))
                     is MathInline -> appendRun(runs, node.latex, style.copy(math = true, mathDisplay = node.display))
                     is Emphasis -> inlines(node, style.copy(italic = true), lines)
