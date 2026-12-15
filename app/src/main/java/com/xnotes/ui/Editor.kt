@@ -6311,11 +6311,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         copyDocumentAs(treeUri, sourceUri, targetParentDocId) != null
 
     /** [copyDocumentInto], returning the copy's name, or null when it failed. */
-    private fun copyDocumentAs(treeUri: String, sourceUri: String, targetParentDocId: String): String? = runCatching {
+    private fun copyDocumentAs(treeUri: String, sourceUri: String, targetParentDocId: String): String? = com.xnotes.platform.VaultFiles.folderWrite {
         val tree = android.net.Uri.parse(treeUri)
         val target = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, targetParentDocId)
         val src = android.net.Uri.parse(sourceUri)
-        val srcName = queryDisplayName(src) ?: return@runCatching null
+        val srcName = queryDisplayName(src) ?: return@folderWrite null
+        val isDir = appContext.contentResolver.getType(src) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR
+        if (!com.xnotes.platform.VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId, sourceUri, srcName, isDir)) {
+            return@folderWrite null
+        }
         // Native copy first: it succeeds outright when there's no name clash (e.g. a different folder).
         // Wrapped on its own, because providers *throw* (rather than return null) on a same-name clash —
         // we must catch that here so it falls through to making a renamed duplicate below instead of
@@ -6323,9 +6327,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val direct = runCatching {
             android.provider.DocumentsContract.copyDocument(appContext.contentResolver, src, target)
         }.getOrNull()
-        if (direct != null) return@runCatching queryDisplayName(direct) ?: srcName
+        if (direct != null) return@folderWrite queryDisplayName(direct) ?: srcName
         // The clash case (usually pasting into the same folder): duplicate under a free "… copy" name.
-        val isDir = appContext.contentResolver.getType(src) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR
         val taken = browseChildren(treeUri, targetParentDocId).mapTo(HashSet()) { it.name.lowercase() }
         val newName = uniqueCopyName(srcName, taken, splitExtension = !isDir)
         if (isDir) {
@@ -6333,16 +6336,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         } else {
             val newUri = android.provider.DocumentsContract.createDocument(
                 appContext.contentResolver, target, "application/octet-stream", newName,
-            ) ?: return@runCatching null
+            ) ?: return@folderWrite null
             val copied = runCatching {
                 appContext.contentResolver.openInputStream(src)?.use { input ->
                     appContext.contentResolver.openOutputStream(newUri, "wt")?.use { output -> input.copyTo(output); true } ?: false
                 } ?: false
             }.getOrDefault(false)
-            if (!copied) { runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, newUri) }; return@runCatching null }
+            if (!copied) { runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, newUri) }; return@folderWrite null }
             queryDisplayName(newUri) ?: newName
         }
-    }.getOrNull()
+    }
 
     /** Copies [entries] into [targetParentDocId], colour codes included; returns how many were copied. IO. */
     fun copyEntriesInto(treeUri: String, entries: List<BrowseEntry>, targetParentDocId: String): Int {
@@ -6474,15 +6477,18 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         treeUri: String, sourceUri: String, name: String, isDir: Boolean, sourceParentDocId: String, targetParentDocId: String,
         restoreName: String? = null,
         onMoved: (uri: String, name: String) -> Unit = { _, _ -> },
-    ): String? = runCatching {
-        if (sourceParentDocId == targetParentDocId) return@runCatching name
+    ): String? = com.xnotes.platform.VaultFiles.folderWrite {
+        if (sourceParentDocId == targetParentDocId) return@folderWrite name
+        if (!com.xnotes.platform.VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId, sourceUri, name, isDir)) {
+            return@folderWrite null
+        }
         val tree = android.net.Uri.parse(treeUri)
         val resolver = appContext.contentResolver
         val sourceParent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, sourceParentDocId)
         val target = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, targetParentDocId)
         var uri = android.net.Uri.parse(sourceUri)
         val taken = childRows(tree, targetParentDocId).mapTo(HashSet()) { it.second.lowercase() }
-        if (restoreName != null && restoreName.lowercase() in taken) return@runCatching null
+        if (restoreName != null && restoreName.lowercase() in taken) return@folderWrite null
         // On the way back, keep the current name in the source folder so an item that caused the
         // original clash can stay there. Restore the old name after the move.
         val free = if (name.lowercase() in taken) {
@@ -6490,11 +6496,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         } else {
             name
         }
-        if (free != name) uri = android.provider.DocumentsContract.renameDocument(resolver, uri, free) ?: return@runCatching null
+        if (free != name) uri = android.provider.DocumentsContract.renameDocument(resolver, uri, free) ?: return@folderWrite null
         val movedUri = runCatching { android.provider.DocumentsContract.moveDocument(resolver, uri, sourceParent, target) }.getOrNull()
         if (movedUri == null) {
             if (free != name) runCatching { android.provider.DocumentsContract.renameDocument(resolver, uri, name) }
-            return@runCatching null
+            return@folderWrite null
         }
         var newUri = movedUri
         var landed = queryDisplayName(movedUri) ?: free
@@ -6515,7 +6521,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onDocumentMoved(sourceUri, newUri.toString(), landed.takeIf { it != name })
         onMoved(newUri.toString(), landed)
         landed
-    }.getOrNull()
+    }
 
     // --- autosave (notes living in the granted folder write back automatically) ---
 

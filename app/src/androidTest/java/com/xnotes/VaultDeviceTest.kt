@@ -27,6 +27,7 @@ import com.xnotes.canvas.CanvasView
 import com.xnotes.core.crypt.Vault
 import com.xnotes.platform.AppStorageDocumentsProvider
 import com.xnotes.platform.NoteSearchIndexer
+import com.xnotes.platform.VaultFiles
 import com.xnotes.platform.VaultSession
 import com.xnotes.platform.VaultSettings
 import com.xnotes.settings.ExplorerView
@@ -34,6 +35,7 @@ import com.xnotes.settings.LiveSettings
 import com.xnotes.settings.SettingsRepository
 import java.io.File
 import java.util.UUID
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -183,6 +185,25 @@ class VaultDeviceTest {
             LiveSettings.set(previous)
             indexer.selectRoot(previous.browseRoot)
             folder.deleteRecursively()
+        }
+    }
+
+    @Test fun nativeTransfersRequireCiphertextInMarkedFolders() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tree = AppStorageDocumentsProvider.treeUri(context)
+        val root = DocumentsContract.getTreeDocumentId(tree)
+        val dir = File(AppStorageDocumentsProvider.rootDir(context), "vault-transfer-${UUID.randomUUID()}").apply { mkdir() }
+        val lockedDir = File(dir, "Private").apply { mkdir() }
+        val destination = "$root/${dir.name}/${lockedDir.name}"
+        val note = TestDocs.fixture("note.md").copyTo(File(dir, "Move.md"))
+        val noteUri = DocumentsContract.buildDocumentUriUsingTree(tree, "$root/${dir.name}/${note.name}").toString()
+        try {
+            assertTrue(VaultFiles.setFolderLocked(context, tree.toString(), destination, true))
+            assertFalse(VaultFiles.allowsRawTransfer(context, tree.toString(), destination, noteUri, note.name, false))
+            Vault.fromKey(ByteArray(32)).use { note.writeBytes(it.lock(note.readBytes())) }
+            assertTrue(VaultFiles.allowsRawTransfer(context, tree.toString(), destination, noteUri, note.name, false))
+        } finally {
+            dir.deleteRecursively()
         }
     }
 

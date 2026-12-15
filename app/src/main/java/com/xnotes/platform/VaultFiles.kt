@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import com.xnotes.core.crypt.NewVault
 import com.xnotes.core.crypt.Vault
 import com.xnotes.core.crypt.VaultKeyFile
+import com.xnotes.core.util.DocumentKind
 import com.xnotes.core.util.copyOver
 import java.io.File
 
@@ -208,8 +209,24 @@ object VaultFiles {
         }
     }
 
+    private val folderWrites = Any()
+
+    /** Orders a folder-marker change and a transfer so the transfer sees the active policy. */
+    internal fun <T> folderWrite(write: () -> T): T? = synchronized(folderWrites) {
+        runCatching(write).getOrNull()
+    }
+
+    /** A raw provider transfer into a marked folder must already carry sealed note bytes. */
+    internal fun allowsRawTransfer(context: Context, tree: String, parent: String, uri: String, name: String, folder: Boolean): Boolean {
+        if (!folderOrAncestorLocked(context, tree, parent)) return true
+        if (folder) return false
+        val kind = DocumentKind.ofName(name) ?: return true
+        return kind == DocumentKind.PDF ||
+            (treeOf(Uri.parse(uri)) == tree && isSealed(context.contentResolver, uri) == true)
+    }
+
     /** Marks or unmarks folder [folderDocId] as locked. IO. */
-    fun setFolderLocked(context: Context, tree: String, folderDocId: String, locked: Boolean): Boolean = runCatching {
+    fun setFolderLocked(context: Context, tree: String, folderDocId: String, locked: Boolean): Boolean = folderWrite {
         val treeUri = Uri.parse(tree)
         val existing = findChild(context, treeUri, folderDocId, FOLDER_MARKER, directory = false)
         when {
@@ -221,7 +238,7 @@ object VaultFiles {
                 DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(treeUri, existing))
             else -> true
         }
-    }.getOrDefault(false)
+    } ?: false
 
     private fun findChild(context: Context, tree: Uri, parentDocId: String, name: String, directory: Boolean): String? {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentDocId)

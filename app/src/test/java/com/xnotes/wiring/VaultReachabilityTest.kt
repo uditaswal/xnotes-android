@@ -12,6 +12,14 @@ class VaultReachabilityTest {
         assertTrue(Reachability.mentions("VaultDialogs.kt", "VaultLockScreen("))
     }
 
+    @Test fun explorerTransfersCheckTheVaultFolderBeforeCallingTheProvider() {
+        val editor = Reachability.root().walkTopDown().first { it.name == "Editor.kt" }.readText()
+        val copy = editor.substringAfter("private fun copyDocumentAs(").substringBefore("fun copyEntriesInto(")
+        val move = editor.substringAfter("private fun moveDocumentAs(").substringBefore("// --- autosave")
+        assertTrue(copy.substringBefore("DocumentsContract.copyDocument(").contains("VaultFiles.allowsRawTransfer("))
+        assertTrue(move.substringBefore("DocumentsContract.moveDocument(").contains("VaultFiles.allowsRawTransfer("))
+    }
+
     @Test fun explorerOffersVaultActionsAndHidesProtectedPreviews() {
         Reachability.assertAllUsed("VaultActions.kt", "VaultEntryMenu", "VaultBadge")
         assertTrue(Reachability.mentions("Backstage.kt", "if (selection.isEmpty()) entryMenu = e"))

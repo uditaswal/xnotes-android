@@ -75,15 +75,16 @@ internal fun lockEntries(
                         }
                         val done = if (entry.isDir) {
                             val id = editor.browseDocId(entry.documentUri)
-                            val notes = editor.filesUnder(tree, id, recursive = true).files.filter(::vaultCanLock)
                             if (lock) {
                                 val marked = VaultFiles.setFolderLocked(context, tree, id, true)
                                 var sealed = marked
-                                if (marked) for (note in notes) {
-                                    if (!rewrite(note)) sealed = false
+                                if (marked) {
+                                    val notes = editor.filesUnder(tree, id, recursive = true).files.filter(::vaultCanLock)
+                                    for (note in notes) if (!rewrite(note)) sealed = false
                                 }
                                 sealed
                             } else {
+                                val notes = editor.filesUnder(tree, id, recursive = true).files.filter(::vaultCanLock)
                                 val sealed = notes.filter {
                                     VaultFiles.isLocked(context, it.documentUri) &&
                                         !VaultFiles.folderOrAncestorLocked(context, tree, it.parentDocId, excluding = id)
