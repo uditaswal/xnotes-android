@@ -54,7 +54,7 @@ internal class CommentSidecarStore(private val context: Context, private val not
             runCatching {
                 val file = existing(checkNotNull(place(noteUri))) ?: return@runCatching changeNote(lock)
                 fun rewrite(seal: Boolean) =
-                    VaultFiles.rewriteNote(context, file.toString(), vault, seal, context.cacheDir, 65536)
+                    VaultFiles.rewriteNote(context, file.toString(), vault, seal, 65536)
                 val wasSealed = sealed(file)
                 if (lock) {
                     if (!wasSealed && !rewrite(true)) return@runCatching false

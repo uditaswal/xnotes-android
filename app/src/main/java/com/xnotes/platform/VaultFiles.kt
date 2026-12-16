@@ -45,17 +45,24 @@ object VaultFiles {
         }
     }.getOrNull()
 
-    /** Stages both versions so a failed provider write can restore the original bytes. */
+    /**
+     * Stages both versions so a failed provider write can restore the original bytes.
+     *
+     * One of the two is plain text, so they are staged out of backups, overwritten before they
+     * are deleted, and a crash's leftovers are cleared on the next rewrite.
+     */
     internal fun rewriteNote(
         context: Context,
         uri: String,
         vault: Vault,
         seal: Boolean,
-        temporaryDirectory: File,
         buffer: Int,
     ): Boolean = folderWrite {
         val resolver = context.contentResolver
         val target = Uri.parse(uri)
+        val temporaryDirectory = File(context.noBackupFilesDir, "vault-tmp").apply { mkdirs() }
+        val stale = System.currentTimeMillis() - 60 * 60 * 1000L
+        temporaryDirectory.listFiles()?.filter { it.lastModified() < stale }?.forEach(::wipe)
         val original = File.createTempFile("vault-original", ".tmp", temporaryDirectory)
         try {
             requireNotNull(resolver.openInputStream(target)).use { input ->
@@ -82,12 +89,29 @@ object VaultFiles {
                 }
                 written
             } finally {
-                updated.delete()
+                wipe(updated)
             }
         } finally {
-            original.delete()
+            wipe(original)
         }
     } ?: false
+
+    /** Overwrites [file] with zeros, then deletes it. Best effort: flash storage may keep old blocks. */
+    private fun wipe(file: File) {
+        runCatching {
+            val zeros = ByteArray(64 * 1024)
+            java.io.RandomAccessFile(file, "rw").use { out ->
+                var left = out.length()
+                while (left > 0) {
+                    val n = minOf(left, zeros.size.toLong()).toInt()
+                    out.write(zeros, 0, n)
+                    left -= n
+                }
+                out.fd.sync()
+            }
+        }
+        file.delete()
+    }
 
     /** The library that granted access to a document. */
     fun treeOf(document: Uri): String? = runCatching {

@@ -7012,7 +7012,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val sealed = com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) ?: return false
         if (sealed == seal) return true
         val before = stampOf(uri)?.modified ?: -1L
-        val ok = com.xnotes.platform.VaultFiles.rewriteNote(appContext, uri, vault, seal, saveTmpDir, copyBuffer)
+        val ok = com.xnotes.platform.VaultFiles.rewriteNote(appContext, uri, vault, seal, copyBuffer)
         if (ok) {
             invalidateThumb(thumbKey(uri, displayNameOf(uri), before))
             rememberStamp(uri)
