@@ -57,7 +57,14 @@ private object StickyWidgetCapture {
         if (VaultFiles.isLocked(context, target.toString())) return null
         // Append in one write so an existing Markdown file (including its frontmatter) stays intact.
         val entry = (if (existing == null) "" else "\n\n") + text.trim() + "\n"
-        requireNotNull(resolver.openOutputStream(target, "wa")).use { it.write(entry.toByteArray(Charsets.UTF_8)) }
+        val appended = runCatching {
+            requireNotNull(resolver.openOutputStream(target, "wa")).use { it.write(entry.toByteArray(Charsets.UTF_8)) }
+        }
+        if (appended.isFailure) {
+            // Some cloud providers refuse append mode: read the note whole, then write it back with the entry.
+            val old = requireNotNull(resolver.openInputStream(target)).use { it.readBytes() }
+            requireNotNull(resolver.openOutputStream(target, "wt")).use { it.write(old + entry.toByteArray(Charsets.UTF_8)) }
+        }
         NoteSearchIndexer.saved(context, target.toString())
         target
     }.getOrNull()
