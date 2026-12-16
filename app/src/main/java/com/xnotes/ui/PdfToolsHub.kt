@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import com.xnotes.R
 import com.xnotes.core.model.Page
 import com.xnotes.platform.PdfKit
+import com.xnotes.platform.PdfOcr
 import com.xnotes.ui.glass.glassHere
 import com.xnotes.ui.glass.glass
 import com.xnotes.ui.icons.XnotesIcons
@@ -64,7 +65,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
-    EDIT(R.string.pdf_tools_edit_text, XnotesIcons.edit),
+    EDIT(R.string.pdf_tools_edit_text, XnotesIcons.text),
     REDACT(R.string.pdf_tools_redact, XnotesIcons.eraser),
     OCR(R.string.pdf_tools_ocr, XnotesIcons.textSelect),
     FORMS(R.string.pdf_forms_tile, XnotesIcons.checkboxItem),
@@ -89,8 +90,8 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     COMPRESS(R.string.pdf_compress_tile, XnotesIcons.zoomOut),
     SAVE_AS(R.string.save_as, XnotesIcons.download),
     EXPORT(R.string.export_pdf, XnotesIcons.pdfFile),
-    SUMMARY(R.string.annotation_summary_tile, XnotesIcons.contents),
-    NOTE_BESIDE(R.string.source_split_tile, XnotesIcons.split),
+    SUMMARY(R.string.annotation_summary_tile, XnotesIcons.list),
+    NOTE_BESIDE(R.string.source_split_tile, XnotesIcons.columns),
 }
 
 private val pdfToolGroups = listOf(
@@ -163,7 +164,9 @@ internal fun PdfToolsOverlay(
     if (hub) {
         BackHandler(onBack = closeHub)
         // Compress and Note beside work on a PDF file; a note with PDF pages offers them greyed.
-        PdfToolsSheet(canSplit = editor.pageCount > 1, isPdfFile = editor.openIsPdf, onDismiss = closeHub) { tool ->
+        // Text recognition needs models this build may not carry; a tile that can only say no is left out.
+        val canOcr = remember(context) { PdfOcr(context.applicationContext).available() }
+        PdfToolsSheet(canSplit = editor.pageCount > 1, isPdfFile = editor.openIsPdf, canOcr = canOcr, onDismiss = closeHub) { tool ->
             val page = editor.currentPage ?: return@PdfToolsSheet
             ocrAll = false
             val index = editor.pageIndexOf(page)
@@ -220,7 +223,7 @@ internal fun PdfToolsOverlay(
 }
 
 @Composable
-private fun PdfToolsSheet(canSplit: Boolean, isPdfFile: Boolean, onDismiss: () -> Unit, onChoose: (PdfTool) -> Unit) {
+private fun PdfToolsSheet(canSplit: Boolean, isPdfFile: Boolean, canOcr: Boolean, onDismiss: () -> Unit, onChoose: (PdfTool) -> Unit) {
     val palette = LocalPalette.current
     val shape = MaterialTheme.shapes.large
     val title = stringResource(R.string.pdf_tools_title)
@@ -272,7 +275,7 @@ private fun PdfToolsSheet(canSplit: Boolean, isPdfFile: Boolean, onDismiss: () -
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
-                        for (row in items.chunked(columns)) {
+                        for (row in items.filter { canOcr || it != PdfTool.OCR }.chunked(columns)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 for (tool in row) {
                                     val enabled = (canSplit || tool != PdfTool.SPLIT) &&

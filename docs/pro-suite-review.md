@@ -27,27 +27,27 @@ Start at Home unless the first step names another app. Use disposable fixtures f
 | T1 | Open a note → edit → Home → reopen | Own save creates no duplicate. Real external edits survive. |
 | T2 | Search → enter a body phrase → result | Correct note, page or cell opens. Locked titles and snippets disappear. |
 | T3 | Open writable PDF → PDF tools → Redact → Done | Undo before Done restores the text. Save and reopen a redacted copy and inspect previous revisions. |
-| T4 | Files → expand folder → drag a note | Destination updates and invalid moves leave the original intact. |
+| T4 | Note → tab strip → Files (or Home → tree button) → expand folder → long-press and drag a note | Destination updates and invalid moves leave the original intact. |
 | T5 | Long press note or folder → Lock → Preferences → Security | Relock and inspect search, tags, thumbnails, widgets and folder removal warning. |
 | T6 | PDF → Text → tap paragraph, or PDF tools → Edit text | Check layout after editing, undo and reopen. |
 | T7 | PDF tools → Protect → save → reopen | Wrong password fails. Verify permissions and password after sharing. |
-| T8 | New → Typed note → side panel | Check long scrolling, keyboard, Back and narrow toolbar. |
+| T8 | Home → + → New note → Typed → Create → side panel | Check long scrolling, keyboard, Back and narrow toolbar. |
 | T9 | New → templates, or empty typed note → template picker | Scroll and apply a template on a small screen. |
 | T10 | Open note → insert sticky → pin widget | Edit then lock the source and check the launcher. |
 | T11 | Open drawing note → Shape and diagram controls | Move connected objects, undo and reopen. |
-| T12 | New → Import file → Word or Excel | Type into a cell and press Back without confirming. Check persistence, failure feedback and export. |
-| T13 | PDF tools → Recognise text | Check missing-model feedback. With trusted models, check cancellation, retry and search. |
-| T14 | Quick switcher or Ctrl/⌘ K → typed note → Info or Contents | Check shortcuts, favourites, metadata and heading navigation. |
+| T12 | Home → + → Import file… → Word or Excel | Type into a cell and press Back without confirming. Check persistence, failure feedback and export. |
+| T13 | PDF tools → Recognise text (shown only when the OCR models are packed) | Without models the tile and the scan Make searchable switch are absent. With trusted models, check cancellation, retry and search. |
+| T14 | Home sidebar → Go to note… (or Ctrl/⌘ K) → typed note → ⓘ Note info, or side panel → Contents | Check shortcuts, favourites, metadata and heading navigation. |
 | T15 | PDF tools → Forms | Fill, undo, save and reopen a form. |
-| T16 | New → Scan, or PDF tools → scan pages | Deny camera access, then allow and check crop and page order. |
-| T17 | Mark PDF → PDF tools → summary | Refresh after deleting the final mark. Preserve user-authored text. |
+| T16 | Home → + → Scan document, or PDF tools → Scan pages | Deny camera access, then allow and check crop and page order. |
+| T17 | Mark PDF → PDF tools → Summary, or side panel → Annotations → Summarise | Refresh after deleting the final mark. Preserve user-authored text. |
 | T18 | Another app → Share → xnotes | PDF Just save creates no Inbox entry. Check repeated text, image and invalid shares. |
-| T19 | Today, or tray → + → Calendar | Double tap a date and switch libraries. Check one note per date. |
-| T20 | Files → Tags → rename → undo | Intervening edits survive and locked notes stay hidden. |
+| T19 | Home sidebar → Today or Calendar; Go to note… → Open the calendar; or tray → + → Calendar | Tap a date, then open an entry from the list below it, and switch libraries. Check one note per date. |
+| T20 | Files drawer → Tags (shown once a tag exists) → long-press a tag → rename → undo | Intervening edits survive and locked notes stay hidden. |
 | T21 | Typed note → enter `![[note#heading]]` or `![[attachments/image.png]]` | Check relative assets, missing targets, cycles and switching notes. |
 | T22 | Typed note → heading chevron or toggle block | Fold, edit nearby text, expand and reopen. |
 | T23 | Select text → Comment → side panel → Comments | Post, reply and reopen. Inspect the Markdown sidecar while locked. |
 | T24 | PDF tools → watermark, header/footer or page numbers | Check rotation, selected range, undo and output. |
 | T25 | PDF tools → Compress, or Share smaller | Compare the latest saved revision, password and two consecutive shares. |
-| T26 | PDF tools → Read aloud, or tray → + → Read aloud | Check offline voice, no voice, screen off and vault relock. |
+| T26 | PDF tools → Read aloud, select text → speaker, Go to note… → Read this note aloud, or tray → + → Read aloud | Check offline voice, no voice, screen off and vault relock. |
 | T27 | PDF tools → Note beside → select passage → Quote to note | Follow the citation back to the correct PDF and page. |

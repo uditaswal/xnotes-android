@@ -47,12 +47,13 @@ class OcrLiveDeviceTest {
         ui.runOnIdle { assertTrue("no hit for the recognised word", (editor.searchResults?.count ?: 0) > 0) }
     }
 
-    @Test fun missingModelsAreExplainedWhenOpeningRecogniseText() {
+    /** Without the models the tile would only say no, so PDF tools leaves it out. */
+    @Test fun missingModelsHideRecogniseText() {
         assumeFalse(PdfOcr(ui.activity).available())
         openScanned()
-        tapRecogniseText()
-        ui.onNodeWithText(label(R.string.pdf_tools_ocr_missing)).assertExists()
-        ui.onNodeWithText(label(R.string.ocr_run)).assertDoesNotExist()
+        ui.onNodeWithContentDescription(label(R.string.pdf_tools_title)).performClick()
+        ui.onNodeWithTag("pdf-tools-tiles").assertExists()
+        ui.onNodeWithText(label(R.string.pdf_tools_ocr)).assertDoesNotExist()
     }
 
     private fun tapRecogniseText() {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Quick switcher -->
-    <string name="quick_switcher">Quick switcher</string>
+    <string name="quick_switcher">Go to note…</string>
     <string name="quick_switcher_hint">Find a note or run an action</string>
     <string name="quick_switcher_none">Nothing matches.</string>
     <string name="quick_switcher_no_folder">Choose a notes folder to find notes by name.</string>

@@ -212,7 +212,14 @@ internal object ReadAloud {
 
     fun cycleRate() { player?.let { it.setRate(ReadAloudPlayer.nextRate(it.rate)) } }
 
-    fun pickVoice(name: String?) { player?.setVoice(name) }
+    /** The voice picked in the pill this session, by name; null is the system's own. */
+    var pickedVoice by mutableStateOf<String?>(null)
+        private set
+
+    fun pickVoice(name: String?) {
+        pickedVoice = name
+        player?.setVoice(name)
+    }
 
     /** Ends the reading and lets the view go back to what it showed. */
     fun stop() {

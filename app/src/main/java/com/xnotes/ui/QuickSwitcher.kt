@@ -61,6 +61,8 @@ internal object QuickSwitcher {
 private const val ACTION_NEW_TYPED = "action:new-typed-note"
 private const val ACTION_HOME = "action:home"
 private const val ACTION_FILES = "action:files"
+private const val ACTION_CALENDAR = "action:calendar"
+private const val ACTION_READ_ALOUD = "action:read-aloud"
 private const val MAX_ROWS = 8
 private const val MAX_RECENT_ROWS = 6
 
@@ -88,16 +90,21 @@ private fun QuickSwitcherSheet(editor: Editor, onOpen: (String) -> Unit, onClose
     val newTyped = stringResource(R.string.quick_action_new_typed_note)
     val goHome = stringResource(R.string.quick_action_home)
     val showFiles = stringResource(R.string.quick_action_files)
+    val showCalendar = stringResource(R.string.ux_quick_action_calendar)
+    val readAloud = stringResource(R.string.ux_quick_action_read_aloud)
 
     val recents = remember(editor.recentDocs) {
         editor.recentDocs.filter { DocumentKind.ofName(it.name) != null }.take(MAX_RECENT_ROWS * 4)
             .map { QuickItem(it.uri, DocumentKind.stripSuffix(it.name), QuickItem.Kind.RECENT, it.name) }
     }
-    val actions = remember(root, atHome, newTyped, goHome, showFiles) {
+    val actions = remember(root, atHome, newTyped, goHome, showFiles, showCalendar, readAloud) {
         buildList {
             if (root != null) add(QuickItem(ACTION_NEW_TYPED, newTyped, QuickItem.Kind.ACTION))
             if (!atHome) add(QuickItem(ACTION_HOME, goHome, QuickItem.Kind.ACTION))
             if (!atHome && root != null) add(QuickItem(ACTION_FILES, showFiles, QuickItem.Kind.ACTION))
+            add(QuickItem(ACTION_CALENDAR, showCalendar, QuickItem.Kind.ACTION))
+            // Typed notes have no other way to be read aloud without first selecting text.
+            if (!atHome) add(QuickItem(ACTION_READ_ALOUD, readAloud, QuickItem.Kind.ACTION))
         }
     }
     val found = remember(names) {
@@ -116,6 +123,8 @@ private fun QuickSwitcherSheet(editor: Editor, onOpen: (String) -> Unit, onClose
             item.kind != QuickItem.Kind.ACTION -> onOpen(item.id)
             item.id == ACTION_HOME -> editor.tabs.showHome()
             item.id == ACTION_FILES -> editor.tray.filesOpen = true
+            item.id == ACTION_CALENDAR -> DailyCalendar.show()
+            item.id == ACTION_READ_ALOUD -> ReadAloud.start(editor)
             item.id == ACTION_NEW_TYPED -> editor.autosaveScope.launch {
                 val made = withContext(Dispatchers.IO) { editor.createQuickTypedNote() }
                 if (made == null) editor.say(editor.string(R.string.quick_new_failed)) else onOpen(made)
@@ -196,6 +205,8 @@ private fun quickIcon(item: QuickItem): ImageVector = when {
     item.id == ACTION_NEW_TYPED -> XnotesIcons.plus
     item.id == ACTION_HOME -> XnotesIcons.home
     item.id == ACTION_FILES -> XnotesIcons.folderTree
+    item.id == ACTION_CALENDAR -> XnotesIcons.calendarMonth
+    item.id == ACTION_READ_ALOUD -> XnotesIcons.speaker
     else -> when (DocumentKind.ofName(item.detail)) {
         DocumentKind.CANVAS -> XnotesIcons.canvas
         DocumentKind.PDF -> XnotesIcons.pdf

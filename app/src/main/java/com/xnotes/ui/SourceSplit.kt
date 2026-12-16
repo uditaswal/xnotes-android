@@ -31,12 +31,13 @@ internal fun Editor.noteBesideTarget(): Editor? =
 
 /** The name of the PDF as a note can link to it: its file name, with the extension. */
 private fun Editor.pdfLinkName(pdfUri: String): String {
-    val name = displayNameOf(pdfUri) ?: shownName ?: "document"
+    val name = displayNameOf(pdfUri) ?: shownName ?: appContext.getString(R.string.ux_document_fallback)
     return if (name.endsWith(".pdf", ignoreCase = true)) name else "$name.pdf"
 }
 
 /** The title of the note made for the PDF called [pdfName] when none is chosen. */
-internal fun sourceNoteTitle(pdfName: String): String = DocumentKind.stripSuffix(pdfName) + " – source notes"
+internal fun Editor.sourceNoteTitle(pdfName: String): String =
+    appContext.getString(R.string.ux_source_note_title, DocumentKind.stripSuffix(pdfName))
 
 /** The Markdown notes in the folder of the PDF at [pdfUri], as name and URI, by name. IO. */
 internal fun Editor.notesBesidePdf(pdfUri: String): List<Pair<String, String>> {

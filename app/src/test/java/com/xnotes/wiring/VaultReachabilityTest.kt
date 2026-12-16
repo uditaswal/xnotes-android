@@ -35,4 +35,10 @@ class VaultReachabilityTest {
         assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "index.tagNotes(tree, tag)"))
         assertTrue(Reachability.mentions("VaultFiles.kt", "StickyWidgetProvider.forgetPin(context, uri)"))
     }
+
+    /** A PDF's menu points to PDF tools › Protect, and a PDF-only batch says so instead of "failed". */
+    @Test fun pdfsArePointedToTheirOwnPassword() {
+        assertTrue(Reachability.mentions("VaultActions.kt", "MenuItem(stringResource(R.string.ux_vault_pdf_lock_hint)"))
+        assertTrue(Reachability.mentions("VaultActions.kt", "if (entries.isNotEmpty() && entries.none(::vaultCanLock))"))
+    }
 }

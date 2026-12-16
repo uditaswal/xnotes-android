@@ -182,7 +182,7 @@ internal fun ExplorerTreeLayout(
         } else {
             Box(Modifier.fillMaxSize()) { content() }
             AnimatedVisibility(shown, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.40f))
+                Box(Modifier.fillMaxSize().background(LocalPalette.current.materialColors.scrim.withAlpha(102).toComposeColor())
                     .clickable(onClickLabel = stringResource(R.string.explorer_hide_tree)) { onHide() })
             }
             AnimatedVisibility(
@@ -337,13 +337,18 @@ internal fun ExplorerTreePanel(
             TreeButton(XnotesIcons.close, stringResource(R.string.explorer_hide_tree)) { onClose() }
         }
         NavHairline()
-        NavQuickSwitcherRow()
-        NavFavourites(editor, root, revision, currentUri) { uri -> onOpenNote(uri) }
-        NavTags(editor, root, revision) { uri -> onOpenNote(uri) }
-        if (tabsSection != null) {
-            tabsSection()
-            NavHairline()
-            NavSectionLabel(stringResource(R.string.nav_files_section))
+        // The sections above the tree share at most 45% of the screen and scroll there, so in phone
+        // landscape the tree itself is never pushed off the bottom.
+        val sectionsMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp
+        Column(Modifier.fillMaxWidth().heightIn(max = sectionsMax).verticalScroll(rememberScrollState())) {
+            NavQuickSwitcherRow()
+            NavFavourites(editor, root, revision, currentUri) { uri -> onOpenNote(uri) }
+            NavTags(editor, root, revision) { uri -> onOpenNote(uri) }
+            if (tabsSection != null) {
+                tabsSection()
+                NavHairline()
+                NavSectionLabel(stringResource(R.string.nav_files_section))
+            }
         }
         Column(Modifier.weight(1f).fillMaxWidth()) {
             val shape = RoundedCornerShape(10.dp)

@@ -100,7 +100,6 @@ internal fun LibrarySearch(
         if (query.isBlank()) {
             whenEmpty()
         } else {
-            if (!indexer.supportsHandwriting) LibraryHint(stringResource(R.string.note_search_handwriting_full))
             // The last results stay while the next query runs, dimmed, so the list does not flicker per key.
             val settled = shownQuery == query
             if (settled) {
@@ -108,6 +107,10 @@ internal fun LibrarySearch(
                     root == null -> LibraryHint(stringResource(R.string.note_search_no_folder))
                     indexing && hits.isEmpty() -> LibraryHint(stringResource(R.string.note_search_indexing))
                     hits.isEmpty() -> LibraryHint(stringResource(R.string.note_search_none))
+                }
+                // Only when nothing was found, so a build without handwriting search doesn't nag on every query.
+                if (root != null && !indexing && hits.isEmpty() && !indexer.supportsHandwriting) {
+                    LibraryHint(stringResource(R.string.note_search_handwriting_full))
                 }
             }
             androidx.compose.foundation.layout.Box(Modifier.alpha(if (settled) 1f else 0.55f)) {

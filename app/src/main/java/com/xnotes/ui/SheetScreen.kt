@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,12 +83,13 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
     val context = LocalContext.current
     val palette = LocalPalette.current
     val files = remember { OfficeFiles(context) }
+    val untitled = stringResource(R.string.ux_sheet_untitled)
     val scope = rememberCoroutineScope()
     val loaded by produceState<Result<LoadedSheet>?>(null, uri) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val (book, sealed) = files.readSheet(uri)
-                LoadedSheet(book, sealed, files.name(uri)?.substringBeforeLast('.').orEmpty().ifBlank { "Sheet" })
+                LoadedSheet(book, sealed, files.name(uri)?.substringBeforeLast('.').orEmpty().ifBlank { untitled })
             }
         }
     }
@@ -99,7 +99,7 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
             Text(stringResource(if (loaded == null) R.string.loading else R.string.sheet_open_failed),
                 color = palette.text.toComposeColor(), modifier = Modifier.padding(16.dp))
             Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = close) { Text(stringResource(R.string.sheet_close)) }
+                SheetButton(stringResource(R.string.sheet_close), onClick = close)
             }
             return@Column
         }
@@ -280,7 +280,7 @@ private fun ColumnScope.SheetSurface(
                 }
             },
         )
-        TextButton(onClick = commands.close) { Text(stringResource(R.string.sheet_close)) }
+        SheetButton(stringResource(R.string.sheet_close), onClick = commands.close)
     }
     SheetGrid(
         view = view,

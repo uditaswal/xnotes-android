@@ -48,4 +48,16 @@ class ReadAloudReachabilityTest {
     @Test fun theHighlightHookIsCalledFromTheReading() {
         Reachability.assertAllUsed("Editor.kt", "showReadAloudHit")
     }
+
+    @Test fun anOpenTypedNoteCanBeReadAloudFromTheQuickSwitcher() {
+        assertTrue(Reachability.mentions("QuickSwitcher.kt", "if (!atHome) add(QuickItem(ACTION_READ_ALOUD, readAloud, QuickItem.Kind.ACTION))"))
+        assertTrue(Reachability.mentions("QuickSwitcher.kt", "item.id == ACTION_READ_ALOUD -> ReadAloud.start(editor)"))
+    }
+
+    /** On a phone the PDF selection bar was wider than the screen; Read aloud and Comment fold into its ⋮ there. */
+    @Test fun thePdfSelectionBarKeepsReadAloudReachableOnNarrowScreens() {
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "val xPx = (centerX - barWidthPx / 2f).coerceIn(margin, maxX)"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "MenuItem(stringResource(R.string.read_aloud_from_here), XnotesIcons.speaker"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "if (compact || actions.isNotEmpty())"))
+    }
 }

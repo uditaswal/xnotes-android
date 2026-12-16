@@ -10,6 +10,16 @@ class DailyCalendarReachabilityTest {
         assertTrue(Reachability.mentions("Backstage.kt", "RailItem(XnotesIcons.calendar, stringResource(R.string.daily_today), selected = false) { DailyNotes.today() }"))
     }
 
+    @Test fun homeSidebarAndRailOpenTheCalendarWithoutTheTray() {
+        assertTrue(Reachability.mentions("Backstage.kt", "Command(XnotesIcons.calendarMonth, stringResource(R.string.calendar_title), selected = DailyCalendar.open) { DailyCalendar.show() }"))
+        assertTrue(Reachability.mentions("Backstage.kt", "RailItem(XnotesIcons.calendarMonth, stringResource(R.string.calendar_title), selected = DailyCalendar.open) { DailyCalendar.show() }"))
+    }
+
+    @Test fun theQuickSwitcherAlwaysOffersTheCalendar() {
+        assertTrue(Reachability.mentions("QuickSwitcher.kt", "            add(QuickItem(ACTION_CALENDAR, showCalendar, QuickItem.Kind.ACTION))"))
+        assertTrue(Reachability.mentions("QuickSwitcher.kt", "item.id == ACTION_CALENDAR -> DailyCalendar.show()"))
+    }
+
     @Test fun theHostsAreComposedOnceAboveHomeAndTheEditor() {
         assertTrue(Reachability.mentions("EditorActivity.kt", "com.xnotes.ui.DailyNotesHost(editor, ::openTreeFile)"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "com.xnotes.ui.CalendarHost(editor, ::openTreeFile)"))

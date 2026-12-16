@@ -164,10 +164,34 @@ private fun DraftSheet(editor: Editor, quote: String) {
     val uri = editor.state.document.path
     if (typed) androidx.compose.runtime.LaunchedEffect(editor.state.document, uri) { editor.loadSidecar() }
     val ready = !typed || (uri != null && editor.comments.sidecarFor == uri)
+    // A scrim tap or Back would otherwise throw away what was typed without a word.
+    var confirmDiscard by remember { mutableStateOf(false) }
+    val leave: () -> Unit = {
+        if (text.isBlank()) {
+            editor.comments.draft = null
+        } else {
+            confirmDiscard = true
+        }
+    }
+    if (confirmDiscard) {
+        SheetDialog(
+            title = stringResource(R.string.ux_comment_discard_title),
+            onDismiss = { confirmDiscard = false },
+            foot = {
+                DialogButtons {
+                    DialogButton(stringResource(R.string.scan_keep_editing)) { confirmDiscard = false }
+                    DialogButton(stringResource(R.string.discard), ButtonKind.DESTROY) {
+                        confirmDiscard = false
+                        editor.comments.draft = null
+                    }
+                }
+            },
+        )
+    }
     SheetDialog(
         title = stringResource(R.string.comment_add),
-        onDismiss = { editor.comments.draft = null },
-        foot = { ConfirmButtons(stringResource(R.string.comment_post), { editor.comments.draft = null }, enabled = ready && text.isNotBlank(), onConfirm = post) },
+        onDismiss = leave,
+        foot = { ConfirmButtons(stringResource(R.string.comment_post), leave, enabled = ready && text.isNotBlank(), onConfirm = post) },
     ) {
         if (quote.isNotBlank()) Quote(quote)
         DialogField(text, { text = it.take(com.xnotes.core.model.CommentThread.MAX_TEXT) }, placeholder = stringResource(R.string.comment_hint), lines = 4, autoFocus = true)

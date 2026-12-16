@@ -19,8 +19,14 @@ class CommentsReachabilityTest {
 
     @Test fun sidePanelHasACommentsTab() {
         assertTrue(Reachability.mentions("SidePanel.kt", "SidePanelTab.COMMENTS ->"))
-        assertTrue(Reachability.mentions("SidePanel.kt", "SidePanelTab.COMMENTS, XnotesIcons"))
+        assertTrue(Reachability.mentions("SidePanel.kt", "SidePanelTab.COMMENTS -> PanelTab(editor, tab, XnotesIcons"))
         Reachability.assertAllUsed("CommentLayer.kt", "CommentsPanel", "CommentLayer")
+    }
+
+    /** Eight icon tabs in one 224 dp row left about 26 dp each; rows of four keep every tab tappable. */
+    @Test fun sidePanelTabsWrapIntoRowsOfFour() {
+        assertTrue(Reachability.mentions("SidePanel.kt", "private const val TABS_PER_ROW = 4"))
+        assertTrue(Reachability.mentions("SidePanel.kt", "for (row in tabs.chunked(TABS_PER_ROW))"))
     }
 
     @Test fun typedDraftsReadExistingThreadsAndFollowTheNoteLock() {
@@ -40,5 +46,11 @@ class CommentsReachabilityTest {
         assertTrue(Reachability.mentions("DocumentCodec.kt", "CommentCodec.write"))
         Reachability.assertAllUsed("CommentSidecarStore.kt", "CommentSidecarStore")
         Reachability.assertAllUsed("CommentEditor.kt", "loadSidecar", "postDraft", "replyToComment", "setCommentResolved", "deleteComment", "openComment")
+    }
+
+    /** Back or a scrim tap on a typed comment asks first instead of dropping the text. */
+    @Test fun aTypedDraftIsNotDiscardedSilently() {
+        assertTrue(Reachability.mentions("CommentLayer.kt", "onDismiss = leave,"))
+        assertTrue(Reachability.mentions("CommentLayer.kt", "R.string.ux_comment_discard_title"))
     }
 }

@@ -43,6 +43,12 @@ internal fun lockEntries(
     onDone: () -> Unit = {},
 ) {
     val tree = editor.browseRoot ?: return
+    // Only PDFs chosen: they take a PDF password instead, so say where rather than "failed".
+    if (entries.isNotEmpty() && entries.none(::vaultCanLock)) {
+        editor.say(context.getString(R.string.ux_vault_pdf_use_protect))
+        onDone()
+        return
+    }
     scope.launch {
         if (VaultSession.get(tree) == null) {
             val again = { lockEntries(editor, context, scope, entries, lock, confirmedFolderRemoval, onDone) }
@@ -154,14 +160,23 @@ internal fun VaultBadge(editor: Editor, entry: BrowseEntry, modifier: Modifier =
         if (open) XnotesIcons.unlock else XnotesIcons.lock,
         stringResource(if (open) R.string.vault_badge_open else R.string.vault_badge),
         modifier.size(14.dp),
-        tint = LocalPalette.current.textDim.toComposeColor(),
+        // Inside the navigation panel (black by default) the theme's dim grey would vanish; use the panel's own.
+        tint = (LocalNavColors.current?.textDim ?: LocalPalette.current.textDim).toComposeColor(),
     )
 }
 
 @Composable
 internal fun VaultEntryMenu(editor: Editor, entry: BrowseEntry, onDismiss: () -> Unit) {
-    val locked = vaultEntryLocked(editor, entry) ?: return
-    if (!vaultCanLock(entry)) return
+    if (!vaultCanLock(entry)) {
+        // A PDF is protected with its own password; point there instead of leaving Lock out silently.
+        if (DocumentKind.ofName(entry.name) == DocumentKind.PDF) {
+            MenuItem(stringResource(R.string.ux_vault_pdf_lock_hint), XnotesIcons.lock, enabled = false, onClick = {})
+        }
+        return
+    }
+    // The lock state is read off the main thread; hold its row in place meanwhile so rows don't shift under the finger.
+    val locked = vaultEntryLocked(editor, entry)
+        ?: return MenuItem(stringResource(R.string.vault_lock_entry), XnotesIcons.lock, enabled = false, onClick = {})
     val context = LocalContext.current
     val root by VaultSession.unlockedRoot.collectAsState()
     if (locked && (root == null || root != editor.browseRoot)) {

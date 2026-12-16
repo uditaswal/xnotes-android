@@ -761,13 +761,21 @@ fun PdfSelectionMenu(editor: Editor) {
     val marks = if (editor.readOnly) emptyList() else PDF_MARKS
 
     val barHeightPx = with(density) { 48.dp.toPx() }
-    val barWidthPx = with(density) { ((3 + marks.size + if (actions.isEmpty()) 0 else 1) * 46 + 8).dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     val margin = with(density) { 8.dp.toPx() }
+    // Copy, Read aloud, Quote, and Comment where the note can be changed.
+    val fixed = if (editor.readOnly) 3 else 4
+    fun widthPx(icons: Int) = with(density) { (icons * 46 + 8).dp.toPx() }
+    val viewW = editor.state.viewportW.toFloat()
+    // On a narrow screen Read aloud and Comment move behind the ⋮, so the marks stay on screen.
+    val compact = viewW > 0f && widthPx(fixed + marks.size + if (actions.isEmpty()) 0 else 1) > viewW - 2 * margin
+    val shown = if (compact) fixed - (if (editor.readOnly) 1 else 2) + marks.size + 1 else fixed + marks.size + if (actions.isEmpty()) 0 else 1
+    val barWidthPx = widthPx(shown)
     // When pushed below the selection, also clear the teardrop handles hanging there.
     val handleClearance = with(density) { (2 * com.xnotes.canvas.TextHandles.RADIUS_DP).dp.toPx() }
     val centerX = ((rect.left + rect.right) / 2.0).toFloat()
-    val xPx = (centerX - barWidthPx / 2f).coerceAtLeast(margin)
+    val maxX = if (viewW > 0f) (viewW - barWidthPx - margin).coerceAtLeast(margin) else Float.MAX_VALUE
+    val xPx = (centerX - barWidthPx / 2f).coerceIn(margin, maxX)
     val above = rect.top.toFloat() - barHeightPx - gap
     val below = rect.bottom.toFloat() + handleClearance + gap
     // A selection taller than the view leaves no room either side: keep the bar on screen.
@@ -783,15 +791,14 @@ fun PdfSelectionMenu(editor: Editor) {
                 .padding(horizontal = BAR_END),
         ) {
             ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
-            ActionIcon(XnotesIcons.speaker, stringResource(R.string.read_aloud_from_here)) {
-                editor.readAloudFromSelection(); editor.pdfText.clear(); editor.dismissPdfTextMenu()
-            }
-            if (!editor.readOnly) ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) { editor.commentOnPdfSelection() }
+            val readAloud = { editor.readAloudFromSelection(); editor.pdfText.clear(); editor.dismissPdfTextMenu() }
+            if (!compact) ActionIcon(XnotesIcons.speaker, stringResource(R.string.read_aloud_from_here)) { readAloud() }
+            if (!compact && !editor.readOnly) ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) { editor.commentOnPdfSelection() }
             ActionIcon(XnotesIcons.quote, stringResource(R.string.source_split_quote)) { editor.quoteSelectionToNote() }
             for ((type, icon, label) in marks) {
                 ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type) }
             }
-            if (actions.isNotEmpty()) {
+            if (compact || actions.isNotEmpty()) {
                 Box {
                     ActionIcon(XnotesIcons.more, stringResource(R.string.more)) { overflowOpen = true }
                     DropdownMenu(
@@ -799,6 +806,16 @@ fun PdfSelectionMenu(editor: Editor) {
                         onDismissRequest = { overflowOpen = false },
                         properties = PopupProperties(focusable = false),
                     ) {
+                        if (compact) {
+                            MenuItem(stringResource(R.string.read_aloud_from_here), XnotesIcons.speaker, onClick = {
+                                overflowOpen = false
+                                readAloud()
+                            })
+                            if (!editor.readOnly) MenuItem(stringResource(R.string.comment_add), XnotesIcons.note, onClick = {
+                                overflowOpen = false
+                                editor.commentOnPdfSelection()
+                            })
+                        }
                         for ((label, app) in actions) {
                             MenuItem(label, onClick = {
                                 overflowOpen = false

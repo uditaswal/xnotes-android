@@ -124,6 +124,7 @@ class Tray internal constructor(private val store: JsonStore) {
             store.write(
                 JSONObject()
                     .put("items", JSONArray().apply { items.forEach { put(it.id) } })
+                    .put(FILES_OFFERED, true)
                     .put("toolbarHidden", toolbarHidden)
                     .put("battery", showBattery)
                     .put("timer", span(timer.span).put("set", timer.setMs))
@@ -149,7 +150,10 @@ class Tray internal constructor(private val store: JsonStore) {
 
     private fun restore() {
         val o = runCatching { store.read() }.getOrNull() ?: return
-        o.optJSONArray("items")?.let { a -> items = (0 until a.length()).mapNotNull { TrayItem.of(a.optString(it)) }.distinct() }
+        o.optJSONArray("items")?.let { a ->
+            val stored = (0 until a.length()).mapNotNull { TrayItem.of(a.optString(it)) }
+            items = TrayItem.migrate(stored, filesOffered = o.optBoolean(FILES_OFFERED, false))
+        }
         toolbarHidden = o.optBoolean("toolbarHidden", false) && has(TrayItem.HIDE_TOOLBAR)
         showBattery = o.optBoolean("battery", true)
         o.optJSONObject("timer")?.let { t ->
@@ -177,6 +181,11 @@ class Tray internal constructor(private val store: JsonStore) {
     private fun span(o: JSONObject, length: Long): Span {
         val len = o.optLong("length", length).takeIf { it > 0L } ?: length
         return Span(len, runOf(o), o.optLong("endsAt", 0L), o.optLong("left", len), o.optLong("doneAt", 0L))
+    }
+
+    private companion object {
+        /** Set once the tray has held the Files entry, so an upgraded tray gains it only once. */
+        const val FILES_OFFERED = "filesOffered"
     }
 
     private fun runOf(o: JSONObject): Run = runCatching { Run.valueOf(o.optString("run")) }.getOrDefault(Run.IDLE)
