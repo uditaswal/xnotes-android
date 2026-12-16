@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown after locking a typed (Markdown) note or a folder: their pictures are separate files. -->
+    <string name="vault_locked_attachments_message">Locked. Pictures and files in the attachments folder are not encrypted.</string>
+    <!-- Under the change-password fields: the vault key itself stays the same. -->
+    <string name="vault_change_password_old_copies">Your locked notes keep the same key. An older copy of the vault key file, in your sync app\'s history or on another device, still opens them with the old password.</string>
+</resources>

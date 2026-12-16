@@ -120,6 +120,8 @@ internal fun lockEntries(
         editor.say(context.getString(when {
             inherited -> R.string.vault_remove_parent
             !changed -> R.string.vault_failed_message
+            lock && entries.any { it.isDir || DocumentKind.ofName(it.name) == DocumentKind.MARKDOWN } ->
+                R.string.vault_locked_attachments_message
             lock -> R.string.vault_locked_message
             else -> R.string.vault_unlocked_message
         }))
