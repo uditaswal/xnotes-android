@@ -21,7 +21,7 @@ class TypedNoteReachabilityTest {
 
     @Test fun formatBarTemplatePickerAndDrawAreReachedFromThePane() {
         assertTrue(Reachability.mentions("TypedNotePane.kt", "TypedNoteFormatBar(editor, focused)"))
-        assertTrue(Reachability.mentions("TypedNoteFormatBar.kt", "WindowInsets.isImeVisible"))
+        assertTrue(Reachability.mentions("TypedNoteFormatBar.kt", "focused && !editor.readOnly && editor.flowEditingActive"))
         assertTrue(Reachability.mentions("TypedNoteFormatBar.kt", "editor.flowToggleList(ListKind.CHECK)"))
         assertTrue(Reachability.mentions("TypedNotePane.kt", "editor.applyTypedNoteTemplate(it)"))
         assertTrue(Reachability.mentions("TypedNotePane.kt", "editor.drawOnTypedNote(onOpenDrawNote)"))

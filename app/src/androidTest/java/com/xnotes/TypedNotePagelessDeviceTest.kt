@@ -6,6 +6,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -125,6 +126,7 @@ class TypedNotePagelessDeviceTest {
                 }
                 val checklist = hasContentDescription(context.getString(R.string.checkbox_item))
                 compose.waitUntil(10_000) { compose.onAllNodes(checklist).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNode(checklist).assertIsDisplayed()
                 compose.onNode(checklist).performClick()
                 compose.waitUntil(5_000) {
                     var task = false
