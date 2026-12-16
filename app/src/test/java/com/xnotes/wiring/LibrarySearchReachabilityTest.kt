@@ -20,4 +20,8 @@ class LibrarySearchReachabilityTest {
         Reachability.assertAllUsed("SearchHomeNavigation.kt", "revealLibraryHit")
         assertTrue(Reachability.mentions("EditorActivity.kt", "tabs.open(hit.uri, hit.name, reveal)"))
     }
+
+    /** The foss build's handwriting hint shows only when a search finds nothing, not above every result. */
+    @Test fun theHandwritingHintWaitsForAnEmptyResult() =
+        assertTrue(Reachability.mentions("SearchHome.kt", "if (root != null && !indexing && hits.isEmpty() && !indexer.supportsHandwriting)"))
 }

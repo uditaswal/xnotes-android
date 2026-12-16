@@ -99,12 +99,15 @@ internal fun LibrarySearch(
         if (query.isBlank()) {
             whenEmpty()
         } else {
-            if (!indexer.supportsHandwriting) LibraryHint(stringResource(R.string.note_search_handwriting_full))
             if (shownQuery == query) {
                 when {
                     root == null -> LibraryHint(stringResource(R.string.note_search_no_folder))
                     indexing && hits.isEmpty() -> LibraryHint(stringResource(R.string.note_search_indexing))
                     hits.isEmpty() -> LibraryHint(stringResource(R.string.note_search_none))
+                }
+                // Only when nothing was found, so a build without handwriting search doesn't nag on every query.
+                if (root != null && !indexing && hits.isEmpty() && !indexer.supportsHandwriting) {
+                    LibraryHint(stringResource(R.string.note_search_handwriting_full))
                 }
                 LibrarySearchResults(hits) { hit ->
                     focus.clearFocus()
