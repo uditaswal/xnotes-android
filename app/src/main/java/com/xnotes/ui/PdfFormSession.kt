@@ -26,6 +26,7 @@ import com.xnotes.platform.PdfFormValue
 import com.xnotes.platform.PdfForms
 import com.xnotes.platform.PdfFormsProfile
 import com.xnotes.platform.PdfKitException
+import com.xnotes.platform.PdfKitLimits
 import com.xnotes.platform.PdfSource
 import java.io.File
 import java.util.concurrent.Executors
@@ -107,7 +108,7 @@ internal class PdfFormSession(private val editor: Editor) {
         loading = true
         scope.launch {
             val read = withContext(engine) {
-                runCatching { Listing(file, ensureForms(file), checkNotNull(forms).fields()) }.getOrNull()
+                runCatching { Listing(file, ensureForms(file, need = false), forms?.fields().orEmpty()) }.getOrNull()
             }
             loading = false
             if (editor.state.document.pdfFile != file) return@launch
@@ -138,7 +139,7 @@ internal class PdfFormSession(private val editor: Editor) {
         scope.launch {
             val read = withContext(engine) {
                 runCatching {
-                    ensureForms(file)
+                    ensureForms(file, need = false)
                     wanted.mapNotNull { key -> source?.pageGeometry(key)?.let { key to it } }
                 }.getOrDefault(emptyList())
             }
@@ -146,15 +147,20 @@ internal class PdfFormSession(private val editor: Editor) {
         }
     }
 
-    /** Opens the engine on [file] as it now stands, unless it already is. Engine thread. */
-    private fun ensureForms(file: File): PdfFileStamp {
+    /**
+     * Opens the engine on [file] as it now stands, unless it already is. The engine holds the whole
+     * PDF in memory, so without [need] it opens only for a PDF that has a form: most have none.
+     * Engine thread.
+     */
+    private fun ensureForms(file: File, need: Boolean = true): PdfFileStamp {
         val stamp = PdfFileStamp.of(file)
-        if (forms != null && formsFile == file && formsStamp == stamp) return stamp
+        if (formsFile == file && formsStamp == stamp && (forms != null || !need)) return stamp
         releaseEngine()
-        forms = PdfForms.open(file.readBytes())
-        source = PdfSource.open(file)
+        val opened = PdfSource.open(file)
+        source = opened
         formsFile = file
         formsStamp = stamp
+        if (need || opened.hasForm()) forms = PdfForms.open(PdfKitLimits.read(file, editor.appContext))
         return stamp
     }
 

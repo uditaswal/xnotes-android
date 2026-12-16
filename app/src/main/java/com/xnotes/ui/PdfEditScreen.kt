@@ -57,6 +57,7 @@ import com.xnotes.core.pdf.PdfPageGeometry
 import com.xnotes.platform.PdfBlock
 import com.xnotes.platform.PdfKit
 import com.xnotes.platform.PdfKitException
+import com.xnotes.platform.PdfKitLimits
 import com.xnotes.platform.PdfOcr
 import com.xnotes.platform.PdfPageOps
 import com.xnotes.platform.PdfSource
@@ -208,7 +209,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
         try {
             runEdit {
                 val revision = PdfFileStamp.of(file)
-                model.kit = PdfKit.open(file.readBytes())
+                model.kit = PdfKit.open(PdfKitLimits.read(file, context))
                 if (PdfFileStamp.of(file) != revision) {
                     throw PdfKitException(context.getString(R.string.pdf_edit_changed))
                 }

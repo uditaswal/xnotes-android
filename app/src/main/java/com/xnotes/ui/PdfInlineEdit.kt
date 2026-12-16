@@ -26,6 +26,7 @@ import com.xnotes.platform.PdfDraftLayout
 import com.xnotes.platform.PdfInlineBlock
 import com.xnotes.platform.PdfKit
 import com.xnotes.platform.PdfKitException
+import com.xnotes.platform.PdfKitLimits
 import com.xnotes.platform.PdfSource
 import java.io.File
 import java.util.concurrent.Executors
@@ -160,7 +161,7 @@ internal class PdfInlineEditSession(private val editor: Editor) {
         val stamp = PdfFileStamp.of(file)
         if (kit != null && kitFile == file && kitStamp == stamp) return stamp
         releaseEngine()
-        kit = PdfKit.open(file.readBytes())
+        kit = PdfKit.open(PdfKitLimits.read(file, editor.appContext))
         source = PdfSource.open(file)
         kitFile = file
         kitStamp = stamp

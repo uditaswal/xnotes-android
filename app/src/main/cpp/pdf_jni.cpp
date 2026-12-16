@@ -752,6 +752,13 @@ Java_com_xnotes_platform_PdfiumNative_nativePageChars(JNIEnv* env, jclass, jlong
     return out;
 }
 
+// Whether the document has an interactive form (AcroForm or XFA).
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_xnotes_platform_PdfiumNative_nativeHasForm(JNIEnv*, jclass, jlong handle) {
+    Doc* doc = FromHandle(handle);
+    return FPDF_GetFormType(doc->pdf) != FORMTYPE_NONE ? JNI_TRUE : JNI_FALSE;
+}
+
 // The names of the files attached to the document, as their file specifications give them.
 extern "C" JNIEXPORT jobjectArray JNICALL
 Java_com_xnotes_platform_PdfiumNative_nativeAttachmentNames(JNIEnv* env, jclass, jlong handle) {

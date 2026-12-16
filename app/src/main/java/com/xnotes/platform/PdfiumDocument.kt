@@ -117,6 +117,9 @@ class PdfiumDocument private constructor(
         return SearchText.ofPdf(parts[0] as IntArray, parts[1] as ByteArray)
     }
 
+    /** Whether the document has an interactive form; false when it is not open. */
+    fun hasForm(priority: PdfPriority): Boolean = withHandle(priority) { PdfiumNative.nativeHasForm(it) } ?: false
+
     /** The names of the files attached to the document; empty when it has none or is not open. */
     fun attachmentNames(priority: PdfPriority): List<String> =
         withHandle(priority) { PdfiumNative.nativeAttachmentNames(it) }?.toList().orEmpty()

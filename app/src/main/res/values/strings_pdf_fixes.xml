@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pdf_undo_not_applied">This change could not be undone or redone, because the PDF was changed another way since.</string>
+    <string name="pdf_too_large_to_edit">This PDF is too large to edit here (over %1$d MB). It still opens, reads and takes ink.</string>
 </resources>

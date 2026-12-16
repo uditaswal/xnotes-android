@@ -74,7 +74,7 @@ pub extern "system" fn Java_com_xnotes_platform_PdfPasswordNative_encrypt(
     })();
     let Ok((input, output, password, owner, seed)) = args else { return 0 };
     catch_unwind(|| -> Result<(), String> {
-        let bytes = fs::read(input).map_err(|e| e.to_string())?;
+        let bytes = crate::read_bounded(&input)?;
         let encrypted = encrypt(bytes, &password, &owner, permissions, seed)?;
         fs::write(output, encrypted).map_err(|e| e.to_string())
     }).is_ok_and(|result| result.is_ok()) as jboolean
@@ -89,7 +89,7 @@ pub extern "system" fn Java_com_xnotes_platform_PdfPasswordNative_decrypt(
     })();
     let Ok((input, output, password)) = args else { return 0 };
     let result = catch_unwind(|| -> Result<i32, String> {
-        let bytes = fs::read(input).map_err(|e| e.to_string())?;
+        let bytes = crate::read_bounded(&input)?;
         let (plain, bits) = decrypt(bytes, &password)?;
         fs::write(output, plain).map_err(|e| e.to_string())?;
         Ok(bits)
