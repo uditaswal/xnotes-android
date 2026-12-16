@@ -207,13 +207,15 @@ private fun ThreadSheet(editor: Editor, row: CommentRow) {
         title = stringResource(R.string.comments_title),
         onDismiss = { editor.comments.open = null },
         foot = {
-            DialogButtons {
-                if (!editor.readOnly) {
+            if (!editor.readOnly) {
+                DialogButtons {
                     DialogButton(stringResource(R.string.comment_delete), ButtonKind.DISCARD) { editor.deleteComment(row.id) }
                     DialogButton(stringResource(if (row.resolved) R.string.comment_reopen else R.string.comment_resolve), ButtonKind.CHOICE) {
                         editor.setCommentResolved(row.id, !row.resolved)
                     }
                 }
+            }
+            DialogButtons {
                 DialogButton(stringResource(R.string.comment_close)) { editor.comments.open = null }
             }
         },

@@ -71,6 +71,10 @@ class CommentsDeviceTest {
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("comment-marker").fetchSemanticsNodes().isNotEmpty() }
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("comment-thread").fetchSemanticsNodes().isNotEmpty() }
 
+        val delete = ui.onNodeWithText(ui.activity.getString(R.string.comment_delete)).fetchSemanticsNode()
+        val close = ui.onNodeWithText(ui.activity.getString(R.string.comment_close)).fetchSemanticsNode()
+        assertTrue(close.boundsInRoot.top >= delete.boundsInRoot.bottom)
+
         val id = threads(editor).single().id
         ui.runOnIdle { editor.replyToComment(id, "Yes, see clause 4.") }
         ui.onNodeWithText(ui.activity.getString(R.string.comment_resolve)).performClick()
