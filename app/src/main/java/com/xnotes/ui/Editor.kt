@@ -301,6 +301,9 @@ private const val NOTE_PEEK_GAP_DP = 10.0
 /** How far in from the view's edges a markup's note window opens, at least. */
 private const val NOTE_PEEK_MARGIN_DP = 8.0
 
+/** The file in a tab session's folder that keeps the stamp its document's file was read under. */
+private const val SESSION_STAMP = "stamp.json"
+
 /** The one thread every pane's search scans on, at background priority. */
 private val searchWorker: java.util.concurrent.Executor by lazy {
     java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -3535,7 +3538,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             return
         }
         val doc = canvas.document
-        if (doc.path?.let { com.xnotes.platform.VaultFiles.isLocked(appContext, it) } == true) canvasSession.clear()
+        // Fails closed: a file that can't be read to tell is treated as sealed.
+        if (doc.path?.let { com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, it) != false } == true) canvasSession.clear()
         else canvasSession.save(doc, writeDocument = true)
     }
 
@@ -3561,7 +3565,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val vo = noteViewOverrides
         autosaveScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                if (snapshot.path?.let { com.xnotes.platform.VaultFiles.isLocked(appContext, it) } == true) session.clear()
+                if (!sessionMayHold(snapshot.path)) session.clear() // fails closed, as for a tab session
                 else session.save(snapshot, zoom, sx, sy, locked, vo, writeDocument = contentChanged)
             }
         }
@@ -12193,7 +12197,45 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 ({ com.xnotes.platform.SessionStore(dir, codec, pdfDir, imageDir).save(doc, zoom, sx, sy, locked, vo, writeDocument = true) })
             }
         }
-        autosaveScope.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { write() } }
+        val path = when (parked) {
+            is ParkedNote -> parked.document.path
+            is ParkedCanvas -> parked.document.path
+            else -> if (canvasOpen) infinite.document.path else state.document.path
+        }
+        autosaveScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                // A locked note is never kept decrypted in a session, nor one whose file can't be read to tell.
+                if (!sessionMayHold(path)) { dir.deleteRecursively(); return@withContext }
+                write()
+                keepSessionStamp(dir, path)
+            }
+        }
+    }
+
+    /**
+     * Whether a session may keep [path]'s document unencrypted on the device: not for a sealed note,
+     * one in a locked folder, or one whose file cannot be read to tell (it fails closed). IO.
+     */
+    private fun sessionMayHold(path: String?): Boolean {
+        if (path == null) return true
+        if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, path) != false) return false
+        return !shouldLock(path)
+    }
+
+    /** The file stamp a tab session's document was read under, kept beside it so an outside change made while the app was gone still shows after a restart. IO. */
+    private fun keepSessionStamp(dir: java.io.File, path: String?) {
+        val stamp = path?.let { knownStamps[it] } ?: return
+        com.xnotes.platform.JsonStore(java.io.File(dir, SESSION_STAMP)).write(
+            org.json.JSONObject().put("uri", path).put("size", stamp.size).put("modified", stamp.modified),
+        )
+    }
+
+    /** Seed [knownStamps] for [path] from the stamp [keepSessionStamp] kept, unless one is known already. IO. */
+    private fun seedSessionStamp(dir: java.io.File, path: String?) {
+        if (path == null || knownStamps.containsKey(path)) return
+        val kept = com.xnotes.platform.JsonStore(java.io.File(dir, SESSION_STAMP)).read()
+        if (kept.optString("uri") != path) return
+        knownStamps.putIfAbsent(path, FileStamp(kept.optLong("size", -1L), kept.optLong("modified", -1L)))
     }
 
     /** Lets tab [id]'s session go, its edits saved or its tab closed. */
@@ -12210,6 +12252,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val canvasStore = com.xnotes.platform.CanvasSessionStore(dir, canvasCodec, imageDir)
             val canvasDoc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { if (canvasStore.exists()) canvasStore.load() else null }
             if (canvasDoc != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { seedSessionStamp(dir, canvasDoc.path) }
                 openCanvasDocument(canvasDoc, canvasDoc.path, canvasDoc.displayName, fromSession = true)
                 return true
             }
@@ -12236,6 +12279,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             zoomLocked = snap.zoomLocked
             state.zoomLocked = snap.zoomLocked
             val path = doc.path
+            withContext(Dispatchers.IO) { seedSessionStamp(dir, path) }
             val appended = path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
             if (!appended) bindAutosaveOffMain(path, refresh = false)
             if (path != null && openIsPdf) com.xnotes.platform.PdfExports.hold(path)
