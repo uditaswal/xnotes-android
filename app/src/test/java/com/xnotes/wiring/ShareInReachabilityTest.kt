@@ -24,7 +24,7 @@ class ShareInReachabilityTest {
         assertTrue(block.contains("android:exported=\"true\""))
         assertTrue(block.contains("android.intent.action.SEND\""))
         assertTrue(block.contains("android.intent.action.SEND_MULTIPLE"))
-        for (type in listOf("text/plain", "image/*", "application/pdf")) assertTrue(type, block.contains("android:mimeType=\"$type\""))
+        for (type in listOf("text/*", "image/*", "application/pdf")) assertTrue(type, block.contains("android:mimeType=\"$type\""))
         assertTrue(block.contains("android.intent.category.DEFAULT"))
     }
 
