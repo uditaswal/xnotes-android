@@ -202,7 +202,7 @@ internal fun VaultManageDialog(root: String, action: VaultManagement, close: () 
                 }
             },
         ) {
-            DialogField(legacyPhrase, { legacyPhrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), lines = 3)
+            DialogField(legacyPhrase, { legacyPhrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), lines = 3, secret = true)
             VaultError(error)
         }
         return

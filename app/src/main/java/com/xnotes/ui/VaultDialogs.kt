@@ -390,7 +390,7 @@ private fun VaultLockScreen(
                     SheetButton(stringResource(R.string.cancel), Modifier.fillMaxWidth(), onClick = close)
                 } else {
                     if (recovering) {
-                        DialogField(phrase, { phrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), lines = 3)
+                        DialogField(phrase, { phrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), lines = 3, secret = true)
                     } else {
                         DialogField(password, { password = it; error = null }, label = stringResource(R.string.vault_password), password = true)
                     }

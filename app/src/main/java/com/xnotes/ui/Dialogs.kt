@@ -248,6 +248,7 @@ internal fun DialogField(
     onEscape: (() -> Unit)? = null,
     password: Boolean = false,
     showPassword: Boolean = false,
+    secret: Boolean = false,
 ) {
     val palette = LocalPalette.current
     val focus = remember { FocusRequester() }
@@ -276,8 +277,9 @@ internal fun DialogField(
             singleLine = lines == 1,
             minLines = lines,
             maxLines = if (lines == 1) 1 else 10,
+            // A [secret] (a recovery phrase) stays visible but, like a password, out of the keyboard's learning.
             keyboardOptions = when {
-                password -> KeyboardOptions(
+                password || secret -> KeyboardOptions(
                     keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
                     capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
                 )
@@ -331,6 +333,7 @@ internal fun DialogField(
     onEscape: (() -> Unit)? = null,
     password: Boolean = false,
     showPassword: Boolean = false,
+    secret: Boolean = false,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     DialogField(
@@ -348,6 +351,7 @@ internal fun DialogField(
         onEscape = onEscape,
         password = password,
         showPassword = showPassword,
+        secret = secret,
     )
 }
 
