@@ -20,6 +20,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.xnotes.R
+import com.xnotes.core.legal.PdfBatchKind
+import com.xnotes.core.legal.PdfMarkSource
+import com.xnotes.core.legal.tagPdfMarks
+import com.xnotes.core.model.Rgba
 import com.xnotes.core.legal.BatesNumbering
 import com.xnotes.core.legal.MarkSlot
 import com.xnotes.core.legal.PageNumberFormat
@@ -85,6 +89,9 @@ internal fun PdfPagesMarksDialog(editor: Editor, page: Page, kind: PdfMarkKind, 
     var skipFirst by remember { mutableStateOf(false) }
     var size by remember { mutableStateOf("10") }
     var opacity by remember { mutableStateOf("25") }
+    var ink by remember(kind) { mutableStateOf(if (kind == PdfMarkKind.WATERMARK) Rgba(110, 110, 110) else Rgba(0, 0, 0)) }
+    var underline by remember { mutableStateOf(false) }
+    var watermarkSize by remember { mutableStateOf("100") }
     var error by remember { mutableStateOf<Int?>(null) }
 
     // Watermark
@@ -119,7 +126,7 @@ internal fun PdfPagesMarksDialog(editor: Editor, page: Page, kind: PdfMarkKind, 
 
     val watermark = if (kind == PdfMarkKind.WATERMARK && percent != null) {
         val art = if (useImage) picture?.let { WatermarkArt.Picture(it) } else words.trim().takeIf { it.isNotEmpty() }?.let { WatermarkArt.Words(it) }
-        art?.let { WatermarkLook(it, diagonal, percent / 100.0) }
+        art?.let { WatermarkLook(it, diagonal, percent / 100.0, ink, underline, watermarkSize.toDoubleOrNull() ?: 100.0) }
     } else {
         null
     }
@@ -134,7 +141,7 @@ internal fun PdfPagesMarksDialog(editor: Editor, page: Page, kind: PdfMarkKind, 
     }
     val targets = selection.pages(pages.size)
     val valid = rangeValid && targets.isNotEmpty() && when (kind) {
-        PdfMarkKind.WATERMARK -> watermark != null
+        PdfMarkKind.WATERMARK -> watermark != null && (useImage || watermarkSize.toDoubleOrNull()?.let { it in 6.0..300.0 } == true)
         PdfMarkKind.HEADER_FOOTER -> pointSize != null && planned.isNotEmpty()
         PdfMarkKind.PAGE_NUMBERS -> pointSize != null && firstNumber != null
     }
@@ -146,11 +153,28 @@ internal fun PdfPagesMarksDialog(editor: Editor, page: Page, kind: PdfMarkKind, 
         text = error?.let { stringResource(it) },
         foot = {
             ConfirmButtons(stringResource(R.string.apply), onDismiss, enabled = valid) {
+                val source = PdfMarkSource(
+                    kind = when (kind) {
+                        PdfMarkKind.WATERMARK -> PdfBatchKind.TEXT_WATERMARK
+                        PdfMarkKind.HEADER_FOOTER -> PdfBatchKind.HEADER_FOOTER
+                        PdfMarkKind.PAGE_NUMBERS -> PdfBatchKind.PAGE_NUMBERS
+                    },
+                    text = if (kind == PdfMarkKind.HEADER_FOOTER) batesPrefix else words,
+                    slots = slotText.value, format = format, anchor = anchor,
+                    first = (firstNumber ?: 1).toLong(), sizePt = if (kind == PdfMarkKind.WATERMARK) (watermarkSize.toDoubleOrNull() ?: 100.0) else checkNotNull(pointSize),
+                    colour = ink, underline = underline, diagonal = diagonal,
+                    opacity = (percent ?: 25) / 100.0, date = date.toString(), fileName = editor.title,
+                )
                 val added = editor.placePdfMarkItems { measurer, dir ->
-                    when (kind) {
+                    val items = when (kind) {
                         PdfMarkKind.WATERMARK -> buildWatermarkItems(pages, targets, checkNotNull(watermark), measurer, dir)
-                        else -> buildTextMarkItems(editor, pages, planned, checkNotNull(pointSize), measurer)
+                        else -> buildTextMarkItems(editor, pages, planned, checkNotNull(pointSize), measurer, source)
+                    } ?: return@placePdfMarkItems null
+                    if (kind != PdfMarkKind.WATERMARK || !useImage) {
+                        val anchors = if (kind == PdfMarkKind.WATERMARK) List(items.size) { StampAnchor.TOP_CENTER } else planned.map { it.anchor }
+                        tagPdfMarks(items, source, pages, targets, anchors)
                     }
+                    items
                 }
                 if (added) onDismiss() else error = R.string.pdf_marks_failed
             }
@@ -160,7 +184,7 @@ internal fun PdfPagesMarksDialog(editor: Editor, page: Page, kind: PdfMarkKind, 
             Text(stringResource(R.string.pdf_marks_preview), color = LocalPalette.current.textDim.toComposeColor())
             val shown = pages.getOrNull(previewIndex) ?: page
             val previewMarks = planned.filter { it.pageIndex == previewIndex }
-                .map { PreviewMark(it.text, it.anchor, pointSize ?: 10.0) }
+                .map { PreviewMark(it.text, it.anchor, pointSize ?: 10.0, ink, underline) }
             PdfMarksPreview(shown, dpi, previewMarks, watermark)
         }
         when (kind) {
@@ -218,6 +242,13 @@ internal fun PdfPagesMarksDialog(editor: Editor, page: Page, kind: PdfMarkKind, 
                 }
                 DialogField(first, { first = it.take(5) }, label = stringResource(R.string.pdf_marks_start_number))
                 DialogField(size, { size = it }, label = stringResource(R.string.pdf_marks_size))
+            }
+        }
+        if (kind != PdfMarkKind.WATERMARK || !useImage) {
+            PdfMarkColor(ink) { ink = it }
+            PdfPagesChoice(stringResource(R.string.underline), underline) { underline = !underline }
+            if (kind == PdfMarkKind.WATERMARK) {
+                DialogField(watermarkSize, { watermarkSize = it }, label = stringResource(R.string.pdf_marks_size))
             }
         }
         DialogField(range, { range = it }, label = stringResource(R.string.pdf_marks_range))

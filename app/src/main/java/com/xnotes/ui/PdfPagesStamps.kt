@@ -17,6 +17,9 @@ import com.xnotes.core.legal.BatesNumbering
 import com.xnotes.core.legal.StampAnchor
 import com.xnotes.core.legal.pageStampText
 import com.xnotes.core.legal.parsePageRange
+import com.xnotes.core.legal.PdfBatchKind
+import com.xnotes.core.legal.PdfMarkSource
+import com.xnotes.core.model.Rgba
 import com.xnotes.core.model.Page
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
@@ -39,6 +42,8 @@ internal fun PdfPagesStampDialog(
     var start by remember { mutableStateOf("1") }
     var digits by remember { mutableStateOf("6") }
     var size by remember { mutableStateOf("12") }
+    var ink by remember { mutableStateOf(Rgba(0, 0, 0)) }
+    var underline by remember { mutableStateOf(false) }
     var range by remember { mutableStateOf((editor.pageIndexOf(page) + 1).toString()) }
     var anchor by remember { mutableStateOf(StampAnchor.BOTTOM_RIGHT) }
     var picking by remember { mutableStateOf(false) }
@@ -63,10 +68,21 @@ internal fun PdfPagesStampDialog(
                 val labels = checkNotNull(indices).mapIndexed { offset, index ->
                     pages[index] to if (bates) checkNotNull(numbering).label(offset) else stamp
                 }
-                if (editor.placePdfLabels(labels, anchor, checkNotNull(pointSize))) onDismiss() else error = true
+                val source = PdfMarkSource(
+                    kind = if (bates) PdfBatchKind.BATES else PdfBatchKind.STAMP,
+                    text = if (bates) prefix else stamp, first = first ?: 1, digits = padding ?: 6,
+                    sizePt = checkNotNull(pointSize), colour = ink, underline = underline, anchor = anchor,
+                )
+                if (editor.placePdfLabels(labels, anchor, checkNotNull(pointSize), source = source)) onDismiss() else error = true
             }
         },
     ) {
+        val previewPage = indices?.firstOrNull()?.let { pages.getOrNull(it) } ?: page
+        val previewText = if (bates) numbering?.label(0).orEmpty() else stamp
+        if (previewText.isNotEmpty()) {
+            PdfMarksPreview(previewPage, editor.state.document.dpi,
+                listOf(PreviewMark(previewText, anchor, pointSize ?: 12.0, ink, underline)), null)
+        }
         Row {
             SheetButton(stringResource(R.string.pdf_pages_stamp), Modifier.weight(1f), if (!bates) ButtonKind.CHOICE else ButtonKind.PLAIN) { bates = false }
             SheetButton(stringResource(R.string.pdf_pages_bates), Modifier.weight(1f), if (bates) ButtonKind.CHOICE else ButtonKind.PLAIN) { bates = true }
@@ -93,6 +109,8 @@ internal fun PdfPagesStampDialog(
         }
         DialogField(range, { range = it }, label = stringResource(R.string.pdf_pages_range_all))
         DialogField(size, { size = it }, label = stringResource(R.string.pdf_pages_stamp_size))
+        PdfMarkColor(ink) { ink = it }
+        PdfPagesChoice(stringResource(R.string.underline), underline) { underline = !underline }
         if (bates && numbering != null && indices != null && numbering.covers(indices.count())) {
             val initial = numbering.label(0)
             val preview = if (indices.first == indices.last) initial else stringResource(

@@ -23,6 +23,8 @@ import com.xnotes.core.legal.PlacedMark
 import com.xnotes.core.legal.StampAnchor
 import com.xnotes.core.legal.watermarkAngle
 import com.xnotes.core.legal.watermarkScale
+import com.xnotes.core.legal.PdfMarkSource
+import com.xnotes.core.legal.stylePdfMark
 import com.xnotes.core.model.CanvasItem
 import com.xnotes.core.model.ImageData
 import com.xnotes.core.model.ImageItem
@@ -43,7 +45,10 @@ internal sealed interface WatermarkArt {
 }
 
 /** Everything the three mark tools draw as one watermark. */
-internal data class WatermarkLook(val art: WatermarkArt, val diagonal: Boolean, val opacity: Double)
+internal data class WatermarkLook(
+    val art: WatermarkArt, val diagonal: Boolean, val opacity: Double,
+    val colour: Rgba = Rgba(110, 110, 110), val underline: Boolean = false, val sizePt: Double = 100.0,
+)
 
 private const val WATERMARK_GREY = 110
 private const val BITMAP_TEXT_PX = 180f
@@ -56,6 +61,7 @@ internal fun buildTextMarkItems(
     marks: List<PlacedMark>,
     sizePt: Double,
     measurer: TextMeasurer,
+    source: PdfMarkSource? = null,
 ): List<Pair<Page, CanvasItem>>? {
     val dpi = editor.state.document.dpi
     return marks.map { mark ->
@@ -65,6 +71,7 @@ internal fun buildTextMarkItems(
             pointSize = sizePt * dpi / 150.0, face = FontFace.SANS,
             measurer = measurer, autoWidth = true,
         )
+        if (source != null) item.stylePdfMark(source)
         val offset = mark.anchor.place(editor.state.footprint(page), item.paintBounds(), dpi / 4.0) ?: return null
         item.translate(offset.x, offset.y)
         page to item
@@ -86,17 +93,17 @@ internal fun buildWatermarkItems(
     if (art is WatermarkArt.Words && angle == 0.0) {
         return targets.map { index ->
             val page = pages[index]
-            val probe = flatWords(art.text, 100.0, alpha, measurer)
+            val probe = flatWords(art.text, 100.0, alpha, measurer, look)
             val bounds = probe.paintBounds()
-            val scale = watermarkScale(bounds.w, bounds.h, 0.0, page.width, page.height)
-            val item = flatWords(art.text, 100.0 * scale, alpha, measurer)
+            val scale = watermarkScale(bounds.w, bounds.h, 0.0, page.width, page.height, (0.8 * look.sizePt / 100.0).coerceIn(0.05, 0.95))
+            val item = flatWords(art.text, 100.0 * scale, alpha, measurer, look)
             val box = item.paintBounds()
             item.translate(page.width / 2.0 - box.centerX, page.height / 2.0 - box.centerY)
             page to item
         }
     }
     val bitmap = when (art) {
-        is WatermarkArt.Words -> wordsBitmap(art.text, alpha)
+        is WatermarkArt.Words -> wordsBitmap(art.text, alpha, look)
         is WatermarkArt.Picture -> pictureBitmap(art.bytes, alpha)
     } ?: return null
     val file = runCatching {
@@ -109,7 +116,7 @@ internal fun buildWatermarkItems(
     if (data == null) return null
     return targets.map { index ->
         val page = pages[index]
-        val share = if (art is WatermarkArt.Words) 0.8 else 0.6
+        val share = if (art is WatermarkArt.Words) (0.8 * look.sizePt / 100.0).coerceIn(0.05, 0.95) else 0.6
         val scale = watermarkScale(data.width.toDouble(), data.height.toDouble(), angle, page.width, page.height, share)
         val w = data.width * scale
         val h = data.height * scale
@@ -118,16 +125,26 @@ internal fun buildWatermarkItems(
     }
 }
 
-private fun flatWords(text: String, pointSize: Double, alpha: Int, measurer: TextMeasurer) = TextItem(
-    Pt(0.0, 0.0), text = text, rgba = Rgba(WATERMARK_GREY, WATERMARK_GREY, WATERMARK_GREY, alpha),
+private fun flatWords(text: String, pointSize: Double, alpha: Int, measurer: TextMeasurer, look: WatermarkLook) = TextItem(
+    Pt(0.0, 0.0), text = text, rgba = look.colour.copy(a = alpha),
     pointSize = pointSize, face = FontFace.SANS, measurer = measurer, autoWidth = true,
-)
+).also { item ->
+    if (look.underline) {
+        for (p in item.flow.paragraphs) {
+            for (r in p.runs) r.style = r.style.copy(underline = true)
+            p.touch()
+        }
+        item.flow.touch()
+        item.reflow()
+    }
+}
 
-private fun wordsBitmap(text: String, alpha: Int): Bitmap? {
+private fun wordsBitmap(text: String, alpha: Int, look: WatermarkLook): Bitmap? {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = BITMAP_TEXT_PX
+        textSize = (BITMAP_TEXT_PX * 3f).coerceAtMost(8000f / (text.length.coerceAtLeast(1) * 1.2f))
         isFakeBoldText = true
-        color = android.graphics.Color.argb(alpha, WATERMARK_GREY, WATERMARK_GREY, WATERMARK_GREY)
+        isUnderlineText = look.underline
+        color = look.colour.copy(a = alpha).toArgb()
     }
     val pad = 24
     val width = paint.measureText(text).toInt() + pad * 2
@@ -155,7 +172,10 @@ private fun pictureBitmap(bytes: ByteArray, alpha: Int): Bitmap? = runCatching {
 }.getOrNull()
 
 /** One mark as the preview draws it. */
-internal class PreviewMark(val text: String, val anchor: StampAnchor, val sizePt: Double)
+internal class PreviewMark(
+    val text: String, val anchor: StampAnchor, val sizePt: Double,
+    val colour: Rgba = Rgba(0, 0, 0), val underline: Boolean = false,
+)
 
 /**
  * A small sheet that shows where the marks will land, from the page's own proportions. The
@@ -182,6 +202,8 @@ internal fun PdfMarksPreview(page: Page, dpi: Int, marks: List<PreviewMark>, wat
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.BLACK }
             val margin = dpi / 4f * scale
             for (mark in marks) {
+                paint.color = mark.colour.toArgb()
+                paint.isUnderlineText = mark.underline
                 paint.textSize = (mark.sizePt * dpi / 150.0 * scale).toFloat().coerceAtLeast(4f)
                 val width = paint.measureText(mark.text)
                 val x = when (mark.anchor) {
@@ -209,10 +231,11 @@ private fun drawWatermark(canvas: AndroidCanvas, look: WatermarkLook, picture: B
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 textSize = 100f
                 isFakeBoldText = true
-                color = android.graphics.Color.argb(alpha, WATERMARK_GREY, WATERMARK_GREY, WATERMARK_GREY)
+                color = look.colour.copy(a = alpha).toArgb()
+                isUnderlineText = look.underline
             }
             val width = paint.measureText(art.text.ifEmpty { " " })
-            val fit = watermarkScale(width.toDouble(), 100.0, angle, page.width * scale.toDouble(), page.height * scale.toDouble())
+            val fit = watermarkScale(width.toDouble(), 100.0, angle, page.width * scale.toDouble(), page.height * scale.toDouble(), (0.8 * look.sizePt / 100.0).coerceIn(0.05, 0.95))
             paint.textSize = (100.0 * fit).toFloat()
             val shown = paint.measureText(art.text)
             canvas.drawText(art.text, centreX - shown / 2f, centreY - (paint.fontMetrics.ascent + paint.fontMetrics.descent) / 2f, paint)

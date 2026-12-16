@@ -66,3 +66,32 @@ object PdfMarkBatches {
         return all.filter { !it.locked && it.pdfMark?.id == tag.id }
     }
 }
+
+/** Apply the shared text style before measuring the mark. */
+fun com.xnotes.core.model.TextItem.stylePdfMark(source: PdfMarkSource) {
+    color = source.colour
+    for (paragraph in flow.paragraphs) {
+        for (run in paragraph.runs) run.style = run.style.copy(underline = source.underline)
+        paragraph.touch()
+    }
+    flow.touch()
+    reflow()
+}
+
+/** Attach the original settings and page context to every new mark. */
+fun tagPdfMarks(
+    items: List<Pair<com.xnotes.core.model.Page, com.xnotes.core.model.CanvasItem>>,
+    source: PdfMarkSource,
+    pages: List<com.xnotes.core.model.Page>,
+    targets: List<Int>,
+    anchors: List<StampAnchor>,
+) {
+    require(items.size == anchors.size)
+    val id = UUID.randomUUID().toString()
+    val sequences = targets.withIndex().associate { it.value to it.index }
+    items.forEachIndexed { i, (page, item) ->
+        val index = pages.indexOf(page)
+        val sequence = sequences[index] ?: return@forEachIndexed
+        item.pdfMark = PdfMarkTag(id, source, index + 1, pages.size, sequence, anchors[i])
+    }
+}

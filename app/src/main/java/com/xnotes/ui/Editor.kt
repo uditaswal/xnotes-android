@@ -1,6 +1,7 @@
 package com.xnotes.ui
 
 import com.xnotes.ui.theme.audioLook
+import com.xnotes.core.legal.stylePdfMark
 import com.xnotes.core.model.forExport
 import android.content.Context
 import android.util.LruCache
@@ -9292,16 +9293,24 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         anchor: com.xnotes.core.legal.StampAnchor,
         sizePt: Double,
         frame: com.xnotes.core.model.BoxStyle = com.xnotes.core.model.BoxStyle.NONE,
+        source: com.xnotes.core.legal.PdfMarkSource? = null,
     ): Boolean {
         val doc = state.document
         if (!hasPdf || readOnly || labels.isEmpty()) return false
-        val commands = labels.map { (page, text) ->
+        val batchId = source?.let { java.util.UUID.randomUUID().toString() }
+        val commands = labels.mapIndexed { sequence, (page, text) ->
             if (pageIndexOf(page) < 0) return false
             val item = TextItem(
                 Pt(0.0, 0.0), text = text, rgba = Rgba(0, 0, 0, 255),
                 pointSize = sizePt * doc.dpi / 150.0, face = FontFace.SANS,
                 measurer = textMeasurer, autoWidth = true,
             ).apply { box = frame }
+            if (source != null && batchId != null) {
+                item.stylePdfMark(source)
+                item.pdfMark = com.xnotes.core.legal.PdfMarkTag(
+                    batchId, source, pageIndexOf(page) + 1, doc.pages.size, sequence, anchor,
+                )
+            }
             val offset = anchor.place(state.footprint(page), item.paintBounds(), doc.dpi / 4.0) ?: return false
             item.translate(offset.x, offset.y)
             AddItem(page, item)
@@ -9532,6 +9541,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun landPages(pages: List<Page>, index: Int, marks: List<Bookmark>) {
         if (pages.isEmpty()) return
         val doc = state.document
+        com.xnotes.core.legal.PdfMarkBatches.copyIds(pages.flatMap { it.items })
         var taken = doc.pages.flatMap { it.items }
         for (page in pages) {
             com.xnotes.core.model.Groups.refresh(page.items, taken)
