@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.xnotes.core.search.ExtractedNote
 import com.xnotes.core.search.NoteSearchQuery
 import com.xnotes.core.search.NoteText
+import com.xnotes.core.search.SearchSpread
 import com.xnotes.core.sheet.CellAddress
 import java.text.Normalizer
 
@@ -134,17 +135,19 @@ internal class NoteSearchIndex(context: Context) :
         buildList { while (rows.moveToNext()) add(rows.getString(0) to rows.getString(1)) }
     }
 
-    fun search(root: String, input: String, limit: Int = 60): List<SearchHit> {
+    // No row limit in SQL: the rows stream from the cursor, and [SearchSpread] caps each note's passages
+    // so a few early titles cannot fill the list.
+    fun search(root: String, input: String, limit: Int = SearchSpread.LIMIT): List<SearchHit> {
         val match = NoteSearchQuery.toMatch(input) ?: return emptyList()
         return readableDatabase.rawQuery(
             "SELECT l.id, n.uri, n.name, n.title, l.page, l.target, l.paragraph, l.char_start, l.cell, " +
                 "snippet(pages, '$MATCH_START', '$MATCH_END', '…', 0, 16) " +
                 "FROM pages JOIN locations l ON l.id=pages.docid JOIN notes n ON n.uri=l.uri WHERE pages MATCH ? AND n.root=? " +
-                "ORDER BY CASE l.target WHEN 'MARKDOWN' THEN 1 ELSE 0 END, n.title COLLATE NOCASE, l.page, l.id LIMIT ?",
-            arrayOf(match, root, limit.toString()),
+                "ORDER BY CASE l.target WHEN 'MARKDOWN' THEN 1 ELSE 0 END, n.title COLLATE NOCASE, l.page, l.id",
+            arrayOf(match, root),
         ).use { rows ->
-            buildList {
-                val located = HashSet<String>()
+            val located = HashSet<String>()
+            val hits = iterator {
                 while (rows.moveToNext()) {
                     val uri = rows.getString(1)
                     val target = NoteText.Target.valueOf(rows.getString(5))
@@ -154,9 +157,10 @@ internal class NoteSearchIndex(context: Context) :
                         "", rows.getInt(4), target, if (rows.isNull(6)) null else rows.getInt(6),
                         rows.getInt(7), rows.getString(8)?.let { CellAddress.parse(it) },
                     )
-                    add(SearchHit(rows.getLong(0), uri, rows.getString(2), rows.getString(3), location, rows.getString(9)))
+                    yield(SearchHit(rows.getLong(0), uri, rows.getString(2), rows.getString(3), location, rows.getString(9)))
                 }
             }
+            SearchSpread.spread(hits, { it.uri }, limit = limit)
         }
     }
 
