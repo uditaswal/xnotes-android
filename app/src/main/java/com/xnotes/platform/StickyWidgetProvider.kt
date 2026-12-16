@@ -102,6 +102,19 @@ open class StickyWidgetProvider : AppWidgetProvider() {
                 .remove(PIN_TEXT).remove(PIN_COLOR).apply()
         }
 
+        /** The note the pinned sticky widget shows, if any: a cheap test before [sync] does any work. */
+        internal fun pinnedUri(context: Context): String? = store(context).getString(PIN_URI, null)
+
+        /** The pinned note's file moved: [follow] gives its new address, or null when the move left it alone. */
+        internal fun moved(context: Context, follow: (String) -> String?) {
+            synchronized(pinLock) {
+                val prefs = store(context)
+                val uri = prefs.getString(PIN_URI, null) ?: return
+                val moved = follow(uri)?.takeIf { it != uri } ?: return
+                prefs.edit().putString(PIN_URI, moved).apply()
+            }
+        }
+
         /** Update the launcher snapshot when an open document edits or removes its pinned note. */
         internal fun sync(context: Context, uri: String?, allowed: Boolean, find: (String) -> Pair<Int?, StickyItem>?) {
             if (uri == null) return

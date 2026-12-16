@@ -44,6 +44,7 @@ import com.xnotes.core.history.RefillShapes
 import com.xnotes.core.history.RestyleItems
 import com.xnotes.core.model.Bookmark
 import com.xnotes.core.model.CanvasItem
+import com.xnotes.core.model.StickyItem
 import com.xnotes.core.model.Document
 import com.xnotes.core.model.PdfRedaction
 import com.xnotes.core.model.DrawStyle
@@ -1078,7 +1079,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         doc.dirty = false // the snapshot holds these edits; see [startNoteWrite]
         canvasWriteJob = autosaveScope.launch {
             val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                saveCanvasGuarded(uri, snapshot, title, doc)
+                saveCanvasGuarded(uri, snapshot, title, doc)?.also { saved ->
+                    syncStickyWidget(saved.uri, true) { id ->
+                        snapshot.items.firstOrNull { it is StickyItem && it.id == id }?.let { null to (it as StickyItem) }
+                    }
+                }
             }
             if (res != null) {
                 if (infiniteOrNull?.document === doc) res.fork?.let { adoptCanvasFork(it) }
@@ -6251,6 +6256,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             rekeyMoved(knownEnds, follow)
             rekeyMoved(knownSealedEnds, follow)
             rekeyMoved(pdfTails, follow)
+            runCatching { com.xnotes.platform.StickyWidgetProvider.moved(appContext, follow) }
             com.xnotes.platform.PdfExports.moved(oldUri, newUri, newName ?: queryDisplayName(android.net.Uri.parse(newUri)).orEmpty())
             invalidateThumb(oldUri)
         }
@@ -6292,6 +6298,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val moved = follow(uri)?.takeIf { it != uri } ?: continue
             map.remove(uri)?.let { map[moved] = it }
         }
+    }
+
+    /**
+     * The pinned sticky widget follows a save of the note it shows: new text or colour, or the pin
+     * cleared when the sticky is gone or the note may not be shown there ([allowed] false, or locked). IO.
+     */
+    private fun syncStickyWidget(uri: String, allowed: Boolean, find: (String) -> Pair<Int?, StickyItem>?) {
+        if (com.xnotes.platform.StickyWidgetProvider.pinnedUri(appContext) != uri) return
+        runCatching { com.xnotes.platform.StickyWidgetProvider.sync(appContext, uri, allowed && !shouldLock(uri), find) }
     }
 
     /** Run [block] on the main thread: now when already there, else as soon as it is free. */
@@ -6353,6 +6368,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     private fun purgeDeleted(docUri: String) {
         com.xnotes.platform.PdfExports.gone(docUri)
+        com.xnotes.platform.StickyWidgetProvider.pinnedUri(appContext)?.let { pinned ->
+            if (pinned == docUri || com.xnotes.core.util.DocKeys.within(documentKey(pinned), documentKey(docUri))) {
+                runCatching { com.xnotes.platform.StickyWidgetProvider.sync(appContext, pinned, allowed = false) { null } }
+            }
+        }
         val target = android.net.Uri.parse(docUri)
         val delId = runCatching { android.provider.DocumentsContract.getDocumentId(target) }.getOrNull() ?: return
         val auth = target.authority
@@ -7503,6 +7523,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 saveNoteGuarded(uri, snapshot, title, doc)?.also { saved ->
                     if (saved.uri == uri) runCatching {
                         com.xnotes.platform.TaskReminders(appContext).reconcile(uri, snapshot.flow)
+                    }
+                    syncStickyWidget(saved.uri, PdfPasswordSessions[snapshot]?.protection == null) { id ->
+                        snapshot.pages.withIndex().firstNotNullOfOrNull { (i, page) ->
+                            page.items.firstOrNull { it is StickyItem && it.id == id }?.let { i to (it as StickyItem) }
+                        }
                     }
                 }
             }
