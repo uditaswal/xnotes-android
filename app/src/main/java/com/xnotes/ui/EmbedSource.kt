@@ -203,11 +203,22 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
         // Images are absent from the explorer's document list. Resolve real sibling names and
         // attachment paths through SAF, whose document IDs need not contain the filename.
         return withContext(Dispatchers.IO) {
-            val uri = editor.markdownNotes.relativeUri(origin, file, ignoreCase = true)
-                ?: editor.markdownNotes.relativeUri(origin, Uri.encode(file, "/"), ignoreCase = true)
+            val uri = editor.markdownNotes.relativeUri(origin, file, ignoreCase = true)?.toString()
+                ?: editor.markdownNotes.relativeUri(origin, Uri.encode(file, "/"), ignoreCase = true)?.toString()
+                ?: libraryNote(origin, ref)
                 ?: return@withContext null
-            WikiNote(ref.name, uri.toString())
+            WikiNote(ref.name, uri)
         }
+    }
+
+    /**
+     * A note named anywhere in the library, the way wikilinks and Obsidian find it (the shortest path wins),
+     * for an embed whose note is not beside this one. IO.
+     */
+    private fun libraryNote(origin: String, ref: Embeds.Ref): String? {
+        if (ref.kind != Embeds.Kind.NOTE) return null
+        val tree = editor.markdownNotes.treeOf(Uri.parse(origin)) ?: return null
+        return runCatching { editor.markdownNotes.index(tree) { true }.resolve(origin, ref.target)?.uri }.getOrNull()
     }
 
     /** The headings of the note called [name], for a picker; empty when it cannot be read. */
