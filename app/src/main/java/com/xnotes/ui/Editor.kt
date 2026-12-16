@@ -7873,6 +7873,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }.getOrNull()
 
     private var markdownPins by mutableStateOf<Set<String>>(emptySet())
+    @Volatile private var markdownPinWalk: Pair<String, List<Pair<String, com.xnotes.platform.MarkdownNoteStore.Entry>>>? = null
 
     fun isNotePinned(uri: String): Boolean =
         documentKey(uri) in markdownPins || browseRoot?.let { pinPath(it, uri) }?.let { it in notePins } == true
@@ -7884,6 +7885,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (!updateMarkdownSetting(uri, "pinned", pin.toString())) return false
             val key = documentKey(uri)
             markdownPins = if (pin) markdownPins + key else markdownPins - key
+            markdownPinWalk = null
             return true
         }
         val path = pinPath(root, uri) ?: return false
@@ -7945,7 +7947,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             out += entry
         }
         if (kept.size < pins.size) writeNotePins(root, kept)
-        val pinned = markdownNotes.pinned(tree)
+        // The walk reads every typed note's header, so it is reused until the tree or a pin changes, not redone per save.
+        val walkKey = "$root#$treeVersion"
+        val pinned = markdownPinWalk?.takeIf { it.first == walkKey }?.second
+            ?: markdownNotes.pinned(tree).also { markdownPinWalk = walkKey to it }
         markdownPins = pinned.mapTo(mutableSetOf()) { documentKey(it.second.uri.toString()) }
         for ((parent, entry) in pinned) {
             val uri = entry.uri.toString()
