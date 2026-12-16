@@ -42,10 +42,13 @@ object AnnotationSummary {
 
     // --- gathering ---
 
-    /** The marks of [pages] in reading order. A page's number is its PDF page when it has one. */
+    /**
+     * The marks of [pages] in reading order. A page's number is its place in the note, which is
+     * the page the exported PDF shows it on, even after pages were inserted or reordered.
+     */
     fun entries(pages: List<Page>): List<Entry> = buildList {
         for ((index, page) in pages.withIndex()) {
-            val number = (page.pdfPage ?: index) + 1
+            val number = index + 1
             for (m in page.markups) {
                 val highlight = m.type == MarkupType.HIGHLIGHT
                 add(
