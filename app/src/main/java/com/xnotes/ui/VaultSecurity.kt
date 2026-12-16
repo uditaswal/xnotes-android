@@ -285,6 +285,7 @@ internal fun VaultManageDialog(root: String, action: VaultManagement, close: () 
         if (action == VaultManagement.PASSWORD) {
             DialogField(newPassword, { newPassword = it; error = null }, label = stringResource(R.string.vault_recover_new_password), password = true)
             DialogField(repeat, { repeat = it; error = null }, label = stringResource(R.string.vault_password_again), password = true)
+            Text(stringResource(R.string.vault_change_password_old_copies), color = LocalPalette.current.textDim.toComposeColor(), fontSize = 13.sp)
         }
         VaultError(error)
     }
