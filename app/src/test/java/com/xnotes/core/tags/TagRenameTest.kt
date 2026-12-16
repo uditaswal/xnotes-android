@@ -18,6 +18,19 @@ class TagRenameTest {
         assertEquals(2, result.count)
     }
 
+    @Test fun aTagWrittenDecomposedKeepsItsTailWhole() {
+        // "cafe" + combining acute, as synced from macOS, is one letter longer than its canonical form.
+        val written = "#cafe\u0301/menu"
+        val result = TagRename.plain(written, "caf\u00e9", "bistro")!!
+        assertEquals("#bistro/menu", result.text)
+    }
+
+    @Test fun aTagWhoseLowerCaseIsLongerStillRenames() {
+        // Lower-casing the dotted capital I adds a character.
+        val result = TagRename.plain("#\u0130stanbul/x and more", "i\u0307stanbul", "ankara")
+        assertEquals("#ankara/x and more", result?.text)
+    }
+
     @Test fun rewritesFrontmatterAndBodyTogether() {
         val text = "---\ntags: [a, court/high]\n---\n\nSee #court/high.\n"
         val result = TagRename.markdown(text, "court/high", "court/low")!!
