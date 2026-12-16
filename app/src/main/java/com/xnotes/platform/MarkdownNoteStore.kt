@@ -47,16 +47,17 @@ internal class MarkdownNoteStore(private val context: Context, private val image
         } else null
         val text = resolver.openInputStream(document)?.use { raw ->
             val input = if (vault != null) vault.unlockingStream(raw) else raw
-            input.reader(Charsets.UTF_8).use readerUse@{ reader ->
-                val result = StringBuilder()
-                val chars = CharArray(8192)
+            input.use readUse@{ stream ->
+                // Decoded by what the bytes say, so a Latin-1 or UTF-16 note is not saved back with replacement characters.
+                val bytes = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
                 while (true) {
-                    val count = reader.read(chars)
+                    val count = stream.read(buffer)
                     if (count < 0) break
-                    if (result.length + count > limit) return@readerUse null
-                    result.append(chars, 0, count)
+                    if (bytes.size().toLong() + count > limit.toLong() * 4) return@readUse null
+                    bytes.write(buffer, 0, count)
                 }
-                result.toString()
+                com.xnotes.core.util.TextDecoding.decode(bytes.toByteArray()).takeIf { it.length <= limit }
             }
         } ?: return@runCatching null
         MarkdownSource(text)

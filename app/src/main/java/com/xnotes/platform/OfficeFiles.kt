@@ -62,7 +62,8 @@ internal class OfficeFiles(private val context: Context) {
                 val book = read(uri) { input ->
                     when (format) {
                         OfficeFormat.XLSX -> OfficeXlsx.read(input)
-                        OfficeFormat.CSV -> OfficeCsv.read(input.reader(Charsets.UTF_8))
+                        // Excel writes ANSI or UTF-16 CSV as often as UTF-8: decode by what the bytes say.
+                        OfficeFormat.CSV -> OfficeCsv.read(com.xnotes.core.util.TextDecoding.decode(input.readBytes()).reader())
                         else -> SheetJson.read(text(input))
                     }
                 }
