@@ -269,3 +269,9 @@ fn a_bounded_read_gives_a_small_file_and_refuses_a_missing_one() {
     let _ = std::fs::remove_file(&path);
     assert!(read_bounded(path.to_str().unwrap()).is_err());
 }
+
+#[test]
+fn ocr_refuses_an_image_that_does_not_match_its_size() {
+    assert!(ocr::recognize(&[0u8; 12], 2, 2).is_err());
+    assert!(ocr::recognize(&[], 0, 0).is_err());
+}
