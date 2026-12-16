@@ -3,6 +3,7 @@ package com.xnotes.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -83,6 +84,14 @@ private fun ShareTargetContent(
         text = shareSummary(payload).ifEmpty { null },
         onDismiss = dismiss,
         foot = {
+            // Saving can take a moment for big pictures; show that it is under way, not just greyed buttons.
+            if (busy) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        Modifier.size(22.dp), color = colors.accent.toComposeColor(), strokeWidth = 2.dp,
+                    )
+                }
+            }
             if (filesOnly) {
                 DialogButtons {
                     DialogButton(stringResource(R.string.share_in_just_save), enabled = !busy) { onSave(picked, comment, combine, false) }
@@ -113,7 +122,7 @@ private fun ShareTargetContent(
             }
         }
         if (payload.images.size > 1) {
-            DestinationRow(stringResource(R.string.share_in_combine_pdf), combine, !busy) { combine = !combine }
+            PanelSwitch(stringResource(R.string.share_in_combine_pdf), combine, enabled = !busy) { combine = it }
         }
         DialogField(
             comment, { if (!busy && it.length <= MAX_COMMENT) comment = it },
