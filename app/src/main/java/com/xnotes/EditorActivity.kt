@@ -632,24 +632,29 @@ private fun EditorScreen(
     // and later only show when allowed. Asked once, for the first PDF edited, and not before that note is
     // closed: a system dialog over the page would take the pen mid-stroke.
     val pdfNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { editor.pdfNotificationsAsked() }
+    var notificationPermissionRequestedThisRun by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(editor.askPdfNotifications, editor.noteOpen, editor.tabs.home) {
         if (!editor.askPdfNotifications || (editor.noteOpen && !editor.tabs.home)) return@LaunchedEffect
         val missing = android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (missing) pdfNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) else editor.pdfNotificationsAsked()
+        if (!missing || notificationPermissionRequestedThisRun) {
+            editor.pdfNotificationsAsked()
+        } else {
+            notificationPermissionRequestedThisRun = true
+            pdfNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
     // Read aloud's Back, Pause, Forward and Stop live in a notification: asked for once a run, the
     // first time a reading starts. The reading goes on whatever the answer.
     val readAloudNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    var askedReadAloudNotifications by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(com.xnotes.ui.ReadAloud.active) {
-        if (!com.xnotes.ui.ReadAloud.active || askedReadAloudNotifications) return@LaunchedEffect
+        if (!com.xnotes.ui.ReadAloud.active || notificationPermissionRequestedThisRun) return@LaunchedEffect
         val missing = android.os.Build.VERSION.SDK_INT >= 33 &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         if (!missing) return@LaunchedEffect
-        askedReadAloudNotifications = true
+        notificationPermissionRequestedThisRun = true
         readAloudNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
     var pendingRecordPane by remember { mutableStateOf<Editor?>(null) }
