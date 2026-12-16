@@ -51,7 +51,7 @@ jobs:
 
       - name: Unit tests and APKs
         run: >
-          ./gradlew --no-daemon -Pxnotes.abi=arm64-v8a
+          ./gradlew --no-daemon "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx4g -Pxnotes.abi=arm64-v8a
           testFossDebugUnitTest testFullDebugUnitTest
           assembleFossDebug assembleFullDebug
           assembleFossDebugAndroidTest assembleFullDebugAndroidTest
