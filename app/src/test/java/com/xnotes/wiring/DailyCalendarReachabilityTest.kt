@@ -16,8 +16,8 @@ class DailyCalendarReachabilityTest {
     }
 
     @Test fun theQuickSwitcherAlwaysOffersTheCalendar() {
-        assertTrue(Reachability.mentions("QuickSwitcher.kt", "            add(QuickItem(ACTION_CALENDAR, showCalendar, QuickItem.Kind.ACTION))"))
-        assertTrue(Reachability.mentions("QuickSwitcher.kt", "item.id == ACTION_CALENDAR -> DailyCalendar.show()"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/QuickSwitcher.kt", "            add(QuickItem(ACTION_CALENDAR, showCalendar, QuickItem.Kind.ACTION))"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/QuickSwitcher.kt", "item.id == ACTION_CALENDAR -> DailyCalendar.show()"))
     }
 
     @Test fun theHostsAreComposedOnceAboveHomeAndTheEditor() {

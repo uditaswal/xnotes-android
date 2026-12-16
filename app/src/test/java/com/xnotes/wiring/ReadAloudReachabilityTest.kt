@@ -50,8 +50,8 @@ class ReadAloudReachabilityTest {
     }
 
     @Test fun anOpenTypedNoteCanBeReadAloudFromTheQuickSwitcher() {
-        assertTrue(Reachability.mentions("QuickSwitcher.kt", "if (!atHome) add(QuickItem(ACTION_READ_ALOUD, readAloud, QuickItem.Kind.ACTION))"))
-        assertTrue(Reachability.mentions("QuickSwitcher.kt", "item.id == ACTION_READ_ALOUD -> ReadAloud.start(editor)"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/QuickSwitcher.kt", "if (!atHome) add(QuickItem(ACTION_READ_ALOUD, readAloud, QuickItem.Kind.ACTION))"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/QuickSwitcher.kt", "item.id == ACTION_READ_ALOUD -> ReadAloud.start(editor)"))
     }
 
     /** On a phone the PDF selection bar was wider than the screen; Read aloud and Comment fold into its ⋮ there. */

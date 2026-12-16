@@ -20,9 +20,17 @@ object Reachability {
         return mainFiles().any { it.name != definedIn && word.containsMatchIn(it.readText()) }
     }
 
-    /** True when some string resource or source file under main mentions [text]. */
-    fun mentions(file: String, text: String): Boolean =
-        mainFiles().firstOrNull { it.name == file }?.readText()?.contains(text) == true
+    /** True when the source file mentions [text]. Use a path relative to [root] for shared filenames. */
+    fun mentions(file: String, text: String): Boolean {
+        val source = if ('/' in file) {
+            root.resolve(file).takeIf { it.isFile }
+        } else {
+            val matches = mainFiles().filter { it.name == file }
+            check(matches.size <= 1) { "Multiple source files named $file. Use a path relative to $root." }
+            matches.singleOrNull()
+        }
+        return source?.readText()?.contains(text) == true
+    }
 
     /** Fails with a readable message listing each [symbols] entry that nothing outside [definedIn] uses. */
     fun assertAllUsed(definedIn: String, vararg symbols: String) {

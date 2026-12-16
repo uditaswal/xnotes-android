@@ -11,7 +11,7 @@ class NavExplorerReachableTest {
     @Test fun trayFilesCellIsListedAndOpensTheDrawer() {
         assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.FILES -> FilesTrayCell"))
         assertTrue(Reachability.mentions("TrayBar.kt", "tray.filesOpen"))
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "shown = tray.filesOpen"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "shown = tray.filesOpen"))
     }
 
     @Test fun trayHoldsFilesByDefault() =
@@ -38,10 +38,10 @@ class NavExplorerReachableTest {
 
     @Test fun homeAndEditorBothHostDragSurface() {
         assertTrue(Reachability.mentions("Backstage.kt", "ExplorerDragSurface("))
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "ExplorerDragSurface("))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "ExplorerDragSurface("))
     }
 
     /** Favourites, Tags and Open tabs must not push the folder tree off a short screen. */
     @Test fun drawerSectionsAreCappedAboveTheTree() =
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "Column(Modifier.fillMaxWidth().heightIn(max = sectionsMax).verticalScroll(rememberScrollState()))"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "Column(Modifier.fillMaxWidth().heightIn(max = sectionsMax).verticalScroll(rememberScrollState()))"))
 }

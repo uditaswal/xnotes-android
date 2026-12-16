@@ -20,22 +20,22 @@ class NotionTouchesReachabilityTest {
     }
 
     @Test fun buttonsOpenItFromTheFilesDrawerAndFromHome() {
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "NavQuickSwitcherRow()"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "NavQuickSwitcherRow()"))
         assertTrue(Reachability.mentions("ExplorerTreeFavourites.kt", "{ QuickSwitcher.show() }"))
         assertTrue(Reachability.mentions("Backstage.kt", "Command(XnotesIcons.search, stringResource(R.string.quick_switcher), selected = false) { QuickSwitcher.show() }"))
         assertTrue(Reachability.mentions("Backstage.kt", "RailItem(XnotesIcons.search, stringResource(R.string.quick_switcher), selected = false) { QuickSwitcher.show() }"))
     }
 
     @Test fun theSwitcherFindsNotesByNameFromTheIndex() {
-        assertTrue(Reachability.mentions("QuickSwitcher.kt", "indexer.names(root)"))
-        assertTrue(Reachability.mentions("QuickSwitcher.kt", "QuickSwitcherRanker.rank("))
+        assertTrue(Reachability.mentions("com/xnotes/ui/QuickSwitcher.kt", "indexer.names(root)"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/QuickSwitcher.kt", "QuickSwitcherRanker.rank("))
         Reachability.assertAllUsed("NoteSearchIndex.kt", "names")
-        assertTrue(Reachability.mentions("QuickSwitcher.kt", "editor.createQuickTypedNote()"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/QuickSwitcher.kt", "editor.createQuickTypedNote()"))
     }
 
     @Test fun favouritesShowAtTheTopOfTheDrawerAndCanBeToggledFromARowMenu() {
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "NavFavourites(editor, root, revision, currentUri)"))
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "FavouriteMenuItem(editor, entry)"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "NavFavourites(editor, root, revision, currentUri)"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "FavouriteMenuItem(editor, entry)"))
         Reachability.assertAllUsed("ExplorerTreeFavourites.kt", "NavFavourites", "FavouriteMenuItem")
     }
 
@@ -43,7 +43,7 @@ class NotionTouchesReachabilityTest {
         assertTrue(Reachability.mentions("TypedNotePane.kt", "NoteCoverAndIcon(editor)"))
         assertTrue(Reachability.mentions("MarkdownNoteUi.kt", "NoteAppearanceRows(editor)"))
         assertTrue(Reachability.mentions("ExplorerTiles.kt", "NoteIconMark(e)"))
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "NoteGlyph(entry,"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "NoteGlyph(entry,"))
         assertTrue(Reachability.mentions("Editor.kt", "icon = meta?.icon"))
         Reachability.assertAllUsed("NoteAppearanceUi.kt", "NoteCoverAndIcon", "NoteAppearanceRows", "NoteIconMark", "NoteGlyph")
     }

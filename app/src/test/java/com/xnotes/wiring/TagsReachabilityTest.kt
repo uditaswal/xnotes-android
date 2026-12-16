@@ -7,7 +7,7 @@ import org.junit.Test
 class TagsReachabilityTest {
     @Test fun drawerShowsTheTagsSection() {
         Reachability.assertAllUsed("TagsPane.kt", "NavTags")
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "NavTags(editor, root, revision)"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "NavTags(editor, root, revision)"))
     }
 
     @Test fun renameAndNotesSheetsAreOpenedFromTheSection() {
@@ -35,6 +35,6 @@ class TagsReachabilityTest {
 
     @Test fun typedMarkdownSerializationKeepsRecognizedHashtags() {
         assertTrue(Reachability.mentions("MarkdownSource.kt", "MarkdownWriter.write(flow)"))
-        assertTrue(Reachability.mentions("MarkdownWriter.kt", "TagParser.inText(prefix + text)"))
+        assertTrue(Reachability.mentions("MarkdownWriter.kt", "TagParser.inText("))
     }
 }

@@ -27,7 +27,7 @@ class VaultReachabilityTest {
         assertTrue(Reachability.mentions("Backstage.kt", "if (selection.isEmpty()) entryMenu = e"))
         assertTrue(Reachability.mentions("Backstage.kt", "EntryMenuFor(body, entry, true"))
         assertTrue(Reachability.mentions("ExplorerTiles.kt", "VaultEntryMenu(b.editor, e, onDismiss)"))
-        assertTrue(Reachability.mentions("ExplorerTree.kt", "VaultEntryMenu(editor, entry)"))
+        assertTrue(Reachability.mentions("com/xnotes/ui/ExplorerTree.kt", "VaultEntryMenu(editor, entry)"))
         assertTrue(Reachability.mentions("ExplorerTiles.kt", "if (vaultEntryLocked(editor, entry) != false) return null"))
         assertTrue(Reachability.mentions("FilePreview.kt", "vaultEntryLocked(b.editor, e) == false"))
         assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "sealed(uri) == false"))
