@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -157,15 +156,14 @@ private fun Player() {
         Box {
             PillButton(XnotesIcons.speaker, stringResource(R.string.read_aloud_voice), "read-aloud-voice") { voiceMenu = true }
             DropdownMenu(expanded = voiceMenu, onDismissRequest = { voiceMenu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.read_aloud_system_voice)) },
-                    onClick = { voiceMenu = false; ReadAloud.pickVoice(null) },
-                )
+                // The voice in use is marked, so the menu says what is playing now.
+                ChoiceMenuItem(ReadAloud.pickedVoice == null, onClick = { voiceMenu = false; ReadAloud.pickVoice(null) }) { c ->
+                    Text(stringResource(R.string.read_aloud_system_voice), color = c)
+                }
                 for (voice in ReadAloud.voices) {
-                    DropdownMenuItem(
-                        text = { Text(voice.label) },
-                        onClick = { voiceMenu = false; ReadAloud.pickVoice(voice.name) },
-                    )
+                    ChoiceMenuItem(ReadAloud.pickedVoice == voice.name, onClick = { voiceMenu = false; ReadAloud.pickVoice(voice.name) }) { c ->
+                        Text(voice.label, color = c)
+                    }
                 }
             }
         }
