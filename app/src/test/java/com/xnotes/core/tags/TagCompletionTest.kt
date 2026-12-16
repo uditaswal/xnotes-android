@@ -20,6 +20,27 @@ class TagCompletionTest {
         assertEquals(6, query.range.start.offset)
     }
 
+    @Test fun suggestionReplacesTheWholeTagWhileRankingUsesTheCaretPrefix() {
+        val f = flow("#r3testzzz, #other")
+        val query = TagCompletion.queryAt(f, FlowPos(0, 7))!!
+        assertEquals("r3test", query.text)
+        assertEquals(10, query.range.end.offset)
+
+        TagCompletion.replace(f, query, "r3testing")
+
+        assertEquals("#r3testing, #other", f.paragraphs.single().plainText())
+    }
+
+    @Test fun suggestionReplacesTheRemainingSuffixAndKeepsPunctuation() {
+        val f = flow("#r3teste. #next")
+        val query = TagCompletion.queryAt(f, FlowPos(0, 7))!!
+        assertEquals("r3test", query.text)
+
+        TagCompletion.replace(f, query, "r3testing")
+
+        assertEquals("#r3testing. #next", f.paragraphs.single().plainText())
+    }
+
     @Test fun opensOnABareHash() {
         assertEquals("", TagCompletion.queryAt(flow("see #"), FlowPos(0, 5))!!.text)
     }
