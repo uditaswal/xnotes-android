@@ -251,7 +251,8 @@ private fun BackstageContent(
     onBackup: (Boolean) -> Unit,
 ) {
     val palette = LocalPalette.current
-    var createMode by remember { mutableStateOf(CreateMode.NONE) }
+    // Saveable: the system camera can push xnotes out of memory mid-scan, and the scan must be there to take its shot back.
+    var createMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(CreateMode.NONE) }
     var drawerOpen by remember { mutableStateOf(false) }
     val railed = editor.backstageRail
     val prefs = remember(editor.prefsVersion) { editor.preferences }

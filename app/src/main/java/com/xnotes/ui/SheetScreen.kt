@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -49,7 +50,10 @@ import com.xnotes.platform.OfficeFormat
 import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -118,6 +122,17 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
             kotlinx.coroutines.delay(800)
             save()
         }
+        // Edits not yet saved, a cell still being typed included, survive the sheet being closed from
+        // outside (a search hit opening another sheet, the vault locking) and the app leaving the screen.
+        // The editor's scope outlives this screen; only Discard lets them go.
+        var discarded by remember { mutableStateOf(false) }
+        val keep: () -> Unit = {
+            if (!discarded) editor.autosaveScope.launch(NonCancellable) {
+                runCatching { session.commitDraft(); session.save() }
+            }
+        }
+        LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keep() }
+        DisposableEffect(session) { onDispose { keep() } }
         val closeAndSave: () -> Unit = {
             if (!busy) {
                 busy = true
@@ -138,7 +153,7 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
             onDismiss = { saveFailed = false },
             foot = {
                 DialogButtons {
-                    DialogButton(stringResource(R.string.discard), onClick = close)
+                    DialogButton(stringResource(R.string.discard), onClick = { discarded = true; close() })
                     DialogButton(stringResource(R.string.sheet_keep_editing), ButtonKind.CONFIRM) { saveFailed = false }
                 }
             },

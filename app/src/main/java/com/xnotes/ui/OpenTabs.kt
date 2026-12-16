@@ -639,18 +639,23 @@ class OpenTabs internal constructor(private val app: Editor) {
         change(strip.close(ids))
     }
 
-    /** A file moved from [old] to [new], renamed [name] when it was: its tab and its document follow it. */
-    internal fun moved(old: String, new: String, name: String?) {
+    /**
+     * A file moved from [old] to [new], renamed [name] when it was: its tab and its document follow it.
+     * [follow] gives the new address of a file inside a moved folder, or null for one the move left alone.
+     */
+    internal fun moved(old: String, new: String, name: String?, follow: (String) -> String? = { null }) {
         for (tab in tabs.values) {
             val uri = tab.uri ?: continue
-            if (uri != old && !app.isSameDocument(uri, old)) continue
-            tab.uri = new
-            name?.let { tab.name = it }
-            if (tab.id in heldPdfs) heldPdfs[tab.id] = new
+            val same = uri == old || app.isSameDocument(uri, old)
+            val target = if (same) new else follow(uri) ?: continue
+            val renamed = name.takeIf { same }
+            tab.uri = target
+            renamed?.let { tab.name = it }
+            if (tab.id in heldPdfs) heldPdfs[tab.id] = target
             when (val p = tab.parked) {
-                is ParkedNote -> { p.document.path = new; name?.let { p.document.displayName = it } }
-                is ParkedCanvas -> { p.document.path = new; name?.let { p.document.displayName = it } }
-                null -> paneOf(tab.id)?.followMove(uri, new, name)
+                is ParkedNote -> { p.document.path = target; renamed?.let { p.document.displayName = it } }
+                is ParkedCanvas -> { p.document.path = target; renamed?.let { p.document.displayName = it } }
+                null -> paneOf(tab.id)?.followMove(uri, target, renamed)
             }
         }
     }

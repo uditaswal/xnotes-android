@@ -44,6 +44,7 @@ import com.xnotes.core.history.RefillShapes
 import com.xnotes.core.history.RestyleItems
 import com.xnotes.core.model.Bookmark
 import com.xnotes.core.model.CanvasItem
+import com.xnotes.core.model.StickyItem
 import com.xnotes.core.model.Document
 import com.xnotes.core.model.PdfRedaction
 import com.xnotes.core.model.DrawStyle
@@ -301,6 +302,9 @@ private const val NOTE_PEEK_GAP_DP = 10.0
 /** How far in from the view's edges a markup's note window opens, at least. */
 private const val NOTE_PEEK_MARGIN_DP = 8.0
 
+/** The file in a tab session's folder that keeps the stamp its document's file was read under. */
+private const val SESSION_STAMP = "stamp.json"
+
 /** The one thread every pane's search scans on, at background priority. */
 private val searchWorker: java.util.concurrent.Executor by lazy {
     java.util.concurrent.Executors.newSingleThreadExecutor { r ->
@@ -320,6 +324,7 @@ private object FileKnowledge {
     val sealedEnds = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
     val tails = java.util.concurrent.ConcurrentHashMap<String, XnotesPdf.Tail>()
     val forks = com.xnotes.core.util.ForkLedger()
+    val moves = com.xnotes.core.util.MoveLedger()
 }
 
 /** Recent, shared by both panes of a split so a note opened in either shows up; null until first read from settings. */
@@ -987,6 +992,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         uri: String?,
         displayName: String?,
         fromSession: Boolean = false,
+        known: Boolean = false,
     ) {
         yieldPane()
         flushAutosave() // a paged note may be open underneath; do not leave its edits unwritten
@@ -1008,7 +1014,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // Only a canvas living under the granted folder autosaves; anything else is left alone,
         // matching how a note opened from outside the root behaves.
         canvasAutosaveUri = if (uri != null && browseRoot?.let { isUnderTree(uri, it) } == true) uri else null
-        canvasAutosaveUri?.let { rememberStamp(it) }
+        // A canvas held in memory (a tab coming back, a session) keeps the stamp it was read under, so an
+        // outside change since then forks on the next save rather than being written over. Read on IO.
+        canvasAutosaveUri?.let { bound ->
+            if (!(fromSession || known) || !knownStamps.containsKey(bound)) {
+                autosaveScope.launch { withContext(Dispatchers.IO) { rememberStamp(bound) } }
+            }
+        }
         setAutoScroll(false)
         canvasOpen = true
         noteOpen = true
@@ -1038,11 +1050,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
 
     private fun scheduleCanvasAutosave() {
-        val uri = canvasAutosaveUri ?: return
+        if (canvasAutosaveUri == null) return
         canvasDebounceJob?.cancel()
         canvasDebounceJob = autosaveScope.launch {
             kotlinx.coroutines.delay(1200L) // debounce: write after a short idle
             canvasWriteJob?.join() // wait out a write already going out rather than racing it
+            val uri = canvasAutosaveUri ?: return@launch // as in [scheduleAutosave]
             val canvas = infiniteOrNull ?: return@launch
             val doc = canvas.document
             if (!doc.dirty) return@launch
@@ -1066,7 +1079,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         doc.dirty = false // the snapshot holds these edits; see [startNoteWrite]
         canvasWriteJob = autosaveScope.launch {
             val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                saveCanvasGuarded(uri, snapshot, title, doc)
+                saveCanvasGuarded(uri, snapshot, title, doc)?.also { saved ->
+                    syncStickyWidget(saved.uri, true) { id ->
+                        snapshot.items.firstOrNull { it is StickyItem && it.id == id }?.let { null to (it as StickyItem) }
+                    }
+                }
             }
             if (res != null) {
                 if (infiniteOrNull?.document === doc) res.fork?.let { adoptCanvasFork(it) }
@@ -3519,7 +3536,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             return
         }
         val doc = canvas.document
-        if (doc.path?.let { com.xnotes.platform.VaultFiles.isLocked(appContext, it) } == true) canvasSession.clear()
+        // Fails closed: a file that can't be read to tell is treated as sealed.
+        if (doc.path?.let { com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, it) != false } == true) canvasSession.clear()
         else canvasSession.save(doc, writeDocument = true)
     }
 
@@ -3545,7 +3563,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val vo = noteViewOverrides
         autosaveScope.launch {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                if (snapshot.path?.let { com.xnotes.platform.VaultFiles.isLocked(appContext, it) } == true) session.clear()
+                if (!sessionMayHold(snapshot.path)) session.clear() // fails closed, as for a tab session
                 else session.save(snapshot, zoom, sx, sy, locked, vo, writeDocument = contentChanged)
             }
         }
@@ -4364,7 +4382,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (doc.markdownSource != null) selectTool(Tool.TEXT)
             state.openFileBytes = fileBytes
             state.lastSaveBytes = fileBytes // the on-disk size, until the first autosave rewrites it
-            maybeBindAutosave(uri) // resume autosaving if this note lives in the granted folder
+            bindAutosaveOffMain(uri, refresh = true) // resume autosaving if this note lives in the granted folder
             noteOpen = true // push the editor on top of backstage (only on a successful open)
             nowShowing()
             opened = true
@@ -4786,25 +4804,61 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun exportMemory(): com.tom_roush.pdfbox.io.MemoryUsageSetting =
         com.tom_roush.pdfbox.io.MemoryUsageSetting.setupMixed(32L * 1024 * 1024).setTempDir(appContext.cacheDir)
 
-    fun save(output: OutputStream, uri: String, name: String? = null) {
-        try {
-            synchronized(saveLock) {
-                val doc = state.document
-                if (doc.markdownSource != null) {
-                    val text = requireNotNull(markdownText(doc))
-                    output.write(text.toByteArray(Charsets.UTF_8))
-                    doc.markdownSource?.rememberSaved(MarkdownSource(text))
-                } else codec.write(doc, output)
+    /**
+     * Save as: write the current note to the new file at [uri], named [name], and follow it there.
+     * The bytes are encoded into a private temp on IO first and only then copied over, so a failed
+     * encode never leaves the chosen file empty, and a provider that hands out no stream counts as a
+     * failure. [onDone] hears, on the main thread, whether the note landed; only then may a caller
+     * go on to an action that drops the document.
+     */
+    fun saveAs(uri: String, name: String?, onDone: (Boolean) -> Unit) {
+        noteDebounceJob?.cancel()
+        val doc = state.document
+        val snapshot = doc.snapshot() // main thread: its own page lists over the live items
+        val wasDirty = doc.dirty
+        doc.dirty = false
+        dirty = false
+        val pending = noteWriteJob
+        noteWriteJob = autosaveScope.launch {
+            pending?.join()
+            val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    synchronized(saveLock) {
+                        val tmp = java.io.File.createTempFile("saveas", ".tmp", saveTmpDir)
+                        try {
+                            val markdown = if (snapshot.markdownSource != null) requireNotNull(markdownText(snapshot)) else null
+                            java.io.FileOutputStream(tmp).use { out ->
+                                if (markdown != null) out.write(markdown.toByteArray(Charsets.UTF_8)) else codec.write(snapshot, out)
+                            }
+                            val copied = com.xnotes.core.util.copyOver(tmp, copyBuffer) {
+                                appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
+                            }
+                            check(copied) { "no stream for $uri" }
+                            markdown.orEmpty()
+                        } finally {
+                            tmp.delete()
+                        }
+                    }
+                }.getOrNull() // an OutOfMemoryError mid-encode is an Error, which surfaces below as a failed save
             }
-            state.document.path = uri
-            if (name != null) state.document.displayName = name
-            state.document.dirty = false
-            maybeBindAutosave(uri) // saving into the folder makes it autosave thereafter
-            refreshContent()
-            invalidateThumb(uri) // content changed; re-render its tile next time it's shown
-        } catch (e: Throwable) {
-            // Throwable, not Exception: an OutOfMemoryError mid-encode must surface a message, not crash.
-            message = appContext.getString(R.string.err_save_note)
+            val ok = text != null
+            if (ok) {
+                com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
+                if (snapshot.markdownSource != null) doc.markdownSource?.rememberSaved(MarkdownSource(requireNotNull(text)))
+                if (state.document === doc) {
+                    doc.path = uri
+                    if (name != null) doc.displayName = name
+                    // Saving into the folder makes it autosave thereafter; the stamp is the file just written.
+                    autosaveUri = uri.takeIf(::autosaves)
+                    autosaveUri?.let { bound -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { rememberStamp(bound) } }
+                    refreshContent()
+                }
+                invalidateThumb(uri) // content changed; re-render its tile next time it's shown
+            } else {
+                if (wasDirty && state.document === doc) { doc.dirty = true; dirty = true }
+                message = appContext.getString(R.string.err_save_note)
+            }
+            onDone(ok)
         }
     }
 
@@ -6167,13 +6221,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         if (result.isFailure) return false
         val resultUri = result.getOrNull()?.toString() ?: docUri
         commentsName?.let { renameComments(resultUri, it) }
-        if (state.document.path == docUri) {
-            state.document.path = resultUri
-            state.document.displayName = newName
-            if (autosaveUri == docUri) autosaveUri = resultUri
-            title = state.document.title
-        }
-        onDocumentMoved(docUri, resultUri, newName)
+        onDocumentMoved(docUri, resultUri, newName) // the open note follows on the main thread
         return true
     }
 
@@ -6182,17 +6230,28 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         com.xnotes.platform.NoteSearchIndexer.libraryChanged(appContext)
         val from = documentKey(oldUri)
         val to = documentKey(newUri)
-        tabsOrNull?.moved(oldUri, newUri, newName)
+        // Recorded first, on this thread: a save already queued for the old address follows it.
+        moves.record(oldUri, newUri, from, to, System.currentTimeMillis())
+        // A folder's move carries the notes inside it too, open or parked.
+        val follow: (String) -> String? = { uri ->
+            com.xnotes.core.util.MoveLedger.step(uri, oldUri, newUri, from, to, ::documentKey, ::rebuildUnder)
+        }
+        // Tabs and the open document are main-thread state; a move done on IO hands them over.
+        onMain {
+            tabsOrNull?.moved(oldUri, newUri, newName, follow)
+            followTreeMove(oldUri, newName, follow)
+        }
         if (oldUri != newUri) repin(oldUri, newUri)
         if (oldUri != newUri) {
             createdStore.rekeyTree(from, to)
             viewStates.rekeyTree(from, to)
             docMeta.rekeyTree(from, to)
-            knownStamps.remove(oldUri)?.let { knownStamps[newUri] = it }
-            knownEntries.remove(oldUri)?.let { knownEntries[newUri] = it }
-            knownEnds.remove(oldUri)?.let { knownEnds[newUri] = it }
-            knownSealedEnds.remove(oldUri)?.let { knownSealedEnds[newUri] = it }
-            pdfTails.remove(oldUri)?.let { pdfTails[newUri] = it }
+            rekeyMoved(knownStamps, follow)
+            rekeyMoved(knownEntries, follow)
+            rekeyMoved(knownEnds, follow)
+            rekeyMoved(knownSealedEnds, follow)
+            rekeyMoved(pdfTails, follow)
+            runCatching { com.xnotes.platform.StickyWidgetProvider.moved(appContext, follow) }
             com.xnotes.platform.PdfExports.moved(oldUri, newUri, newName ?: queryDisplayName(android.net.Uri.parse(newUri)).orEmpty())
             invalidateThumb(oldUri)
         }
@@ -6217,6 +6276,44 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 com.xnotes.settings.PinnedFolder(uri, if (key == to && newName != null) newName else pin.name)
             })
         }
+    }
+
+    /** The uri of a document beneath a moved folder, now at [key], rebuilt through the tree [uri] was reached by; null when it was not. */
+    private fun rebuildUnder(uri: String, key: String): String? = runCatching {
+        android.provider.DocumentsContract.buildDocumentUriUsingTree(android.net.Uri.parse(uri), key.substringAfter('|')).toString()
+    }.getOrNull()
+
+    /** Where [uri] is now, after any recent move or rename of it or of a folder above it. */
+    private fun followMoves(uri: String): String =
+        moves.follow(uri, System.currentTimeMillis(), ::documentKey, ::rebuildUnder)
+
+    /** Move each entry of [map] whose file [follow] says moved to its new uri. */
+    private fun <V : Any> rekeyMoved(map: java.util.concurrent.ConcurrentHashMap<String, V>, follow: (String) -> String?) {
+        for (uri in map.keys.toList()) {
+            val moved = follow(uri)?.takeIf { it != uri } ?: continue
+            map.remove(uri)?.let { map[moved] = it }
+        }
+    }
+
+    /**
+     * The pinned sticky widget follows a save of the note it shows: new text or colour, or the pin
+     * cleared when the sticky is gone or the note may not be shown there ([allowed] false, or locked). IO.
+     */
+    private fun syncStickyWidget(uri: String, allowed: Boolean, find: (String) -> Pair<Int?, StickyItem>?) {
+        if (com.xnotes.platform.StickyWidgetProvider.pinnedUri(appContext) != uri) return
+        runCatching { com.xnotes.platform.StickyWidgetProvider.sync(appContext, uri, allowed && !shouldLock(uri), find) }
+    }
+
+    /** Run [block] on the main thread: now when already there, else as soon as it is free. */
+    private fun onMain(block: () -> Unit) {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) block() else autosaveScope.launch { block() }
+    }
+
+    /** The document open here follows a move of [old] (renamed [name]) or of a folder above it. Main thread. */
+    private fun followTreeMove(old: String, name: String?, follow: (String) -> String?) {
+        val path = (if (canvasOpen) infiniteOrNull?.document?.path else state.document.path) ?: return
+        val target = follow(path) ?: return
+        followMove(path, target, name.takeIf { path == old || isSameDocument(path, old) })
     }
 
     /** The created time for a file just read: its own when it records one, else the earliest clue; cached either way. IO. */
@@ -6266,6 +6363,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      */
     private fun purgeDeleted(docUri: String) {
         com.xnotes.platform.PdfExports.gone(docUri)
+        com.xnotes.platform.StickyWidgetProvider.pinnedUri(appContext)?.let { pinned ->
+            if (pinned == docUri || com.xnotes.core.util.DocKeys.within(documentKey(pinned), documentKey(docUri))) {
+                runCatching { com.xnotes.platform.StickyWidgetProvider.sync(appContext, pinned, allowed = false) { null } }
+            }
+        }
         val target = android.net.Uri.parse(docUri)
         val delId = runCatching { android.provider.DocumentsContract.getDocumentId(target) }.getOrNull() ?: return
         val auth = target.authority
@@ -6577,12 +6679,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 landed = queryDisplayName(renamed) ?: restoreName
             }
         }
-        if (state.document.path == sourceUri) {
-            state.document.path = newUri.toString()
-            if (autosaveUri == sourceUri) autosaveUri = newUri.toString()
-            if (landed != name) { state.document.displayName = landed; title = state.document.title }
-        }
         carryComments(comments, newUri.toString())
+        // The open note, and any note inside a moved folder, follows on the main thread.
         onDocumentMoved(sourceUri, newUri.toString(), landed.takeIf { it != name })
         onMoved(newUri.toString(), landed)
         landed
@@ -6627,6 +6725,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The forks made, so a save queued before its document forked follows it into the fork. */
     private val forks = FileKnowledge.forks
+
+    /** Recent moves and renames, so a save still aimed at a file's old address lands at its new one. */
+    private val moves = FileKnowledge.moves
 
     /** Size + mtime of the document at [uri], or null when the provider will not report either. */
     private fun stampOf(uri: String): FileStamp? = runCatching {
@@ -6713,7 +6814,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             knownStamps[uri] = now // the same save under a new stamp
             return false
         }
-        val entries = knownEntries[uri] ?: return true
+        // Nothing to compare the contents with (a provider that hands out unseekable streams): only a
+        // new size counts, so a settling mtime never forks.
+        val entries = knownEntries[uri] ?: return known.resized(now)
         if (entriesOf(uri)?.let { entries.sameAs(it) } != true) return true
         knownStamps[uri] = now // the same save under a new stamp; the stamp is what was wrong
         return false
@@ -6827,13 +6930,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Autosave [owner]'s [doc] to [uri], or to the fork [owner] already moved to, forking when that file moved under us. IO. */
     private fun saveNoteGuarded(uri: String, doc: Document, title: String, owner: Document): SaveResult? = synchronized(saveLock) {
-        val target = forks.target(uri, owner)
+        val target = followMoves(forks.target(uri, owner))
         val original = doc.markdownSource
         if (original != null) {
             val latest = readMarkdownForSave(target)
             // A read that failed while the file is still there proves nothing: keep the edits and try
             // again at the next save. A fork is only ever made for a body we have seen differ, or a file that is gone.
             if (latest == null && queryDisplayName(android.net.Uri.parse(target)) != null) return null
+            // A file that is "gone" because it was just moved is not gone: the next save goes to where it is now.
+            if (latest == null && followMoves(target) != target) return null
             if (latest == null || latest.changedSince(original)) {
                 if (shouldLock(target)) return null
                 val base = forks.base(target, DocumentKind.stripSuffix(title))
@@ -6867,7 +6972,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         title: String,
         owner: com.xnotes.core.infinite.InfiniteDocument,
     ): SaveResult? = synchronized(saveLock) {
-        val target = forks.target(uri, owner)
+        val target = followMoves(forks.target(uri, owner))
         if (changedUnderneath(target)) {
             if (knownSealedEnds.containsKey(target) || shouldLock(target)) return null
             val base = forks.base(target, DocumentKind.stripSuffix(title))
@@ -6898,9 +7003,26 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         message = appContext.getString(R.string.canvas_forked, com.xnotes.core.util.DocumentKind.stripSuffix(fork.name))
     }
 
-    private fun maybeBindAutosave(uri: String?) {
+    /**
+     * Autosave to [uri] when it lives in the granted folder. [refresh] reads its stamp afresh, as
+     * for a file just read or written; without it a stamp already known is kept, since the document
+     * shown was read before and the file may have changed since. Reads the provider: IO.
+     */
+    private fun maybeBindAutosave(uri: String?, refresh: Boolean = true) {
         autosaveUri = uri?.takeIf(::autosaves)
-        autosaveUri?.let { rememberStamp(it) }
+        val bound = autosaveUri ?: return
+        if (refresh || !knownStamps.containsKey(bound)) rememberStamp(bound)
+    }
+
+    /**
+     * [maybeBindAutosave] from the main thread, with the provider read on IO. A document held in
+     * memory ([refresh] false: a tab coming back, a session restored) keeps the stamp it was read
+     * under; its caller then runs [offerReloadIfChanged], and a changed file with edits forks on save.
+     */
+    private suspend fun bindAutosaveOffMain(uri: String?, refresh: Boolean) {
+        autosaveUri = uri?.takeIf(::autosaves)
+        val bound = autosaveUri ?: return
+        withContext(Dispatchers.IO) { if (refresh || !knownStamps.containsKey(bound)) rememberStamp(bound) }
     }
 
     /**
@@ -7347,12 +7469,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }.getOrDefault(-1L)
 
     private fun scheduleAutosave() {
-        val uri = autosaveUri ?: return
+        if (autosaveUri == null) return
         noteDebounceJob?.cancel()
         state.autosaveStatus = "pending" // debounce running; drives the debug overlay
         noteDebounceJob = autosaveScope.launch {
             kotlinx.coroutines.delay(1200L) // debounce: write after a short idle
             noteWriteJob?.join() // wait out a write already going out rather than racing it
+            // Read now, not when scheduled: the note may have moved, or been closed, in the meantime.
+            val uri = autosaveUri ?: return@launch
             val startNs = System.nanoTime() // the debug overlay's save timings start once the debounce fires
             // Pointers, on the main thread: the writer gets its own page lists over the live items
             // (see [snapshot]), so it never iterates a list the pen is adding to.
@@ -7396,6 +7520,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 saveNoteGuarded(uri, snapshot, title, doc)?.also { saved ->
                     if (saved.uri == uri) runCatching {
                         com.xnotes.platform.TaskReminders(appContext).reconcile(uri, snapshot.flow)
+                    }
+                    syncStickyWidget(saved.uri, PdfPasswordSessions[snapshot]?.protection == null) { id ->
+                        snapshot.pages.withIndex().firstNotNullOfOrNull { (i, page) ->
+                            page.items.firstOrNull { it is StickyItem && it.id == id }?.let { i to (it as StickyItem) }
+                        }
                     }
                 }
             }
@@ -11998,7 +12127,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         zoomLocked = p.zoomLocked
         state.zoomLocked = p.zoomLocked
         val path = doc.path
-        if (path == null || !isPdfFile(path) || inspectPdf(path) !is XnotesPdf.Inspection.Appended) maybeBindAutosave(path)
+        // Nothing of the note shown before may be written over this one's file while the bind reads the provider.
+        autosaveUri = null
+        autosaveScope.launch {
+            val appended = path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
+            if (state.document !== doc || appended) return@launch
+            bindAutosaveOffMain(path, refresh = false)
+            if (state.document !== doc) return@launch
+            autosaveUri?.let { offerReloadIfChanged(it) }
+            if (doc.dirty) scheduleAutosave()
+        }
         if (path != null && openIsPdf) com.xnotes.platform.PdfExports.hold(path)
         if (p.searchQuery != searchQuery) searchFor(p.searchQuery)
         noteOpen = true
@@ -12007,7 +12145,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun unparkCanvas(p: ParkedCanvas) {
-        openCanvasDocument(p.document, p.document.path, p.document.displayName)
+        openCanvasDocument(p.document, p.document.path, p.document.displayName, known = true)
         infinite.restoreUndo(p.undo, p.zoomLocked)
     }
 
@@ -12090,7 +12228,45 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 ({ com.xnotes.platform.SessionStore(dir, codec, pdfDir, imageDir).save(doc, zoom, sx, sy, locked, vo, writeDocument = true) })
             }
         }
-        autosaveScope.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { write() } }
+        val path = when (parked) {
+            is ParkedNote -> parked.document.path
+            is ParkedCanvas -> parked.document.path
+            else -> if (canvasOpen) infinite.document.path else state.document.path
+        }
+        autosaveScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                // A locked note is never kept decrypted in a session, nor one whose file can't be read to tell.
+                if (!sessionMayHold(path)) { dir.deleteRecursively(); return@withContext }
+                write()
+                keepSessionStamp(dir, path)
+            }
+        }
+    }
+
+    /**
+     * Whether a session may keep [path]'s document unencrypted on the device: not for a sealed note,
+     * one in a locked folder, or one whose file cannot be read to tell (it fails closed). IO.
+     */
+    private fun sessionMayHold(path: String?): Boolean {
+        if (path == null) return true
+        if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, path) != false) return false
+        return !shouldLock(path)
+    }
+
+    /** The file stamp a tab session's document was read under, kept beside it so an outside change made while the app was gone still shows after a restart. IO. */
+    private fun keepSessionStamp(dir: java.io.File, path: String?) {
+        val stamp = path?.let { knownStamps[it] } ?: return
+        com.xnotes.platform.JsonStore(java.io.File(dir, SESSION_STAMP)).write(
+            org.json.JSONObject().put("uri", path).put("size", stamp.size).put("modified", stamp.modified),
+        )
+    }
+
+    /** Seed [knownStamps] for [path] from the stamp [keepSessionStamp] kept, unless one is known already. IO. */
+    private fun seedSessionStamp(dir: java.io.File, path: String?) {
+        if (path == null || knownStamps.containsKey(path)) return
+        val kept = com.xnotes.platform.JsonStore(java.io.File(dir, SESSION_STAMP)).read()
+        if (kept.optString("uri") != path) return
+        knownStamps.putIfAbsent(path, FileStamp(kept.optLong("size", -1L), kept.optLong("modified", -1L)))
     }
 
     /** Lets tab [id]'s session go, its edits saved or its tab closed. */
@@ -12107,6 +12283,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val canvasStore = com.xnotes.platform.CanvasSessionStore(dir, canvasCodec, imageDir)
             val canvasDoc = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { if (canvasStore.exists()) canvasStore.load() else null }
             if (canvasDoc != null) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { seedSessionStamp(dir, canvasDoc.path) }
                 openCanvasDocument(canvasDoc, canvasDoc.path, canvasDoc.displayName, fromSession = true)
                 return true
             }
@@ -12133,11 +12310,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             zoomLocked = snap.zoomLocked
             state.zoomLocked = snap.zoomLocked
             val path = doc.path
-            if (path == null || !isPdfFile(path) || inspectPdf(path) !is XnotesPdf.Inspection.Appended) maybeBindAutosave(path)
+            withContext(Dispatchers.IO) { seedSessionStamp(dir, path) }
+            val appended = path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
+            if (!appended) bindAutosaveOffMain(path, refresh = false)
             if (path != null && openIsPdf) com.xnotes.platform.PdfExports.hold(path)
             noteOpen = true
             nowShowing()
             refreshContent()
+            autosaveUri?.let { offerReloadIfChanged(it) } // the file may have changed while the session slept
             if (fromLaunch) recoverRecordings(fromSession = true)
             return true
         } finally {

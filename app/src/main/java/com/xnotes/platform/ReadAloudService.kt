@@ -33,18 +33,19 @@ class ReadAloudService : Service() {
             ACTION_FORWARD -> com.xnotes.ui.ReadAloud.forward()
             ACTION_STOP -> com.xnotes.ui.ReadAloud.stop()
             else -> {
+                starting = false
+                // Started with startForegroundService, so it must go to the foreground even when the
+                // reading already ended, or the system ends the app; it then stops at once.
                 val state = com.xnotes.ui.ReadAloud.notice()
-                if (state == null) {
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
                 val type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK else 0
                 try {
-                    ServiceCompat.startForeground(this, NOTIFICATION_ID, build(this, state), type)
+                    ServiceCompat.startForeground(this, NOTIFICATION_ID, build(this, state ?: Notice("", "", false)), type)
                 } catch (_: RuntimeException) {
                     com.xnotes.ui.ReadAloud.stop()
                     stopSelf()
+                    return START_NOT_STICKY
                 }
+                if (state == null) stopSelf()
             }
         }
         return START_NOT_STICKY
@@ -67,12 +68,26 @@ class ReadAloudService : Service() {
         private const val ACTION_FORWARD = "com.xnotes.readaloud.FORWARD"
         private const val ACTION_STOP = "com.xnotes.readaloud.STOP"
 
+        /**
+         * Set from [start] until the service's first [onStartCommand]. Stopping the service in that gap
+         * would end a service told to go to the foreground before it could, which the system punishes
+         * by ending the app; [stop] leaves it to go up and stop itself instead. Main thread only.
+         */
+        private var starting = false
+
         fun start(context: Context) {
             ensureChannel(context)
-            ContextCompat.startForegroundService(context, Intent(context, ReadAloudService::class.java))
+            starting = true
+            try {
+                ContextCompat.startForegroundService(context, Intent(context, ReadAloudService::class.java))
+            } catch (e: RuntimeException) {
+                starting = false
+                throw e
+            }
         }
 
         fun stop(context: Context) {
+            if (starting) return // see [starting]: it finds no reading and stops itself
             context.stopService(Intent(context, ReadAloudService::class.java))
         }
 
@@ -90,6 +105,13 @@ class ReadAloudService : Service() {
         }
 
         private fun build(context: Context, state: Notice): Notification {
+            // What a locked screen, or anything shown in its place, may see: never the note's words.
+            val public = NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification_read)
+                .setContentTitle(context.getString(R.string.read_aloud_notice_title))
+                .setSilent(true)
+                .setShowWhen(false)
+                .build()
             val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
                 ?.let { PendingIntent.getActivity(context, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) }
             fun action(name: String) = PendingIntent.getService(
@@ -107,6 +129,7 @@ class ReadAloudService : Service() {
                 .setShowWhen(false)
                 .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(public)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .setContentIntent(open)
                 .addAction(0, context.getString(R.string.read_aloud_back), action(ACTION_BACK))

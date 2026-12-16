@@ -118,7 +118,7 @@ internal class InboxStore(private val context: Context) {
             if (!isInside(id, rootId)) continue
             val parent = parentOf(id, rootId)
             if (parent != rootId && parent !in folders && folders.size < MAX_FOLDERS) {
-                folders[parent] = InboxTarget.Folder(parent, parent.substringAfterLast('/').substringAfterLast(':'))
+                folders[parent] = InboxTarget.Folder(parent, folderName(tree, parent))
             }
             if (notes.size < MAX_NOTES && doc.name.endsWith(".md", ignoreCase = true) &&
                 !VaultFiles.isLocked(context, doc.uri)
@@ -254,7 +254,14 @@ internal class InboxStore(private val context: Context) {
         val uri = existing?.let { Saf.buildDocumentUriUsingTree(tree, it.id) }
             ?: checkNotNull(Saf.createDocument(resolver, Saf.buildDocumentUriUsingTree(tree, folderId), "text/markdown", name))
         if (existing != null && VaultFiles.isLocked(context, uri.toString())) throw InboxLocked()
-        return appendUri(uri, entry, header)
+        if (existing != null) return appendUri(uri, entry, header)
+        // A note made for this share goes again if the share fails, rather than stay behind empty.
+        return try {
+            appendUri(uri, entry, header)
+        } catch (failure: Throwable) {
+            runCatching { Saf.deleteDocument(resolver, uri) }
+            throw failure
+        }
     }
 
     private fun appendUri(uri: Uri, entry: String, header: Boolean): Uri {
@@ -263,8 +270,17 @@ internal class InboxStore(private val context: Context) {
         val old = String(bytes, Charsets.UTF_8)
         // Write only the tail, so a note's earlier text (and its frontmatter) is never rewritten.
         val tail = InboxEntry.addition(old, entry, header)
-        val mode = if (old.isEmpty()) "wt" else "wa"
-        checkNotNull(resolver.openOutputStream(uri, mode)).use { it.write(tail.toByteArray(Charsets.UTF_8)) }
+        if (old.isEmpty()) {
+            checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(tail.toByteArray(Charsets.UTF_8)) }
+            return uri
+        }
+        // Some cloud providers refuse append mode: the whole text, already read in full, is written instead.
+        val appended = runCatching {
+            checkNotNull(resolver.openOutputStream(uri, "wa")).use { it.write(tail.toByteArray(Charsets.UTF_8)) }
+        }
+        if (appended.isFailure) {
+            checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write((old + tail).toByteArray(Charsets.UTF_8)) }
+        }
         return uri
     }
 
@@ -292,6 +308,12 @@ internal class InboxStore(private val context: Context) {
         while (name.lowercase() in taken) name = "${clean}_${index++}.$extension"
         return name
     }
+
+    /** The name the provider shows for folder [id]; the end of its id only when it will not say. */
+    private fun folderName(tree: Uri, id: String): String = runCatching {
+        resolver.query(Saf.buildDocumentUriUsingTree(tree, id), arrayOf(Saf.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: id.substringAfterLast('/').substringAfterLast(':')
 
     private fun children(tree: Uri, parent: String): List<Child> = buildList {
         val uri = Saf.buildChildDocumentsUriUsingTree(tree, parent)

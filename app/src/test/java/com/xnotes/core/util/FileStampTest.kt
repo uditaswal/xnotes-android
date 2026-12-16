@@ -42,4 +42,12 @@ class FileStampTest {
         val sizeOnly = FileStamp(size = 48_213L, modified = -1L)
         assertTrue(sizeOnly.matches(sizeOnly.copy()))
     }
+
+    @Test
+    fun `only a known new size counts as resized`() {
+        assertFalse(written.resized(written.copy(modified = written.modified + 60_000L)))
+        assertTrue(written.resized(written.copy(size = written.size + 1)))
+        assertFalse(written.resized(written.copy(size = -1L)))
+        assertFalse(written.copy(size = -1L).resized(written))
+    }
 }
