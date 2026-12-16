@@ -988,6 +988,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         uri: String?,
         displayName: String?,
         fromSession: Boolean = false,
+        known: Boolean = false,
     ) {
         yieldPane()
         flushAutosave() // a paged note may be open underneath; do not leave its edits unwritten
@@ -1009,7 +1010,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // Only a canvas living under the granted folder autosaves; anything else is left alone,
         // matching how a note opened from outside the root behaves.
         canvasAutosaveUri = if (uri != null && browseRoot?.let { isUnderTree(uri, it) } == true) uri else null
-        canvasAutosaveUri?.let { rememberStamp(it) }
+        // A canvas held in memory (a tab coming back, a session) keeps the stamp it was read under, so an
+        // outside change since then forks on the next save rather than being written over. Read on IO.
+        canvasAutosaveUri?.let { bound ->
+            if (!(fromSession || known) || !knownStamps.containsKey(bound)) {
+                autosaveScope.launch { withContext(Dispatchers.IO) { rememberStamp(bound) } }
+            }
+        }
         setAutoScroll(false)
         canvasOpen = true
         noteOpen = true
@@ -4373,7 +4380,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (doc.markdownSource != null) selectTool(Tool.TEXT)
             state.openFileBytes = fileBytes
             state.lastSaveBytes = fileBytes // the on-disk size, until the first autosave rewrites it
-            maybeBindAutosave(uri) // resume autosaving if this note lives in the granted folder
+            bindAutosaveOffMain(uri, refresh = true) // resume autosaving if this note lives in the granted folder
             noteOpen = true // push the editor on top of backstage (only on a successful open)
             nowShowing()
             opened = true
@@ -6937,9 +6944,26 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         message = appContext.getString(R.string.canvas_forked, com.xnotes.core.util.DocumentKind.stripSuffix(fork.name))
     }
 
-    private fun maybeBindAutosave(uri: String?) {
+    /**
+     * Autosave to [uri] when it lives in the granted folder. [refresh] reads its stamp afresh, as
+     * for a file just read or written; without it a stamp already known is kept, since the document
+     * shown was read before and the file may have changed since. Reads the provider: IO.
+     */
+    private fun maybeBindAutosave(uri: String?, refresh: Boolean = true) {
         autosaveUri = uri?.takeIf(::autosaves)
-        autosaveUri?.let { rememberStamp(it) }
+        val bound = autosaveUri ?: return
+        if (refresh || !knownStamps.containsKey(bound)) rememberStamp(bound)
+    }
+
+    /**
+     * [maybeBindAutosave] from the main thread, with the provider read on IO. A document held in
+     * memory ([refresh] false: a tab coming back, a session restored) keeps the stamp it was read
+     * under; its caller then runs [offerReloadIfChanged], and a changed file with edits forks on save.
+     */
+    private suspend fun bindAutosaveOffMain(uri: String?, refresh: Boolean) {
+        autosaveUri = uri?.takeIf(::autosaves)
+        val bound = autosaveUri ?: return
+        withContext(Dispatchers.IO) { if (refresh || !knownStamps.containsKey(bound)) rememberStamp(bound) }
     }
 
     /**
@@ -12030,7 +12054,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         zoomLocked = p.zoomLocked
         state.zoomLocked = p.zoomLocked
         val path = doc.path
-        if (path == null || !isPdfFile(path) || inspectPdf(path) !is XnotesPdf.Inspection.Appended) maybeBindAutosave(path)
+        // Nothing of the note shown before may be written over this one's file while the bind reads the provider.
+        autosaveUri = null
+        autosaveScope.launch {
+            val appended = path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
+            if (state.document !== doc || appended) return@launch
+            bindAutosaveOffMain(path, refresh = false)
+            if (state.document !== doc) return@launch
+            autosaveUri?.let { offerReloadIfChanged(it) }
+            if (doc.dirty) scheduleAutosave()
+        }
         if (path != null && openIsPdf) com.xnotes.platform.PdfExports.hold(path)
         if (p.searchQuery != searchQuery) searchFor(p.searchQuery)
         noteOpen = true
@@ -12039,7 +12072,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun unparkCanvas(p: ParkedCanvas) {
-        openCanvasDocument(p.document, p.document.path, p.document.displayName)
+        openCanvasDocument(p.document, p.document.path, p.document.displayName, known = true)
         infinite.restoreUndo(p.undo, p.zoomLocked)
     }
 
@@ -12165,11 +12198,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             zoomLocked = snap.zoomLocked
             state.zoomLocked = snap.zoomLocked
             val path = doc.path
-            if (path == null || !isPdfFile(path) || inspectPdf(path) !is XnotesPdf.Inspection.Appended) maybeBindAutosave(path)
+            val appended = path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
+            if (!appended) bindAutosaveOffMain(path, refresh = false)
             if (path != null && openIsPdf) com.xnotes.platform.PdfExports.hold(path)
             noteOpen = true
             nowShowing()
             refreshContent()
+            autosaveUri?.let { offerReloadIfChanged(it) } // the file may have changed while the session slept
             if (fromLaunch) recoverRecordings(fromSession = true)
             return true
         } finally {
