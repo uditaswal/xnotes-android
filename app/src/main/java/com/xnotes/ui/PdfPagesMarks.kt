@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 /** The three tools that write the same kind of page mark. */
 internal enum class PdfMarkKind { WATERMARK, HEADER_FOOTER, PAGE_NUMBERS }
 
-private val headerFooterSlots = listOf(
+internal val headerFooterSlots = listOf(
     StampAnchor.TOP_LEFT to R.string.pdf_marks_header_left,
     StampAnchor.TOP_CENTER to R.string.pdf_marks_header_centre,
     StampAnchor.TOP_RIGHT to R.string.pdf_marks_header_right,
@@ -54,7 +54,7 @@ private val headerFooterSlots = listOf(
     StampAnchor.BOTTOM_RIGHT to R.string.pdf_marks_footer_right,
 )
 
-private val numberFormats = listOf(
+internal val numberFormats = listOf(
     PageNumberFormat.PLAIN to R.string.pdf_marks_format_plain,
     PageNumberFormat.PAGE_N to R.string.pdf_marks_format_page_n,
     PageNumberFormat.PAGE_N_OF_M to R.string.pdf_marks_format_page_n_of_m,

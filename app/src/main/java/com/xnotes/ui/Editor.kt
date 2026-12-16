@@ -3703,6 +3703,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     override fun selectedTextBox(): TextItem? = if (hasSelection) controller.selectedItems().singleOrNull() as? TextItem else null
 
+    override fun selectedPdfMarkItem(): com.xnotes.core.model.CanvasItem? =
+        if (hasPdf && !readOnly && hasSelection) controller.selectedItems().singleOrNull()?.takeIf { !it.locked && it.pdfMark != null } else null
+
     override fun editSelectedTextBox() {
         selectionMenu = null
         controller.editSelectedText()
@@ -9320,6 +9323,102 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         history.push(command)
         for ((page, item) in command.touched { null }.orEmpty()) state.appendToCache(page, item)
         doc.dirty = true
+        refreshContent()
+        view.requestRender()
+        return true
+    }
+
+    /** Change one mark or all unlocked members of its batch as one undo step. A null source deletes them. */
+    internal fun changePdfMarks(
+        selected: com.xnotes.core.model.CanvasItem,
+        whole: Boolean,
+        source: com.xnotes.core.legal.PdfMarkSource?,
+    ): Boolean {
+        if (!hasPdf || readOnly || selected.locked || selected.pdfMark == null) return false
+        if (source != null && source.kind != selected.pdfMark?.source?.kind) return false
+        val pages = state.document.pages
+        if (pages.none { page -> page.items.any { it === selected } }) return false
+        val members = com.xnotes.core.legal.PdfMarkBatches.members(selected, pages.flatMap { it.items }, whole).toSet()
+        if (members.isEmpty()) return false
+        val newId = selected.pdfMark!!.id
+        val replacements = HashMap<com.xnotes.core.model.CanvasItem, com.xnotes.core.model.CanvasItem?>()
+        for ((index, page) in pages.withIndex()) for (item in page.items) {
+            if (item !in members) continue
+            if (source == null) {
+                replacements[item] = null
+                continue
+            }
+            val tag = item.pdfMark!!.copy(id = newId, source = source)
+            val replacement: com.xnotes.core.model.CanvasItem = if (source.kind == com.xnotes.core.legal.PdfBatchKind.TEXT_WATERMARK) {
+                val look = WatermarkLook(WatermarkArt.Words(source.text), source.diagonal, source.opacity,
+                    source.colour, source.underline, source.sizePt)
+                val made = buildWatermarkItems(listOf(page), listOf(0), look, textMeasurer, imageDir)?.singleOrNull()?.second ?: return false
+                val from = made.bounds().center
+                val to = item.bounds().center
+                made.translate(to.x - from.x, to.y - from.y)
+                made
+            } else {
+                val words = runCatching { source.words(tag) }.getOrNull() ?: return false
+                if (words.isBlank()) {
+                    replacements[item] = null
+                    continue
+                }
+                val made = TextItem(Pt.ZERO, text = words, rgba = source.colour,
+                    pointSize = source.sizePt * state.document.dpi / 150.0, face = FontFace.SANS,
+                    measurer = textMeasurer, autoWidth = true)
+                made.stylePdfMark(source)
+                val old = item.paintBounds()
+                val fresh = made.paintBounds()
+                val dx = when (tag.anchor) {
+                    com.xnotes.core.legal.StampAnchor.TOP_LEFT, com.xnotes.core.legal.StampAnchor.BOTTOM_LEFT -> old.left - fresh.left
+                    com.xnotes.core.legal.StampAnchor.TOP_RIGHT, com.xnotes.core.legal.StampAnchor.BOTTOM_RIGHT -> old.right - fresh.right
+                    else -> old.centerX - fresh.centerX
+                }
+                val dy = if (tag.anchor.name.startsWith("TOP")) old.top - fresh.top else old.bottom - fresh.bottom
+                made.translate(dx, dy)
+                made
+            }
+            replacement.pdfMark = tag
+            replacement.group = item.group
+            replacements[item] = replacement
+        }
+        // A newly filled header/footer slot is added to each page that still has this batch.
+        val additions = HashMap<Page, MutableList<com.xnotes.core.model.CanvasItem>>()
+        if (whole && source != null && source.kind == com.xnotes.core.legal.PdfBatchKind.HEADER_FOOTER) {
+            val oldSource = selected.pdfMark!!.source
+            for (page in pages) {
+                val member = page.items.firstOrNull { it in members } ?: continue
+                val tag = member.pdfMark ?: continue
+                for ((anchor, template) in source.slots) {
+                    if (template.isBlank() || oldSource.slots[anchor]?.isNotBlank() == true) continue
+                    val newTag = tag.copy(source = source, anchor = anchor)
+                    val words = runCatching { source.words(newTag) }.getOrNull() ?: return false
+                    if (words.isBlank()) continue
+                    val made = TextItem(Pt.ZERO, text = words, rgba = source.colour,
+                        pointSize = source.sizePt * state.document.dpi / 150.0, face = FontFace.SANS,
+                        measurer = textMeasurer, autoWidth = true)
+                    made.stylePdfMark(source)
+                    val offset = anchor.place(state.footprint(page), made.paintBounds(), state.document.dpi / 4.0) ?: return false
+                    made.translate(offset.x, offset.y)
+                    made.pdfMark = newTag
+                    additions.getOrPut(page) { mutableListOf() }.add(made)
+                }
+            }
+        }
+        val affected = pages.filter { page -> page.items.any { it in replacements } }
+        val commands = affected.mapNotNull { page ->
+            if (page.items.none { it in replacements }) return@mapNotNull null
+            val before = page.items.toList()
+            val after = before.mapNotNull { if (it in replacements) replacements[it] else it } + additions[page].orEmpty()
+            com.xnotes.core.history.ReplacePageItems(page, before, after)
+        }
+        if (commands.isEmpty()) return false
+        controller.clearSelection()
+        val command = CompositeCommand(commands)
+        command.redo()
+        history.push(command)
+        for (page in affected) state.invalidatePage(page)
+        state.document.dirty = true
         refreshContent()
         view.requestRender()
         return true
