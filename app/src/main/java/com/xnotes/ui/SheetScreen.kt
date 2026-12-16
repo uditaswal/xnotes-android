@@ -44,6 +44,7 @@ import com.xnotes.R
 import com.xnotes.core.sheet.CellAddress
 import com.xnotes.core.sheet.SheetAxis
 import com.xnotes.core.sheet.SheetBook
+import com.xnotes.core.sheet.SheetMatch
 import com.xnotes.platform.OfficeFiles
 import com.xnotes.platform.OfficeFormat
 import com.xnotes.ui.icons.XnotesIcons
@@ -78,6 +79,8 @@ internal fun SheetScreen(editor: Editor, onOpenFile: (String) -> Unit = {}) {
 
 private class LoadedSheet(val book: SheetBook, val sealed: Boolean, val title: String)
 
+private data class SheetFindJump(val match: SheetMatch, val step: Int)
+
 @Composable
 private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress?, close: () -> Unit, onOpenFile: (String) -> Unit, onDismiss: (() -> Unit) -> Unit) {
     val context = LocalContext.current
@@ -106,6 +109,8 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
         val session = remember(pair) { SheetSession(files, uri, pair.book, pair.sealed) }
         var tab by remember { mutableIntStateOf(sheet.coerceIn(pair.book.sheets.indices)) }
         var busy by remember { mutableStateOf(false) }
+        var finding by remember { mutableStateOf(false) }
+        var jump by remember { mutableStateOf<SheetFindJump?>(null) }
         var saveFailed by remember { mutableStateOf(false) }
         suspend fun save(): Boolean = try {
             session.save()
@@ -162,7 +167,9 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
             SheetSurface(
                 session = session,
                 index = tab,
-                initial = cell.takeIf { tab == sheet },
+                initial = cell.takeIf { tab == sheet && jump == null },
+                jump = jump?.takeIf { it.match.sheet == tab },
+                onFind = { scope.launch { session.commitDraft(); finding = true } },
                 title = pair.title,
                 commands = SheetCommands(
                     close = closeAndSave,
@@ -182,9 +189,19 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
                     },
                     say = { editor.message = it },
                 ),
-                tabs = { SheetTabs(session.names, tab) { next -> scope.launch { session.commitDraft(); tab = next } } },
+                tabs = { SheetTabs(session.names, tab) { next -> scope.launch { session.commitDraft(); jump = null; tab = next } } },
             )
         }
+        if (finding) SheetFindDialog(
+            session = session,
+            index = tab,
+            onJump = { match ->
+                jump = SheetFindJump(match, (jump?.step ?: 0) + 1)
+                tab = match.sheet
+            },
+            onClose = { finding = false },
+            onSave = { save() },
+        )
         if (busy) ProgressDialog(
             title = stringResource(R.string.sheet_working),
             detail = pair.title,
@@ -208,6 +225,8 @@ private fun ColumnScope.SheetSurface(
     session: SheetSession,
     index: Int,
     initial: CellAddress?,
+    jump: SheetFindJump?,
+    onFind: () -> Unit,
     title: String,
     commands: SheetCommands,
     tabs: @Composable () -> Unit,
@@ -241,6 +260,14 @@ private fun ColumnScope.SheetSurface(
         if (address == selected && !session.editing(index, address)) draft = value
     }
     LaunchedEffect(initial, size) { if (initial != null && size != IntSize.Zero) camera = view.jump(initial) }
+    var lastJump by remember { mutableStateOf<SheetFindJump?>(null) }
+    LaunchedEffect(jump, size) {
+        if (jump != null && size != IntSize.Zero && lastJump != jump) {
+            selected = jump.match.address
+            camera = view.jump(jump.match.address)
+            lastJump = jump
+        }
+    }
     val exportExcel = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(OfficeFormat.XLSX.mime)) { dest ->
         if (dest != null) commands.run {
             val ok = runCatching { commands.exportExcel(dest) }.isSuccess
@@ -266,6 +293,7 @@ private fun ColumnScope.SheetSurface(
         SheetIconButton(XnotesIcons.redo, stringResource(R.string.sheet_redo), session.canRedo) { scope.launch { session.commitDraft(); session.redo() } }
         SheetOptionsMenu(
             frozen = frozen > 0,
+            onFind = onFind,
             onInsertRow = { after -> scope.launch { session.commitDraft(); session.insertLine(index, SheetAxis.ROW, selected.row, after) } },
             onDeleteRow = { scope.launch { session.commitDraft(); session.deleteLine(index, SheetAxis.ROW, selected.row) } },
             onInsertColumn = { after -> scope.launch { session.commitDraft(); session.insertLine(index, SheetAxis.COLUMN, selected.column, after) } },

@@ -64,6 +64,7 @@ internal fun SheetOptionsMenu(
     onInsertColumn: (after: Boolean) -> Unit,
     onDeleteColumn: () -> Unit,
     onFreeze: () -> Unit,
+    onFind: () -> Unit,
     onSort: (ascending: Boolean) -> Unit,
     onExportExcel: () -> Unit,
     onExportPdf: () -> Unit,
@@ -88,6 +89,8 @@ internal fun SheetOptionsMenu(
             item(R.string.sheet_column_left, "sheet-column-left") { onInsertColumn(false) }
             item(R.string.sheet_column_right, "sheet-column-right") { onInsertColumn(true) }
             item(R.string.sheet_column_delete, "sheet-column-delete", XnotesIcons.trash) { onDeleteColumn() }
+            HorizontalDivider()
+            item(R.string.sheet_find_title, "sheet-find", XnotesIcons.search) { onFind() }
             HorizontalDivider()
             item(if (frozen) R.string.sheet_unfreeze_row else R.string.sheet_freeze_row, "sheet-freeze") { onFreeze() }
             item(R.string.sheet_sort_ascending, "sheet-sort-ascending", XnotesIcons.sort) { onSort(true) }

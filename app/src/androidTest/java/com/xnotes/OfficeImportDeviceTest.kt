@@ -6,7 +6,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -126,6 +129,43 @@ class OfficeImportDeviceTest {
             compose.waitUntil(10_000) {
                 // The number 6 moved from A1 to A2 and the formula followed its own row.
                 File(folder, "sample.xsheet").takeIf { it.exists() }?.readText()?.let { it.contains("\"A2\"") && it.contains("A2*B2+1") } == true
+            }
+        }
+    }
+
+    @Test fun sheetFindCommitsDraftAndReplacesWithUndoAndRedo() {
+        inFolder { scenario, folder ->
+            offer(scenario, "sample.xlsx")
+            val first = hasSetTextAction() and hasText("6")
+            compose.waitUntil(30_000) { compose.onAllNodes(first).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNode(first).performTextReplacement("alpha alpha")
+            androidx.test.espresso.Espresso.closeSoftKeyboard()
+            compose.onNodeWithContentDescription(label(R.string.sheet_more)).performClick()
+            compose.onNodeWithTag("sheet-find").performScrollTo().performClick()
+            waitForTag("sheet-find-query")
+            compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("sheet-find-query")), useUnmergedTree = true)
+                .performTextReplacement("alpha")
+            compose.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag("sheet-find-replacement")), useUnmergedTree = true)
+                .performTextReplacement("beta")
+            compose.waitUntil(10_000) {
+                compose.onAllNodes(hasText("2 matches", substring = true)).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(label(R.string.sheet_find_next)).performClick()
+            compose.onNodeWithText(label(R.string.sheet_find_previous)).performClick()
+            compose.onNodeWithText(label(R.string.sheet_find_all)).performClick()
+            waitForTag("sheet-find-summary")
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(hasText(label(R.string.close)) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithText(label(R.string.close)).performClick()
+            compose.onNodeWithContentDescription(label(R.string.sheet_undo)).performClick()
+            compose.waitUntil(15_000) {
+                compose.onAllNodes(hasContentDescription(label(R.string.sheet_redo)) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.onNodeWithContentDescription(label(R.string.sheet_redo)).performClick()
+            compose.onNodeWithText(label(R.string.sheet_close)).performClick()
+            compose.waitUntil(15_000) {
+                File(folder, "sample.xsheet").takeIf { it.exists() }?.readText()?.contains("beta beta") == true
             }
         }
     }

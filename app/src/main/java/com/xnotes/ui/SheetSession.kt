@@ -6,6 +6,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.xnotes.core.history.Command
 import com.xnotes.core.history.History
+import com.xnotes.core.search.SearchQuery
+import com.xnotes.core.sheet.SheetFind
+import com.xnotes.core.sheet.SheetMatch
+import com.xnotes.core.sheet.SheetReplacement
+import com.xnotes.core.sheet.SheetReplaceCommand
 import com.xnotes.core.sheet.CellAddress
 import com.xnotes.core.sheet.CellFormat
 import com.xnotes.core.sheet.CellNumberFormat
@@ -223,6 +228,31 @@ internal class SheetSession(
                 withContext(NonCancellable + Dispatchers.IO) { files.saveSheet(uri, book, sealed) }
                 savedRevision = revision
             }
+        }
+    }
+
+    /** Searches the saved cell inputs, including formulas for reporting. */
+    suspend fun find(query: SearchQuery, sheet: Int?): List<SheetMatch> =
+        mutex.withLock { withContext(Dispatchers.Default) {
+            val context = currentCoroutineContext()
+            SheetFind.matches(book, query, sheet) { context.ensureActive() }
+        } }
+
+    /** Applies all selected occurrences as one history entry across the workbook. */
+    suspend fun replace(query: SearchQuery, sheet: Int?, replacement: String, only: SheetMatch?): SheetReplacement {
+        commitDraft()
+        return mutex.withLock {
+            val result = withContext(NonCancellable + Dispatchers.Default) {
+                val plan = SheetFind.replacement(book, query, sheet, replacement, only)
+                if (plan.cells.isNotEmpty()) {
+                    val command = SheetReplaceCommand(book, plan)
+                    command.redo()
+                    history.push(command)
+                }
+                plan
+            }
+            if (result.cells.isNotEmpty()) update(refreshWidths = false)
+            result
         }
     }
 

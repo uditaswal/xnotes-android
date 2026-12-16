@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sheet_find_title">Find and replace</string>
+    <string name="sheet_find_query">Find</string>
+    <string name="sheet_find_replacement">Replace with</string>
+    <string name="sheet_find_current">Current sheet</string>
+    <string name="sheet_find_workbook">Workbook</string>
+    <string name="sheet_find_scope">Search in</string>
+    <string name="sheet_find_case">Match case</string>
+    <string name="sheet_find_word">Whole words</string>
+    <string name="sheet_find_previous">Previous</string>
+    <string name="sheet_find_next">Next</string>
+    <string name="sheet_find_replace">Replace</string>
+    <string name="sheet_find_all">Replace all</string>
+    <string name="sheet_find_formula_hint">Formula and error cells can be found but are skipped during replacement. Edit formulas in the formula bar.</string>
+    <string name="sheet_find_position">%1$d of %2$d matches · %3$s</string>
+    <string name="sheet_find_skipped_cell">This cell cannot be replaced.</string>
+    <string name="sheet_find_none">No matches</string>
+    <string name="sheet_find_summary">%1$d replaced, %2$d skipped</string>
+    <string name="sheet_find_loading">Searching…</string>
+    <string name="sheet_find_failed">Could not search or replace cells.</string>
+</resources>
