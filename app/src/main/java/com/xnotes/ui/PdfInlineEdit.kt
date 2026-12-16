@@ -294,7 +294,12 @@ internal class PdfInlineEditSession(private val editor: Editor) {
     /** Done: writes what was typed into the PDF and closes the paragraph. Unchanged text only closes it. */
     fun commit(then: () -> Unit = {}) {
         val o = open ?: return then()
-        if (busy) return
+        if (busy) {
+            // A write is under way: [then] follows it instead of being dropped.
+            val earlier = afterWrite
+            afterWrite = { earlier?.invoke(); then() }
+            return
+        }
         val text = value.text
         if (text == o.block.text) {
             cancel()
@@ -314,8 +319,15 @@ internal class PdfInlineEditSession(private val editor: Editor) {
                 prefetch(editor.pageIndex)
             }.onFailure { editor.message = it.message ?: string(R.string.pdf_inline_failed) }
             then()
+            afterWrite?.let { queued ->
+                afterWrite = null
+                queued()
+            }
         }
     }
+
+    /** What asked to follow the write under way. Main thread. */
+    private var afterWrite: (() -> Unit)? = null
 
     /** Writes [text] as [o] and the PDF to disk; returns the undo step and any face drawn in place of the paragraph's own. Engine thread. */
     private fun write(o: PdfInlineOpen, text: String): Pair<Command, String?> {
@@ -368,7 +380,8 @@ internal class PdfInlineEditSession(private val editor: Editor) {
 
     /** The Text tool was put down: the open paragraph is committed, and the engine and what it read let go. */
     fun leave() {
-        if (open != null) commit { release() } else release()
+        // A commit that failed keeps the paragraph open with its text, rather than losing it.
+        if (open != null) commit { if (open == null) release() } else release()
     }
 
     /** Lets go of the engine and what it read; a paragraph left open is closed without an edit. */
