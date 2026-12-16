@@ -1519,8 +1519,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun copyMarkupText() {
         val menu = markupMenu ?: return
         markupMenu = null
-        val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        cm.setPrimaryClip(android.content.ClipData.newPlainText(appContext.getString(R.string.copy), menu.markup.text))
+        com.xnotes.platform.SystemClipboard.putText(appContext, appContext.getString(R.string.copy), menu.markup.text, mayShowPrivate)
     }
 
     fun openMarkupLink() {
@@ -1619,9 +1618,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Copies the PDF text selection, raw: the PDF's own order, line breaks and hyphens. */
     fun copyPdfText() {
         withPdfSelectionText { text ->
-            val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                as? android.content.ClipboardManager ?: return@withPdfSelectionText
-            runCatching { cm.setPrimaryClip(android.content.ClipData.newPlainText("xnotes text", text)) }
+            com.xnotes.platform.SystemClipboard.putText(appContext, "xnotes text", text, mayShowPrivate)
         }
         pdfText.clear()
     }
@@ -1653,12 +1650,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** The clipboard's text content, or null. */
-    private fun clipboardText(): String? {
-        val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-            as? android.content.ClipboardManager ?: return null
-        val clip = cm.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
-        return clip.getItemAt(0).coerceToText(appContext)?.toString()?.takeIf { it.isNotEmpty() }
-    }
+    private fun clipboardText(): String? = com.xnotes.platform.SystemClipboard.text(appContext)
 
     fun clipboardHasText(): Boolean = com.xnotes.platform.SystemClipboard.hasText(appContext)
 
@@ -7020,7 +7012,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val sealed = com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) ?: return false
         if (sealed == seal) return true
         val before = stampOf(uri)?.modified ?: -1L
-        val ok = com.xnotes.platform.VaultFiles.rewriteNote(appContext, uri, vault, seal, saveTmpDir, copyBuffer)
+        val ok = com.xnotes.platform.VaultFiles.rewriteNote(appContext, uri, vault, seal, copyBuffer)
         if (ok) {
             invalidateThumb(thumbKey(uri, displayNameOf(uri), before))
             rememberStamp(uri)
@@ -11438,9 +11430,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         if (sel.collapsed) return
         val flow = liveFlow
         val text = CellIndex(flow.paragraphs).textOf(flow.paragraphs, sel)
-        val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-            as? android.content.ClipboardManager ?: return
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("xnotes text", text))
+        if (!com.xnotes.platform.SystemClipboard.putText(appContext, "xnotes text", text, mayShowPrivate)) return
         if (cut) flowText.replaceExternal(sel, "")
     }
 

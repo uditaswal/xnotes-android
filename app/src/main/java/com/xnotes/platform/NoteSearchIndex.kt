@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import android.os.SystemClock
 import com.xnotes.core.search.ExtractedNote
 import com.xnotes.core.search.NoteSearchQuery
 import com.xnotes.core.search.NoteText
@@ -37,7 +38,18 @@ internal data class SearchFile(val uri: String, val name: String, val modified: 
 
 /** A disposable, private index. The saved documents are the source of truth. */
 internal class NoteSearchIndex(context: Context) :
-    SQLiteOpenHelper(context.applicationContext, "note_search.db", null, 3) {
+    SQLiteOpenHelper(context.applicationContext, "note_search.db", null, 4) {
+
+    // Rows were deleted since the last merge, so their words may still sit in old segments.
+    @Volatile private var scrubPending = false
+    // Set by the upgrade that turned secure delete on: free pages from before may hold old text.
+    @Volatile private var vacuumPending = false
+    private var lastScrub = 0L
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        // Deleted rows are overwritten with zeros, so a sealed or deleted note's text does not stay in free pages.
+        db.rawQuery("PRAGMA secure_delete=ON", null).use { it.moveToFirst() }
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE notes(uri TEXT PRIMARY KEY, root TEXT NOT NULL, name TEXT NOT NULL, " +
@@ -52,6 +64,7 @@ internal class NoteSearchIndex(context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 4) vacuumPending = true
         db.execSQL("DROP TABLE IF EXISTS tags")
         db.execSQL("DROP TABLE IF EXISTS pages")
         db.execSQL("DROP TABLE IF EXISTS locations")
@@ -194,16 +207,38 @@ internal class NoteSearchIndex(context: Context) :
     }
 
     private fun remove(db: SQLiteDatabase, uri: String) {
-        db.delete("tags", "uri=?", arrayOf(uri))
+        if (db.delete("tags", "uri=?", arrayOf(uri)) > 0) scrubPending = true
         deletePassages(db, uri)
-        db.delete("notes", "uri=?", arrayOf(uri))
+        if (db.delete("notes", "uri=?", arrayOf(uri)) > 0) scrubPending = true
     }
 
     private fun deletePassages(db: SQLiteDatabase, uri: String, inkOnly: Boolean = false) {
         val where = if (inkOnly) "uri=? AND ink=1" else "uri=?"
         val args = arrayOf(uri)
         db.delete("pages", "docid IN (SELECT id FROM locations WHERE $where)", args)
-        db.delete("locations", where, args)
+        if (db.delete("locations", where, args) > 0) scrubPending = true
+    }
+
+    /**
+     * Merges the full-text segments so deleted text is dropped, not only marked deleted.
+     *
+     * FTS4 keeps a deleted row's words in its old segments until they merge. With secure delete
+     * on, the merged-away pages are zeroed. [now] is false after ordinary saves, which then merge
+     * at most every [SCRUB_INTERVAL_MS]; a seal, a removal or a library scan merges at once.
+     * Not on the UI thread.
+     */
+    fun scrub(now: Boolean) {
+        if (!scrubPending && !vacuumPending) return
+        val time = SystemClock.elapsedRealtime()
+        if (!now && !vacuumPending && time - lastScrub < SCRUB_INTERVAL_MS) return
+        lastScrub = time
+        scrubPending = false
+        val db = writableDatabase
+        db.execSQL("INSERT INTO pages(pages) VALUES('optimize')")
+        if (vacuumPending) {
+            vacuumPending = false
+            db.execSQL("VACUUM")
+        }
     }
 
     private fun write(block: (SQLiteDatabase) -> Unit) {
@@ -239,5 +274,6 @@ internal class NoteSearchIndex(context: Context) :
     companion object {
         const val MATCH_START = "\u0001"
         const val MATCH_END = "\u0002"
+        private const val SCRUB_INTERVAL_MS = 10 * 60 * 1000L
     }
 }

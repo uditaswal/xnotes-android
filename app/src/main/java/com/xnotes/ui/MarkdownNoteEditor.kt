@@ -72,10 +72,7 @@ private fun Editor.copyMarkdown(share: Boolean) {
             return@launch
         }
         if (!share) {
-            val copied = runCatching {
-                val clipboard = requireNotNull(appContext.getSystemService(android.content.ClipboardManager::class.java))
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(doc.title, text))
-            }.isSuccess
+            val copied = com.xnotes.platform.SystemClipboard.putText(appContext, doc.title, text, mayShowPrivate)
             say(string(if (copied) R.string.markdown_copied else R.string.markdown_save_failed))
         } else if (!shareMarkdownFile(appContext, doc.title, text)) {
             say(string(R.string.markdown_save_failed))

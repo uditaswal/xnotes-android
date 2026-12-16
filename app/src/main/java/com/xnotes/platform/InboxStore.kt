@@ -329,9 +329,10 @@ internal class InboxStore(private val context: Context) {
         }
     }
 
+    // Only picture extensions: a sender's file name must not plant a note (.xnote, .md, .xsheet) in the folder.
     private fun extensionOf(item: SharedItem): String =
-        MimeTypeMap.getSingleton().getExtensionFromMimeType(item.mime)?.takeIf { it.isNotBlank() }
-            ?: item.name.substringAfterLast('.', "").takeIf { it.matches(Regex("[A-Za-z0-9]{1,5}")) } ?: "img"
+        (MimeTypeMap.getSingleton().getExtensionFromMimeType(item.mime) ?: item.name.substringAfterLast('.', ""))
+            .lowercase(java.util.Locale.ROOT).takeIf { it in IMAGE_EXTENSIONS } ?: "img"
 
     private fun InputStream.readNBytesCapped(limit: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
@@ -373,5 +374,6 @@ internal class InboxStore(private val context: Context) {
         const val MAX_TEXT_BYTES = 1 * 1024 * 1024
         const val MAX_NOTE_BYTES = 16 * 1024 * 1024
         const val MAX_FILE_BYTES = 256L * 1024 * 1024
+        val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "avif")
     }
 }

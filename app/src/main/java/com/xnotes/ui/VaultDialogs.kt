@@ -98,7 +98,11 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
     val status = rememberVaultProtectedDocuments(editor, visible)
     val protected = status.protected.filter { it in visible }
     val covered = protected.firstOrNull { unlockedRoot == null || VaultFiles.treeOf(Uri.parse(it)) != unlockedRoot }
-    VaultNoteLifecycle(root, protected.firstOrNull(), visible, status.checked == visible)
+    // The password state is not observable, so the titles are read: a newly opened note recomposes this.
+    editor.title
+    secondary?.title
+    val sensitive = unlockedRoot != null || editor.holdsPasswordPdf || secondary?.holdsPasswordPdf == true
+    VaultNoteLifecycle(root, protected.firstOrNull(), visible, status.checked == visible, sensitive)
     key(root, prompt) {
         when (prompt) {
             is VaultPrompt.Setup -> if (root != null) VaultSetupDialog(owner, root, prompt)
@@ -386,7 +390,7 @@ private fun VaultLockScreen(
                     SheetButton(stringResource(R.string.cancel), Modifier.fillMaxWidth(), onClick = close)
                 } else {
                     if (recovering) {
-                        DialogField(phrase, { phrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), lines = 3)
+                        DialogField(phrase, { phrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), lines = 3, secret = true)
                     } else {
                         DialogField(password, { password = it; error = null }, label = stringResource(R.string.vault_password), password = true)
                     }

@@ -51,7 +51,7 @@ class CommentsDeviceTest {
             val uri = DocumentsContract.buildDocumentUriUsingTree(tree, id).toString()
             val store = CommentSidecarStore(context, MarkdownNoteStore(context, context.cacheDir))
             Vault.fromKey(ByteArray(32) { it.toByte() }).use { vault ->
-                fun change(seal: Boolean) = VaultFiles.rewriteNote(context, uri, vault, seal, context.cacheDir, 65536)
+                fun change(seal: Boolean) = VaultFiles.rewriteNote(context, uri, vault, seal, 65536)
                 assertTrue(store.changeProtection(uri, vault, true, ::change))
                 assertTrue(Vault.isLocked(note.readBytes()))
                 assertTrue(Vault.isLocked(sidecar.readBytes()))

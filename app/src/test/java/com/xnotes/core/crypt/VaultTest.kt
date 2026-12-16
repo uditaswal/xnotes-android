@@ -94,6 +94,21 @@ class VaultTest {
     }
 
     @Test
+    fun aKeyFileWithAnAbsurdIterationCountIsRefused() {
+        val made = Vault.create("pw".toCharArray(), words, fast).keyFile
+        for (count in listOf(0, -1, VaultKeyFile.MAX_ITERATIONS + 1, Int.MAX_VALUE)) {
+            val tampered = VaultKeyFile(count, made.salt, made.byPassword, made.byRecovery).toBytes()
+            try {
+                VaultKeyFile.fromBytes(tampered)
+                fail("a key file asking for $count rounds was accepted")
+            } catch (e: VaultException) {
+                assertEquals("The vault key file is damaged.", e.message)
+            }
+        }
+        assertEquals(fast, VaultKeyFile.fromBytes(made.toBytes()).iterations)
+    }
+
+    @Test
     fun olderVaultsCanSaveOnlyTheirOwnRecoveryPhrase() {
         val made = Vault.create("legacy".toCharArray(), words, fast)
         val other = Vault.create("other".toCharArray(), words, fast)
