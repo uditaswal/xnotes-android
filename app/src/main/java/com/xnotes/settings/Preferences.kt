@@ -39,7 +39,7 @@ data class Preferences(
     /** Height of a [PageSize.CUSTOM] page, in millimetres. Ignored by every named size. */
     val customPageHeightMm: Double = 297.0,
     /** Whether a finger draws (true) or pans (false, default). The stylus always draws. */
-    val fingerDraws: Boolean = false,
+    val fingerDraws: Boolean = true,
     /** Panning allowed while zoom is locked: "single" (default) | "double" | "none". */
     val zoomLockPan: String = "single",
     /** Whether holding a freehand ink stroke still snaps it to a recognized shape. */
@@ -317,7 +317,7 @@ data class Preferences(
                     .coerceIn(PageSize.CUSTOM_MIN_MM, PageSize.CUSTOM_MAX_MM),
                 customPageHeightMm = o.optDouble("custom_page_height_mm", 297.0)
                     .coerceIn(PageSize.CUSTOM_MIN_MM, PageSize.CUSTOM_MAX_MM),
-                fingerDraws = o.optBoolean("finger_draws", false),
+                fingerDraws = o.optBoolean("finger_draws", true),
                 zoomLockPan = zoomLockPan,
                 detectShapes = o.optBoolean("detect_shapes", true),
                 penButtonTool = o.optString("pen_button_tool", "eraser").ifEmpty { "eraser" },

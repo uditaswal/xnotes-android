@@ -428,8 +428,9 @@ class SettingsTest {
         assertNull(back.newCanvasBackground?.paperColor)
     }
 
-    @Test fun fingerDrawAutoCheckedDefaultsFalse() {
-        assertFalse(Settings.fromJson(JSONObject()).fingerDrawAutoChecked)
+    @Test fun fingerDrawingDefaultsOnWhenNoPreferenceIsSaved() {
+        assertTrue(Settings.fromJson(JSONObject()).prefs.fingerDraws)
+        assertTrue(Preferences.fromJson(JSONObject()).fingerDraws)
     }
 
     @Test fun pdfNotificationsAskedDefaultsFalseAndRoundTrips() {
@@ -437,9 +438,12 @@ class SettingsTest {
         assertTrue(Settings.fromJson(Settings(pdfNotificationsAsked = true).toJson()).pdfNotificationsAsked)
     }
 
-    @Test fun fingerDrawAutoCheckedRoundTrips() {
-        val back = Settings.fromJson(Settings(fingerDrawAutoChecked = true).toJson())
-        assertTrue(back.fingerDrawAutoChecked)
+    @Test fun fingerDrawingOffSurvivesAnUpgrade() {
+        val previous = JSONObject().put("finger_draw_auto_checked", true)
+            .put("prefs", JSONObject().put("finger_draws", false))
+        val loaded = Settings.fromJson(previous)
+        assertFalse(loaded.prefs.fingerDraws)
+        assertFalse(Settings.fromJson(loaded.toJson()).prefs.fingerDraws)
     }
 
     @Test fun toolbarLayoutDefaultsWhenAbsent() {

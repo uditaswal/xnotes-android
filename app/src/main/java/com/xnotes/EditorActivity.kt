@@ -1944,6 +1944,7 @@ private fun PaneBar(editor: Editor, actions: PaneActions, closable: Boolean) {
         CompositionLocalProvider(com.xnotes.ui.glass.LocalGlassLook provides com.xnotes.ui.glass.GlassLook()) {
             com.xnotes.ui.InfiniteToolbar(
                 editor.infinite,
+                preferencesEditor = editor,
                 fullscreen = actions.fullscreen,
                 onToggleFullscreen = actions.onToggleFullscreen,
                 onOpenBackstage = actions.onOpenBackstage,

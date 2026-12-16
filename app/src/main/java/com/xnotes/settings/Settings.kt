@@ -96,8 +96,6 @@ data class Settings(
     /** Size and look the insert-table dialog starts from ("Default for new tables"). */
     val newTable: TableDefaults = TableDefaults(),
     val prefs: Preferences = Preferences(),
-    /** One-shot flag: the first-run stylus check (which may auto-enable finger-draw) has run. */
-    val fingerDrawAutoChecked: Boolean = false,
     /** One-shot flag: the first edit of a PDF has asked whether its saving may show a notification. */
     val pdfNotificationsAsked: Boolean = false,
 ) {
@@ -164,7 +162,6 @@ data class Settings(
             .put("prefs", prefs.toJson())
             .put("view_defaults_light", com.xnotes.platform.ViewSettingsJson.write(JSONObject(), viewDefaultsLight, com.xnotes.canvas.ViewSettings.factory(dark = false)))
             .put("view_defaults_dark", com.xnotes.platform.ViewSettingsJson.write(JSONObject(), viewDefaultsDark, com.xnotes.canvas.ViewSettings.factory(dark = true)))
-            .put("finger_draw_auto_checked", fingerDrawAutoChecked)
             .put("pdf_notifications_asked", pdfNotificationsAsked)
     }
 
@@ -223,7 +220,6 @@ data class Settings(
                 newCanvasBackground = canvasBackground(o.optJSONObject("new_canvas_background")),
                 newTable = tableDefaults(o.optJSONObject("new_table")),
                 prefs = Preferences.fromJson(o.optJSONObject("prefs")),
-                fingerDrawAutoChecked = o.optBoolean("finger_draw_auto_checked", false),
                 pdfNotificationsAsked = o.optBoolean("pdf_notifications_asked", false),
             )
         }

@@ -254,7 +254,7 @@ private fun ToolButton(
                 tool == Tool.MARKUP -> MarkupToolPopup(editor) { setConfigForTool(null) }
                 tool == Tool.TAPE -> TapeConfigPopup(editor) { setConfigForTool(null) }
                 tool == Tool.INSERT_SPACE -> InsertSpaceConfigPopup(editor) { setConfigForTool(null) }
-                else -> ToolConfigPopup(editor, tool) { setConfigForTool(null) }
+                else -> ToolConfigPopup(editor, tool, preferencesEditor = editor) { setConfigForTool(null) }
             }
         }
     }

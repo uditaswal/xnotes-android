@@ -102,7 +102,12 @@ import kotlin.math.roundToInt
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
+internal fun ToolConfigPopup(
+    editor: ToolPopupHost,
+    tool: Tool,
+    preferencesEditor: Editor,
+    onDismiss: () -> Unit,
+) {
     val base = remember { editor.toolConfig(tool) }
     var pressure by remember { mutableStateOf(base.pressureEnabled) }
     var sensitivity by remember { mutableStateOf(ToolConversions.minFactorToSensitivity(base.pressureMinFactor).toFloat()) }
@@ -173,6 +178,7 @@ fun ToolConfigPopup(editor: ToolPopupHost, tool: Tool, onDismiss: () -> Unit) {
     val range = ToolConversions.widthRange(tool)
 
     ToolMenu(stringResource(tool.labelRes), onDismiss) {
+        FingerDrawingMenu(preferencesEditor)
         // The stroke itself: how it comes out, its colour and its width.
         MenuCard(buildList<MenuGroup> {
             add {

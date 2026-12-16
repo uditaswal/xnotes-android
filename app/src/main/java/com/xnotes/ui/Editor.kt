@@ -1968,7 +1968,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 false
             }
         }
-        maybeAutoEnableFingerDraw()
         applySettings()
         rebuildPdfSource()
     }
@@ -3187,23 +3186,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     val preferences: Preferences get() = settings.prefs
-
-    /**
-     * First-run only: a device with no stylus/pen cannot draw at all under the default
-     * finger-pans behaviour, so turn finger-draw on automatically. Runs once per install
-     * (guarded by [Settings.fingerDrawAutoChecked]); only ever flips the default off→on,
-     * never on a device that has a pen — so a stylus tablet keeps finger-pans and any
-     * later choice in the Preferences dialog is preserved.
-     */
-    private fun maybeAutoEnableFingerDraw() {
-        if (settings.fingerDrawAutoChecked) return
-        var prefs = settings.prefs
-        if (!prefs.fingerDraws && !com.xnotes.platform.DeviceCapabilities.hasStylus(appContext)) {
-            prefs = prefs.copy(fingerDraws = true)
-        }
-        settings = settings.copy(prefs = prefs, fingerDrawAutoChecked = true)
-        settingsRepo.save(settings)
-    }
 
     private fun applySettings() {
         swatchesDark = resolvedAppearance(settings.prefs) != "light"

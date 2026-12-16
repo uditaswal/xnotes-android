@@ -47,6 +47,7 @@ private val CANVAS_TOOL_OF: Map<ToolbarItem, Tool> = mapOf(
 @Composable
 fun InfiniteToolbar(
     editor: InfiniteEditor,
+    preferencesEditor: Editor,
     fullscreen: Boolean,
     onToggleFullscreen: () -> Unit,
     onOpenBackstage: () -> Unit,
@@ -127,7 +128,9 @@ fun InfiniteToolbar(
                                 if (tool == Tool.SHAPE && shapeOpen) ShapeConfigPopup(editor) { shapeOpen = false }
                                 if (tool == Tool.SELECT && selectOpen) SelectConfigPopup(editor) { selectOpen = false }
                                 if (tool == Tool.TAPE && tapeOpen) TapeConfigPopup(editor) { tapeOpen = false }
-                                if (penOpen == tool) ToolConfigPopup(editor, tool) { penOpen = null }
+                                if (penOpen == tool) {
+                                    ToolConfigPopup(editor, tool, preferencesEditor) { penOpen = null }
+                                }
                             }
                         }
                     }
