@@ -6793,7 +6793,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             knownStamps[uri] = now // the same save under a new stamp
             return false
         }
-        val entries = knownEntries[uri] ?: return true
+        // Nothing to compare the contents with (a provider that hands out unseekable streams): only a
+        // new size counts, so a settling mtime never forks.
+        val entries = knownEntries[uri] ?: return known.resized(now)
         if (entriesOf(uri)?.let { entries.sameAs(it) } != true) return true
         knownStamps[uri] = now // the same save under a new stamp; the stamp is what was wrong
         return false
