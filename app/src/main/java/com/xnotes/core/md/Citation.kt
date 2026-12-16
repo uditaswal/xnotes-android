@@ -55,7 +55,11 @@ object Citation {
         style: Pinpoint = Pinpoint.PAGE,
         mark: String? = null,
     ): String {
+        // Quoted words stay words: a `[[` or `]]` would start or end a link, and a leading `#`, `>`,
+        // list marker or numbered item would turn the quote into a heading or a list.
         val body = tidy(quote)
+            .replace("[[", "\\[\\[").replace("]]", "\\]\\]")
+            .replace(Regex("""^([#>+*-]|\d+[.)])"""), "\\\\$1")
         return "> $body\n>\n> " + citation(target, page, paragraph, style, mark) + "\n\n"
     }
 
