@@ -1208,6 +1208,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
         ctrl.onCaretChanged = {
             flowSelTick++
+            revealFoldAtCaret()
             flowContextMenu = null
             deadKeys.clear()
             // A dismissal only covers the slash it was made against: stepping back onto

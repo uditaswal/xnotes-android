@@ -51,6 +51,21 @@ class FoldingTest {
         assertNull(Folding.hidden(doc, FoldState()))
     }
 
+    @Test fun aLineMergedIntoAFoldedBodyIsRevealed() {
+        // Backspace at the start of the line after a folded block joins it to the block's last, hidden paragraph.
+        val paragraphs = mutableListOf(heading(2, "A"), body("a1"), body("after"))
+        val state = FoldState()
+        state.setFolded(paragraphs[0], true)
+        assertEquals(1..2, Folding.headingRange(paragraphs, 0))
+        paragraphs[1] = body("a1after")
+        paragraphs.removeAt(2)
+        val hidden = Folding.hidden(paragraphs, state)!!
+        assertTrue(hidden[1])
+        assertTrue(Folding.reveal(paragraphs, state, 1))
+        assertFalse(state.isFolded(paragraphs[0]))
+        assertNull(Folding.hidden(paragraphs, state))
+    }
+
     @Test fun revealOpensEveryFoldThatHidesAParagraph() {
         val state = FoldState()
         state.setFolded(doc[0], true)

@@ -45,3 +45,20 @@ internal fun Editor.unfoldForHit(hit: SearchHit) {
     val target = hit.target as? SearchTarget.Flow ?: return
     if (Folding.reveal(state.document.flow.paragraphs, folds, target.para)) republishFlow(true)
 }
+
+/**
+ * A caret or an edit that lands inside a fold opens it, so nothing is typed out of sight. Backspace at the
+ * start of the paragraph after a folded heading, for one, merges that line into the hidden body.
+ */
+internal fun Editor.revealFoldAtCaret() {
+    if (!openIsMarkdown || !flowText.active) return
+    val paragraphs = state.document.flow.paragraphs
+    // Headings only: folding a toggle parks the caret on its own title row, which must not reopen it.
+    val hidden = Folding.hidden(paragraphs, folds, toggles = false) ?: return
+    val sel = flowText.selection
+    var opened = false
+    for (para in listOf(sel.start.para, sel.end.para)) {
+        if (hidden.getOrNull(para) == true && Folding.reveal(paragraphs, folds, para)) opened = true
+    }
+    if (opened) republishFlow(true)
+}
