@@ -87,7 +87,7 @@ jobs:
           if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
             build="$build.$GITHUB_RUN_ATTEMPT"
           fi
-          mkdir -p "$output"
+          mkdir -p "$output/tests"
           for flavor in foss full; do
             apk="app/build/outputs/apk/$flavor/debug/app-$flavor-debug.apk"
             badging="$("$aapt" dump badging "$apk")"
@@ -97,13 +97,37 @@ jobs:
               exit 1
             fi
             prefix="$output/xnotes-$flavor-$version-ci.$build"
+            if [[ "$flavor" == full ]]; then
+              if ! grep -Fxq "uses-permission: name='android.permission.INTERNET'" <<< "$badging"; then
+                echo "::error::Full APK needs internet permission to download its handwriting model"
+                exit 1
+              fi
+            elif grep -Fxq "uses-permission: name='android.permission.INTERNET'" <<< "$badging"; then
+              echo "::error::The Foss APK must remain offline"
+              exit 1
+            fi
             cp "$apk" "$prefix.apk"
             cp "app/build/outputs/apk/androidTest/$flavor/debug/app-$flavor-debug-androidTest.apk" \
-              "$prefix-androidTest.apk"
+              "$output/tests/${prefix##*/}-androidTest.apk"
           done
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload xnotes with Google handwriting recognition
+        uses: actions/upload-artifact@v4
         with:
-          name: xnotes-apks
-          path: ${{ runner.temp }}/xnotes-apks/*.apk
+          name: xnotes-full
+          path: ${{ runner.temp }}/xnotes-apks/xnotes-full-*.apk
+          if-no-files-found: error
+
+      - name: Upload xnotes offline
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnotes-foss
+          path: ${{ runner.temp }}/xnotes-apks/xnotes-foss-*.apk
+          if-no-files-found: error
+
+      - name: Upload instrumentation APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: xnotes-android-tests
+          path: ${{ runner.temp }}/xnotes-apks/tests/*.apk
           if-no-files-found: error

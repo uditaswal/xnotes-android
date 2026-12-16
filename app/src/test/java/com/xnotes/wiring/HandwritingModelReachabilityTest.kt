@@ -1,0 +1,12 @@
+package com.xnotes.wiring
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class HandwritingModelReachabilityTest {
+    @Test fun inputPreferencesExposeTheModelDownload() {
+        assertTrue(Reachability.mentions("PreferencesPane.kt", "HandwritingModelPreference()"))
+        assertTrue(Reachability.mentions("HandwritingModelPreference.kt", "engine.prepare()"))
+        assertTrue(Reachability.mentions("Editor.kt", "engine.recognizeLine(line)"))
+    }
+}

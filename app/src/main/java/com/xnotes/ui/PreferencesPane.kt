@@ -281,6 +281,7 @@ fun PreferencesPane(
             VaultSecuritySection(editor)
 
             SectionTitle(stringResource(R.string.pref_input))
+            HandwritingModelPreference()
             CheckRow(stringResource(R.string.pref_finger_draws), prefs.fingerDraws) { update(prefs.copy(fingerDraws = it)) }
             CheckRow(stringResource(R.string.pref_scroll_momentum), prefs.scrollMomentum) { update(prefs.copy(scrollMomentum = it)) }
             FieldLabel(stringResource(R.string.pref_zoom_lock_pan))
