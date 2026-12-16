@@ -4,4 +4,6 @@
     <string name="ux_quick_action_calendar">Open the calendar</string>
     <string name="ux_quick_action_read_aloud">Read this note aloud</string>
     <string name="ux_comment_discard_title">Discard this comment?</string>
+    <string name="ux_vault_pdf_lock_hint">Lock: for PDFs use PDF tools › Protect</string>
+    <string name="ux_vault_pdf_use_protect">PDFs can\'t be locked here. Open the PDF and use PDF tools › Protect to set a password.</string>
 </resources>
