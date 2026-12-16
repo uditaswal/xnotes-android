@@ -4384,8 +4384,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 refreshContent() // which starts the save, for a note that autosaves
             }
         } catch (e: PdfChangedElsewhere) {
-            // Not opened yet: which version it opens as is the user's to say.
-            pdfConflict = PdfConflict(uri, name, e.staged)
+            // Not opened yet: which version it opens as is the user's to say. A copy Compress made has nothing to choose.
+            if (e.compressedCopy) autosaveScope.launch { pdfConflict = PdfConflict(uri, name, e.staged); keepOurPdf() }
+            else pdfConflict = PdfConflict(uri, name, e.staged)
         } catch (e: NoteLocked) {
             // Not opened yet: the vault has to be unlocked first, and then the open is tried again.
             vaultPrompt = VaultPrompt.Unlock(uri, name)
@@ -4628,7 +4629,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 // A note of ours attached to a PDF that does not read as ours: another app wrote the file whole.
                 if (ask && source.attachmentNames().any { com.xnotes.platform.PdfNote.isNote(it) }) {
                     kept = true
-                    throw PdfChangedElsewhere(staged)
+                    throw PdfChangedElsewhere(staged, com.xnotes.platform.PdfCompressedCopies.isOurs(appContext, staged))
                 }
                 val doc = stampNewNoteDefaults(com.xnotes.platform.PdfImporter.import(source))
                 kept = true
@@ -4676,7 +4677,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** A PDF another app has written to since xnotes last did; [staged] is the private copy made of it, when finding out took one. */
-    private class PdfChangedElsewhere(val staged: java.io.File?) : Exception()
+    private class PdfChangedElsewhere(val staged: java.io.File?, val compressedCopy: Boolean = false) : Exception()
 
     /** A PDF that was changed in another app, waiting for the user to say which version to keep. */
     class PdfConflict internal constructor(val uri: String, val name: String?, internal val staged: java.io.File?)

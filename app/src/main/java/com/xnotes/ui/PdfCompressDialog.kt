@@ -45,6 +45,7 @@ import com.xnotes.R
 import com.xnotes.core.pdf.PdfCompressMath
 import com.xnotes.core.pdf.PdfCompressPreset
 import com.xnotes.platform.PdfCompress
+import com.xnotes.platform.PdfCompressedCopies
 import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
@@ -112,6 +113,7 @@ internal suspend fun smallerPdfForShare(
         val outcome = coroutineScopeWatching(control, progress, cancelled) {
             PdfCompress.compress(source, output, password, preset, control)
         }
+        if (outcome is PdfCompress.Outcome.Ok) PdfCompressedCopies.remember(context.applicationContext, output)
         when (outcome) {
             is PdfCompress.Outcome.Failed -> SmallerPdf(null, null, pdfCompressFailureText(context, outcome.why))
             is PdfCompress.Outcome.Ok -> {
@@ -192,6 +194,8 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
     val control = remember { IntArray(2) }
     var progress by remember { mutableIntStateOf(0) }
     val dir = remember { pdfCompressDir(context) }
+    // A copy handed to Share is read by the other app later, so only then is it left behind.
+    var shared by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose { control[0] = 1 }
@@ -227,7 +231,8 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
         } finally {
             withContext(NonCancellable + Dispatchers.IO) {
                 source.delete()
-                dir.delete()
+                // The copy of a protected PDF is plain: nothing of it stays unless it was shared.
+                if (shared) dir.delete() else dir.deleteRecursively()
             }
         }
     }
@@ -292,7 +297,7 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
                         val outcome = withContext(Dispatchers.IO) {
                             coroutineScopeWatching(control, { p -> if (p != null) progress = p }, { false }) {
                                 PdfCompress.compress(source, output, password, chosen, control)
-                            }
+                            }.also { if (it is PdfCompress.Outcome.Ok) PdfCompressedCopies.remember(context.applicationContext, output) }
                         }
                         if (!checkCopyReady()) {
                             output.delete()
@@ -343,6 +348,7 @@ internal fun PdfCompressDialog(editor: Editor, onDismiss: () -> Unit) {
                 DialogButtons {
                     DialogButton(stringResource(R.string.pdf_compress_share), ButtonKind.CHOICE) {
                         if (checkCopyReady()) {
+                            shared = true
                             runCatching { sharePdfFile(context, now.file, stem) }
                                 .onFailure { editor.message = context.getString(R.string.err_share_note) }
                         }
