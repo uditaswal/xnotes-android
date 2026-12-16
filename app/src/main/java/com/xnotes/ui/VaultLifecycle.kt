@@ -28,7 +28,7 @@ internal fun rememberVaultProtectedDocuments(editor: Editor, visible: List<Strin
 }
 
 @Composable
-internal fun VaultNoteLifecycle(root: String?, protected: String?, visible: List<String>, checked: Boolean) {
+internal fun VaultNoteLifecycle(root: String?, protected: String?, visible: List<String>, checked: Boolean, sensitive: Boolean = false) {
     val activity = LocalContext.current.vaultActivity()
     val previous = remember { VaultVisibleNote(root, null) }
     LaunchedEffect(root, protected, visible, checked) {
@@ -39,9 +39,10 @@ internal fun VaultNoteLifecycle(root: String?, protected: String?, visible: List
         previous.root = root
         if (checked) previous.protected = protected
     }
-    DisposableEffect(activity, protected != null) {
+    // [sensitive] is known before a decrypted note is drawn; [protected] only after its file is read.
+    DisposableEffect(activity, protected != null || sensitive) {
         val window = activity?.window
-        val secure = protected != null
+        val secure = protected != null || sensitive
         if (secure) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { if (secure) window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
     }
