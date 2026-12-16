@@ -4,6 +4,7 @@ CLAUDE.md
 
 # --- Gradle ---
 .gradle/
+.kotlin/
 build/
 **/build/
 # PDFium's build/ headers are vendored sources, not build output.
@@ -18,11 +19,20 @@ captures/
 .cxx/
 output.json
 
+# Packaged app output
+*.apk
+*.apks
+*.aab
+
 # --- Local machine config (SDK path, secrets) ---
 local.properties
 *.jks
 *.keystore
 keystore.properties
+.env
+.env.*
+!.env.example
+!.env.sample
 
 # --- Misc ---
 .DS_Store
