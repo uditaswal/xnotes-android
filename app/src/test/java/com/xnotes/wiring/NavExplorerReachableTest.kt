@@ -33,4 +33,8 @@ class NavExplorerReachableTest {
         assertTrue(Reachability.mentions("Backstage.kt", "ExplorerDragSurface("))
         assertTrue(Reachability.mentions("ExplorerTree.kt", "ExplorerDragSurface("))
     }
+
+    /** Favourites, Tags and Open tabs must not push the folder tree off a short screen. */
+    @Test fun drawerSectionsAreCappedAboveTheTree() =
+        assertTrue(Reachability.mentions("ExplorerTree.kt", "Column(Modifier.fillMaxWidth().heightIn(max = sectionsMax).verticalScroll(rememberScrollState()))"))
 }
