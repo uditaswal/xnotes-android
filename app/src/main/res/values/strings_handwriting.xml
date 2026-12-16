@@ -4,4 +4,5 @@
     <string name="hw_downloading">Downloading the handwriting model once…</string>
     <string name="hw_failed">Couldn\'t read that handwriting</string>
     <string name="hw_nothing">No handwriting selected</string>
+    <string name="hw_selection_changed">The handwriting selection changed. Select it again to convert.</string>
 </resources>

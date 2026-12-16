@@ -13,7 +13,7 @@ import com.google.mlkit.vision.digitalink.Ink
 import com.xnotes.core.handwriting.InkStroke
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.coroutines.suspendCoroutine
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
  * ML Kit Digital Ink recognition for English. The language model (a few MB) is downloaded once,
@@ -57,8 +57,13 @@ internal class MlKitHandwriting(private val context: Context) : HandwritingEngin
         recognizer = null
     }
 
-    private suspend fun <T> Task<T>.await(): T = suspendCoroutine { cont ->
-        addOnSuccessListener { cont.resume(it) }
-        addOnFailureListener { cont.resumeWithException(it) }
+    private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
+        addOnCompleteListener { task ->
+            when {
+                task.isCanceled -> cont.cancel()
+                task.isSuccessful -> cont.resume(task.result)
+                else -> cont.resumeWithException(task.exception ?: IllegalStateException("Handwriting task failed"))
+            }
+        }
     }
 }

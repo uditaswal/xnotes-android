@@ -10103,26 +10103,40 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     private val handwriting by lazy { com.xnotes.platform.HandwritingProvider.create(appContext) }
 
-    override fun canConvertToText() = handwriting != null && controller.selectedInk().isNotEmpty()
+    private var handwritingBusy by mutableStateOf(false)
+
+    override fun canConvertToText() = !handwritingBusy && handwriting != null && controller.hasSelectedHandwriting()
 
     override fun convertToText() {
         val engine = handwriting ?: return
-        val ink = controller.selectedInk()
-        if (ink.isEmpty()) return
+        if (handwritingBusy) return
+        val doc = state.document
+        val input = controller.captureHandwriting() ?: return
+        handwritingBusy = true
         autosaveScope.launch {
-            val text = try {
+            try {
                 if (!engine.isReady()) {
-                    android.widget.Toast.makeText(appContext, R.string.hw_downloading, android.widget.Toast.LENGTH_LONG).show()
+                    say(appContext.getString(R.string.hw_downloading))
                     engine.prepare()
                 }
-                val lines = ArrayList<String>()
-                for (line in com.xnotes.core.handwriting.InkLines.group(ink)) lines.add(engine.recognizeLine(line))
-                lines.joinToString("\n")
-            } catch (e: Exception) {
-                android.widget.Toast.makeText(appContext, R.string.hw_failed, android.widget.Toast.LENGTH_SHORT).show()
-                return@launch
+                if (state.document !== doc || !noteOpen || canvasOpen) return@launch
+                val lines = com.xnotes.core.handwriting.InkLines.group(input.ink).map { line ->
+                    engine.recognizeLine(line)
+                }
+                if (state.document !== doc || !noteOpen || canvasOpen) return@launch
+                if (lines.any { it.isBlank() }) {
+                    say(appContext.getString(R.string.hw_failed))
+                } else if (!controller.replaceInkWithText(input, lines.joinToString("\n"))) {
+                    say(appContext.getString(R.string.hw_selection_changed))
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (state.document === doc && noteOpen) say(appContext.getString(R.string.hw_failed))
+            } finally {
+                handwritingBusy = false
+                engine.close()
             }
-            controller.replaceInkWithText(text)
         }
     }
 

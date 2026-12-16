@@ -4439,30 +4439,42 @@ class InteractionController(
         maybeSwitchBackAfterSelect()
     }
 
-    /** The selected pen strokes as plain ink, for handwriting recognition; empty if none. */
-    fun selectedInk(): List<com.xnotes.core.handwriting.InkStroke> =
-        selection.mapNotNull { it.item as? com.xnotes.core.model.Stroke }.filter { it.sampleCount > 0 }.map { st ->
-            com.xnotes.core.handwriting.InkStroke(
-                (0 until st.sampleCount).map { com.xnotes.core.handwriting.InkPoint(st.xAt(it), st.yAt(it), st.tAt(it).toLong()) },
-            )
+    private fun handwritingSelection(): Pair<Page, List<Stroke>>? {
+        if (readOnly) return null
+        val first = selection.firstOrNull { it.item is Stroke } ?: return null
+        val page = state.document.pages.getOrNull(first.pageIndex) ?: return null
+        val strokes = mutableListOf<Stroke>()
+        for (selected in selection) {
+            val stroke = selected.item as? Stroke ?: continue
+            if (selected.pageIndex != first.pageIndex || stroke.locked || stroke.sampleCount == 0) return null
+            strokes.add(stroke)
+        }
+        return page to strokes
+    }
+
+    fun hasSelectedHandwriting(): Boolean = handwritingSelection() != null
+
+    internal fun captureHandwriting(): com.xnotes.core.handwriting.HandwritingSelection? =
+        handwritingSelection()?.let { (page, strokes) ->
+            com.xnotes.core.handwriting.HandwritingSelection(page, strokes)
         }
 
-    /** Swap the selected pen strokes for a text box holding [text], as one undo step. */
-    fun replaceInkWithText(text: String) {
-        val strokes = selection.filter { it.item is com.xnotes.core.model.Stroke }
-        if (strokes.isEmpty() || text.isBlank()) return
-        val page = state.document.pages.getOrNull(strokes.first().pageIndex) ?: return
-        val box = selectionBoundsContent() ?: return
+    /** Swap the original strokes for a text box if recognition is still current. */
+    internal fun replaceInkWithText(input: com.xnotes.core.handwriting.HandwritingSelection, text: String): Boolean {
+        val (page, strokes) = handwritingSelection() ?: return false
+        if (text.isBlank() || !input.matches(page, strokes)) return false
+        val pageIndex = state.document.pages.indexOf(page)
+        val box = input.bounds
         val item = TextItem(Pt(box.x, box.y), width = maxOf(box.w, 240.0), text = text, measurer = textMeasurer)
         item.ruling = page.flowRuling(state.document)
-        val removals = strokes.map { page to it.item }
-        for ((_, it) in removals) page.items.removeRef(it)
-        page.items.add(item)
-        history.push(com.xnotes.core.history.CompositeCommand(listOf(com.xnotes.core.history.EraseItems(removals), AddItem(page, item))))
+        val command = input.replaceWith(item)
+        command.redo()
+        history.push(command)
         state.document.dirty = true
-        setSelection(listOf(Selected(strokes.first().pageIndex, item)))
+        setSelection(listOf(Selected(pageIndex, item)))
         refreshSelectionMenu()
         onContentChanged()
+        return true
     }
 
     /** Paste the clipboard items so their top-left lands at the given content point. */
