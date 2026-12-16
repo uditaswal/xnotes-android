@@ -241,3 +241,16 @@ pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeSaveRebased(e
         _ => std::ptr::null_mut(),
     }
 }
+
+/// Apply paragraph replacements together, returning counts and reasons for refusals.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeSearchReplace(
+    mut env: JNIEnv, _: JClass, handle: jlong, edits: JString,
+) -> jstring {
+    let edits = read_string(&mut env, &edits);
+    let json = guarded(|| {
+        let edits: Vec<crate::search_replace::SearchEdit> = serde_json::from_str(&edits?).map_err(|e| e.to_string())?;
+        unsafe { session(handle) }?.search_replace(edits)
+    });
+    to_jstring(&mut env, json)
+}

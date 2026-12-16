@@ -38,6 +38,9 @@ internal object PdfKitNative {
     /** The saved PDF, or null when saving failed. */
     @JvmStatic external fun nativeSave(handle: Long): ByteArray?
 
+    /** Applies paragraph replacements as one edit. */
+    @JvmStatic external fun nativeSearchReplace(handle: Long, edits: String): String
+
     // The in-place editor (rust/xnotes-pdfkit/src/preview.rs).
 
     @JvmStatic external fun nativeInlineBlocks(handle: Long, page: Int): String

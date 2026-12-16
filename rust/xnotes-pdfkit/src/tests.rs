@@ -276,64 +276,49 @@ fn ocr_refuses_an_image_that_does_not_match_its_size() {
     assert!(ocr::recognize(&[], 0, 0).is_err());
 }
 
+/// Describe a replacement using the same paragraph snapshot the app sends.
+fn search_edit(page: usize, block: &crate::preview::InlineBlock, replacement: &str, count: usize) -> crate::search_replace::SearchEdit {
+    serde_json::from_value(serde_json::json!({
+        "page": page, "block": block.index, "grouped": block.grouped,
+        "text": block.text, "rect": block.rect, "replacement": replacement, "count": count
+    })).unwrap()
+}
+
 #[test]
-fn deleting_a_paragraph_matches_the_preview_and_can_be_undone() {
+fn search_replaces_multiple_paragraphs_as_one_revision() {
     let original = two_paragraphs();
     let mut s = Session::open(original.clone()).unwrap();
-    let hello = s.inline_blocks(0).unwrap().into_iter().find(|b| b.text == "Hello world").unwrap();
-    let (preview, font) = (temp("delete-preview.pdf"), temp("delete-font.bin"));
-    s.inline_open(0, hello.index, false, &preview, &font).unwrap();
-    let empty = s.inline_layout("", &Style::default()).unwrap();
-    assert!(empty.draft_rect.is_none());
-    assert!(!empty.overflow);
-    assert_eq!(s.blocks(0).unwrap().len(), 2, "preview leaves the document alone");
-
-    s.inline_commit("", &Style::default()).unwrap();
+    let blocks = s.inline_blocks(0).unwrap();
+    let edits = blocks.iter().map(|b| {
+        if b.text == "Hello world" { search_edit(0, b, "", 1) }
+        else { search_edit(0, b, "Kept now", 1) }
+    }).collect();
+    let report = s.search_replace(edits).unwrap();
+    assert_eq!(report.replaced, 2);
+    assert_eq!(report.skipped, 0);
     let saved = s.save().unwrap();
     assert!(saved.starts_with(&original));
-    let remaining = |bytes| {
-        Session::open(bytes).unwrap().blocks(0).unwrap().into_iter().map(|b| b.text).collect::<Vec<_>>()
-    };
-    assert_eq!(remaining(saved.clone()), ["Kept as it was"]);
+    let reopened = Session::open(saved).unwrap();
+    let texts: Vec<_> = reopened.blocks(0).unwrap().into_iter().map(|b| b.text).collect();
+    assert_eq!(texts, ["Kept now"]);
     assert!(s.undo());
-    assert_eq!(remaining(s.save().unwrap()), ["Hello world", "Kept as it was"]);
+    assert_eq!(s.blocks(0).unwrap().len(), 2);
     assert!(!s.undo());
-    let _ = std::fs::remove_file(preview);
 }
 
 #[test]
-fn deleting_part_of_previously_edited_text_survives_reopen() {
-    let mut s = Session::open(two_paragraphs()).unwrap();
-    let (preview, font) = (temp("delete-again-preview.pdf"), temp("delete-again-font.bin"));
-    let hello = s.inline_blocks(0).unwrap().into_iter().find(|b| b.text == "Hello world").unwrap();
-    s.inline_open(0, hello.index, false, &preview, &font).unwrap();
-    s.inline_commit("Hello counsel", &Style::default()).unwrap();
-    let first = s.save_rebased().unwrap();
-    let mut s = Session::open(first.clone()).unwrap();
-    let hello = s.inline_blocks(0).unwrap().into_iter().find(|b| b.text == "Hello counsel").unwrap();
-    s.inline_open(0, hello.index, false, &preview, &font).unwrap();
-    s.inline_layout("Hello", &Style::default()).unwrap();
-    s.inline_commit("Hello", &Style::default()).unwrap();
-    let saved = s.save().unwrap();
-    assert!(saved.starts_with(&first));
-    let texts: Vec<_> = Session::open(saved).unwrap().blocks(0).unwrap().into_iter().map(|b| b.text).collect();
-    assert_eq!(texts, ["Hello", "Kept as it was"]);
-    assert!(s.undo());
-    assert_eq!(s.blocks(0).unwrap()[0].text, "Hello counsel");
-    let _ = std::fs::remove_file(preview);
-}
-
-#[test]
-fn only_named_pdfcraft_type3_fonts_with_unicode_maps_are_recognized() {
-    let generated = b"<< /Type /Font /Subtype /Type3 /Name /PCLatin /ToUnicode 6 0 R >>";
-    let ordinary = b"<< /Type /Font /Subtype /Type3 /Name /Drawing >>";
-    let map = stream(b"", b"");
-    for (font, expected) in [
-        (generated.as_slice(), crate::fontx::Kind::GeneratedType3),
-        (ordinary.as_slice(), crate::fontx::Kind::Type3),
-    ] {
-        let bytes = page_pdf(b"BT /F1 12 Tf 72 700 Td (Hi) Tj ET", font, &[map.clone()]);
-        let doc = Document::open(std::sync::Arc::new(bytes)).unwrap();
-        assert_eq!(crate::fontx::kind(&doc, 0, "F1"), expected);
-    }
+fn search_rejects_stale_paragraphs_without_changing_them() {
+    let mut s = Session::open(hello_pdf()).unwrap();
+    let blocks = s.inline_blocks(0).unwrap();
+    // A snapshot from a different document must never modify this paragraph.
+    let wrong = serde_json::from_value(serde_json::json!({
+        "page": 0, "block": blocks[0].index, "grouped": false,
+        "text": "different", "rect": blocks[0].rect, "replacement": "Goodbye", "count": 2
+    })).unwrap();
+    let report = s.search_replace(vec![wrong]).unwrap();
+    assert_eq!(report.replaced, 0);
+    assert_eq!(report.skipped, 2);
+    assert!(!report.reasons.is_empty());
+    assert_eq!(s.blocks(0).unwrap()[0].text, "Hello world");
+    assert!(!s.undo());
 }

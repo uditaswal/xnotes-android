@@ -1,0 +1,8 @@
+<resources>
+    <string name="pdf_search_changed">The PDF changed since the search. Search again before replacing.</string>
+    <string name="pdf_search_unavailable">The PDF could not be edited.</string>
+    <string name="pdf_search_unmapped">Some matches could not be mapped safely to editable PDF paragraphs.</string>
+    <string name="pdf_search_scanned">Scanned or image-only text cannot be replaced.</string>
+    <string name="pdf_search_font">Some text uses a font that cannot be edited safely.</string>
+    <string name="pdf_search_restore_failed">The PDF changed while replacing and could not be restored automatically.</string>
+</resources>

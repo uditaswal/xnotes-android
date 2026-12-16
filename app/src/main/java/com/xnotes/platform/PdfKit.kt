@@ -125,6 +125,26 @@ class PdfKit private constructor(private var handle: Long, val pageCount: Int) :
         call { PdfKitNative.nativeInsertBlankPage(it, at, width, height) }
     }
 
+    /** Applies [edits] as one document change. Each edit names the original paragraph. */
+    fun searchReplace(edits: List<PdfSearchEdit>): PdfSearchReplaceReport {
+        val json = JSONArray().apply {
+            edits.forEach { edit ->
+                put(JSONObject().apply {
+                    put("page", edit.page)
+                    put("block", edit.block.index)
+                    put("grouped", edit.block.grouped)
+                    put("text", edit.block.text)
+                    put("rect", JSONArray(edit.block.rect.toList()))
+                    put("replacement", edit.replacement)
+                    put("count", edit.count)
+                })
+            }
+        }.toString()
+        val report = call { PdfKitNative.nativeSearchReplace(it, json) } as JSONObject
+        val reasons = report.getJSONArray("reasons")
+        return PdfSearchReplaceReport(report.getInt("replaced"), report.getInt("skipped"), (0 until reasons.length()).map { reasons.getString(it) })
+    }
+
     /** The paragraphs of [page] the in-place editor can open, those inside grouped artwork last. */
     fun inlineBlocks(page: Int): List<PdfInlineBlock> =
         (call { PdfKitNative.nativeInlineBlocks(it, page) } as JSONArray).objects().map(::inlineBlock)

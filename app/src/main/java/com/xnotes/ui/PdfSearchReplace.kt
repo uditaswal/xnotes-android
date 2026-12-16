@@ -1,0 +1,148 @@
+package com.xnotes.ui
+
+import com.xnotes.R
+import com.xnotes.canvas.PdfInlineEditCommand
+import com.xnotes.canvas.PdfRevisionFile
+import com.xnotes.core.history.Command
+import com.xnotes.core.model.PdfKey
+import com.xnotes.core.search.PdfSearchParagraph
+import com.xnotes.core.search.SearchHit
+import com.xnotes.core.search.SearchQuery
+import com.xnotes.core.search.SearchTarget
+import com.xnotes.core.search.planPdfSearch
+import com.xnotes.platform.PdfKit
+import com.xnotes.platform.PdfKitException
+import com.xnotes.platform.PdfKitLimits
+import com.xnotes.platform.PdfSearchEdit
+import com.xnotes.platform.PdfSearchReplaceReport
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/** An applied PDF edit. The caller adds [command] to the same history step as any note edits. */
+internal data class PdfSearchApplied(val report: PdfSearchReplaceReport, val command: Command? = null)
+
+/**
+ * Replaces one PDF search hit or all hits in the note's PDF pages. Rotated and repeated note
+ * pages share their source PDF page, which is edited once. The PDF is written atomically and
+ * its revision is returned for the caller's history step.
+ */
+internal suspend fun Editor.replacePdfSearchMatches(query: SearchQuery, replacement: String, current: SearchHit? = null): PdfSearchApplied {
+    val empty = PdfSearchApplied(PdfSearchReplaceReport(0, 0, emptyList()))
+    if (query.isEmpty || readOnly || current != null && current.target != SearchTarget.Pdf) return empty
+    val doc = state.document
+    val file = doc.pdfFile ?: return empty
+    val stamp = PdfFileStamp.of(file)
+    val keys = if (current != null) {
+        listOfNotNull(doc.pages.getOrNull(current.page)?.pdfKey)
+    } else {
+        doc.pages.mapNotNull { it.pdfKey }.distinctBy { PdfKey.index(it) }
+    }
+    val corpus = librarySearchCorpus()
+    val context = appContext
+    val prepared = withContext(Dispatchers.IO) {
+        PdfKit.open(PdfKitLimits.read(file, context)).use { kit ->
+            val edits = ArrayList<PdfSearchEdit>()
+            var skipped = 0
+            val reasons = ArrayList<String>()
+            for (key in keys) {
+                val page = PdfKey.index(key)
+                val text = corpus.pdfText(key)
+                val matches = text?.find(query) ?: IntArray(0)
+                val total = matches.size / 2
+                if (text == null || total == 0) {
+                    if (current != null) {
+                        skipped++
+                        reasons += context.getString(R.string.pdf_search_changed)
+                    }
+                    continue
+                }
+                val currentFound = current == null || (matches.indices step 2).any { i ->
+                    matches[i] == current.start && matches[i + 1] == current.end
+                }
+                if (current != null && (text.text != current.text.text || !currentFound)) {
+                    skipped++
+                    reasons += context.getString(R.string.pdf_search_changed)
+                    continue
+                }
+                val blocks = try {
+                    kit.inlineBlocks(page)
+                } catch (e: PdfKitException) {
+                    skipped += if (current == null) total else 1
+                    reasons += context.getString(R.string.pdf_search_unavailable)
+                    continue
+                }
+                if (blocks.isEmpty()) {
+                    skipped += if (current == null) total else 1
+                    reasons += context.getString(R.string.pdf_search_scanned)
+                    continue
+                }
+                val plan = planPdfSearch(query, replacement, text, blocks.map { PdfSearchParagraph(it.index, it.text) }, current?.start, current?.end)
+                skipped += plan.skipped
+                if (plan.skipped > 0) reasons += context.getString(R.string.pdf_search_unmapped)
+                val byIndex = blocks.associateBy { it.index }
+                for (change in plan.changes) edits += PdfSearchEdit(page, byIndex.getValue(change.index), change.text, change.count)
+            }
+            val report = kit.searchReplace(edits)
+            val nativeReasons = report.reasons.map { code ->
+                context.getString(when (code) {
+                    "invisible" -> R.string.pdf_search_scanned
+                    "font" -> R.string.pdf_search_font
+                    "changed" -> R.string.pdf_search_changed
+                    "ambiguous" -> R.string.pdf_search_unmapped
+                    else -> R.string.pdf_search_unavailable
+                })
+            }
+            val combined = PdfSearchReplaceReport(report.replaced, report.skipped + skipped, (reasons + nativeReasons).distinct())
+            combined to if (report.replaced > 0) kit.saveRebased() else null
+        }
+    }
+    val (report, bytes) = prepared
+    if (bytes == null) return PdfSearchApplied(report)
+    if (state.document !== doc) throw PdfKitException(context.getString(R.string.pdf_search_changed))
+    val written = withContext(Dispatchers.IO) {
+        synchronized(PdfFileWrites.lock) {
+            if (PdfFileStamp.of(file) != stamp) throw PdfKitException(context.getString(R.string.pdf_search_changed))
+            val before = file.length()
+            val swap: (File, () -> Boolean) -> Unit = { changedFile, op ->
+                PdfFileWrites.step(this@replacePdfSearchMatches, changedFile, {}, op)
+            }
+            val incremental = bytes.size > before && PdfFileWrites.startsTheSame(file, bytes)
+            val backup = if (incremental) null else File.createTempFile("pdf-search-", ".pdf", pdfStepDir).also { file.copyTo(it, overwrite = true) }
+            val step = if (incremental) {
+                PdfInlineEditCommand(before, bytes.copyOfRange(before.toInt(), bytes.size), object : PdfRevisionFile {
+                    override fun cut(length: Long, expected: Long) = swap(file) { PdfFileWrites.cut(file, length, expected) }
+                    override fun append(revision: ByteArray, expected: Long) = swap(file) { PdfFileWrites.append(file, revision, expected) }
+                })
+            } else {
+                PdfFileWrites.rewriteStep(this@replacePdfSearchMatches, file, bytes, swap)
+            }
+            if (!PdfFileWrites.replace(file, bytes)) throw PdfKitException(context.getString(R.string.pdf_search_unavailable))
+            SearchWrite(step, PdfFileStamp.of(file), before, incremental, backup)
+        }
+    }
+    if (state.document !== doc) {
+        val restored = withContext(Dispatchers.IO) {
+            synchronized(PdfFileWrites.lock) {
+                if (PdfFileStamp.of(file) != written.stamp) false
+                else if (written.incremental) PdfFileWrites.cut(file, written.before, file.length())
+                else written.backup?.let { PdfFileWrites.restore(file, it, file.length()) } ?: false
+            }
+        }
+        written.backup?.delete()
+        if (restored && state.document.pdfFile == file) pdfReplaced()
+        throw PdfKitException(context.getString(if (restored) R.string.pdf_search_changed else R.string.pdf_search_restore_failed))
+    }
+    written.backup?.delete()
+    pdfReplaced()
+    return PdfSearchApplied(report, written.command)
+}
+
+/** What was written, retained until the active document is checked on the main thread. */
+private data class SearchWrite(
+    val command: Command,
+    val stamp: PdfFileStamp,
+    val before: Long,
+    val incremental: Boolean,
+    val backup: File?,
+)

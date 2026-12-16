@@ -20,6 +20,7 @@ mod jni;
 mod ocr;
 mod optimize;
 mod preview;
+mod search_replace;
 mod protect;
 
 /// The largest PDF read whole from a path. A failed allocation aborts the process, which no
