@@ -26,9 +26,9 @@ import com.xnotes.platform.PdfFormValue
 import com.xnotes.platform.PdfForms
 import com.xnotes.platform.PdfFormsProfile
 import com.xnotes.platform.PdfKitException
+import com.xnotes.platform.PdfKitLimits
 import com.xnotes.platform.PdfSource
 import java.io.File
-import java.io.RandomAccessFile
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +87,14 @@ internal class PdfFormSession(private val editor: Editor) {
     var busy by mutableStateOf(false)
         private set
 
+    /** How many engine runs are under way: a detect ending must not clear [busy] while a write still runs. Main thread. */
+    private var runs = 0
+
+    private fun working(change: Int) {
+        runs = (runs + change).coerceAtLeast(0)
+        busy = runs > 0
+    }
+
     /** The saved details offered as one-tap values. */
     var profile by mutableStateOf(FormProfile())
         private set
@@ -108,7 +116,7 @@ internal class PdfFormSession(private val editor: Editor) {
         loading = true
         scope.launch {
             val read = withContext(engine) {
-                runCatching { Listing(file, ensureForms(file), checkNotNull(forms).fields()) }.getOrNull()
+                runCatching { Listing(file, ensureForms(file, need = false), forms?.fields().orEmpty()) }.getOrNull()
             }
             loading = false
             if (editor.state.document.pdfFile != file) return@launch
@@ -139,7 +147,7 @@ internal class PdfFormSession(private val editor: Editor) {
         scope.launch {
             val read = withContext(engine) {
                 runCatching {
-                    ensureForms(file)
+                    ensureForms(file, need = false)
                     wanted.mapNotNull { key -> source?.pageGeometry(key)?.let { key to it } }
                 }.getOrDefault(emptyList())
             }
@@ -147,15 +155,20 @@ internal class PdfFormSession(private val editor: Editor) {
         }
     }
 
-    /** Opens the engine on [file] as it now stands, unless it already is. Engine thread. */
-    private fun ensureForms(file: File): PdfFileStamp {
+    /**
+     * Opens the engine on [file] as it now stands, unless it already is. The engine holds the whole
+     * PDF in memory, so without [need] it opens only for a PDF that has a form: most have none.
+     * Engine thread.
+     */
+    private fun ensureForms(file: File, need: Boolean = true): PdfFileStamp {
         val stamp = PdfFileStamp.of(file)
-        if (forms != null && formsFile == file && formsStamp == stamp) return stamp
+        if (formsFile == file && formsStamp == stamp && (forms != null || !need)) return stamp
         releaseEngine()
-        forms = PdfForms.open(file.readBytes())
-        source = PdfSource.open(file)
+        val opened = PdfSource.open(file)
+        source = opened
         formsFile = file
         formsStamp = stamp
+        if (need || opened.hasForm()) forms = PdfForms.open(PdfKitLimits.read(file, editor.appContext))
         return stamp
     }
 
@@ -337,7 +350,7 @@ internal class PdfFormSession(private val editor: Editor) {
     private fun write(name: String, v: PdfFormValue, then: () -> Unit = {}) {
         val file = editor.state.document.pdfFile ?: return
         val known = listing ?: return
-        busy = true
+        working(+1)
         scope.launch {
             val result = withContext(engine) {
                 runCatching {
@@ -347,7 +360,7 @@ internal class PdfFormSession(private val editor: Editor) {
                     after to save(file, known.stamp)
                 }
             }
-            busy = false
+            working(-1)
             result.onSuccess { (after, step) -> landed(file, after, step); then() }
                 .onFailure { editor.message = it.message ?: string(R.string.pdf_forms_failed) }
         }
@@ -369,17 +382,19 @@ internal class PdfFormSession(private val editor: Editor) {
         // From here the engine holds the change, so it reads afresh next time whatever happens.
         formsStamp = null
         val bytes = forms.saveRebased()
-        val before = file.length()
-        val step: Command = if (bytes.size > before && startsTheSame(file, bytes)) {
-            PdfInlineEditCommand(before, bytes.copyOfRange(before.toInt(), bytes.size), Revisions(file))
-        } else {
-            // Flattened or damaged: the PDF is written whole, and the step keeps both versions.
-            val cache = editor.appContext.cacheDir
-            val was = File.createTempFile("form-before-", ".pdf", cache).also { file.copyTo(it, overwrite = true) }
-            val now = File.createTempFile("form-after-", ".pdf", cache).also { it.writeBytes(bytes) }
-            Rewrite(file, was, now)
+        // Under the lock an undo also holds, so the file cannot change between the check and the write.
+        val step: Command = synchronized(PdfFileWrites.lock) {
+            if (PdfFileStamp.of(file) != stamp) throw PdfKitException(string(R.string.pdf_forms_changed))
+            val before = file.length()
+            val made: Command = if (bytes.size > before && PdfFileWrites.startsTheSame(file, bytes)) {
+                PdfInlineEditCommand(before, bytes.copyOfRange(before.toInt(), bytes.size), Revisions(file))
+            } else {
+                // Flattened or damaged: the PDF is written whole, and the step keeps both versions.
+                PdfFileWrites.rewriteStep(editor, file, bytes, this::swap)
+            }
+            if (!PdfFileWrites.replace(file, bytes)) throw PdfKitException(string(R.string.pdf_forms_failed))
+            made
         }
-        if (!replace(file, bytes)) throw PdfKitException(string(R.string.pdf_forms_failed))
         formsStamp = PdfFileStamp.of(file)
         return step
     }
@@ -391,7 +406,7 @@ internal class PdfFormSession(private val editor: Editor) {
         if (!enabled()) return
         val file = editor.state.document.pdfFile ?: return
         if (open != null) close()
-        busy = true
+        working(+1)
         scope.launch {
             val result = withContext(engine) {
                 runCatching {
@@ -402,7 +417,7 @@ internal class PdfFormSession(private val editor: Editor) {
                     Triple(answer, forms.fields(), step)
                 }
             }
-            busy = false
+            working(-1)
             result.onSuccess { (answer, after, step) ->
                 landed(file, after, step)
                 geometries.clear()
@@ -415,10 +430,10 @@ internal class PdfFormSession(private val editor: Editor) {
     /** The blanks of printed PDF page [pdfPage]; [done] gets them, empty when there are none or it failed. */
     fun detect(pdfPage: Int, done: (List<PdfFormBlank>) -> Unit) {
         val file = editor.state.document.pdfFile ?: return done(emptyList())
-        busy = true
+        working(+1)
         scope.launch {
             val found = withContext(engine) { runCatching { ensureForms(file); checkNotNull(forms).detect(pdfPage) }.getOrDefault(emptyList()) }
-            busy = false
+            working(-1)
             done(found)
         }
     }
@@ -450,66 +465,21 @@ internal class PdfFormSession(private val editor: Editor) {
 
     // --- the PDF on disk ---
 
-    private fun startsTheSame(file: File, bytes: ByteArray): Boolean = RandomAccessFile(file, "r").use { f ->
-        val length = f.length()
-        val window = minOf(length, CHECK_WINDOW.toLong()).toInt()
-        val buf = ByteArray(window)
-        f.seek(0)
-        f.readFully(buf)
-        if (!(0 until window).all { buf[it] == bytes[it] }) return@use false
-        val from = length - window
-        f.seek(from)
-        f.readFully(buf)
-        (0 until window).all { buf[it] == bytes[(from + it).toInt()] }
-    }
-
-    private fun replace(file: File, bytes: ByteArray): Boolean {
-        val staged = File(file.parentFile, file.name + ".edit")
-        return runCatching { staged.writeBytes(bytes) }.isSuccess && (staged.renameTo(file) || run { staged.delete(); false })
-    }
-
-    /** Swaps the PDF for what [next] makes of it (null: leave it), then has the editor read it again. */
-    private fun swap(file: File, next: () -> ByteArray?) {
+    /** Swaps the PDF by [op] (true when it changed it) on the shared write thread, then reads it again. */
+    private fun swap(file: File, op: () -> Boolean) {
         if (open != null) close()
-        scope.launch {
-            val done = withContext(engine) { runCatching { next()?.let { replace(file, it) } ?: false }.getOrDefault(false) }
-            if (done && editor.state.document.pdfFile == file) editor.pdfReplaced()
-            prefetch()
-        }
+        PdfFileWrites.step(editor, file, { prefetch() }, op)
     }
 
     private inner class Revisions(private val file: File) : PdfRevisionFile {
-        override fun cut(length: Long, expected: Long) = swap(file) {
-            if (file.length() != expected) null else RandomAccessFile(file, "r").use { f -> ByteArray(length.toInt()).also { f.readFully(it) } }
-        }
+        override fun cut(length: Long, expected: Long) = swap(file) { PdfFileWrites.cut(file, length, expected) }
 
-        override fun append(revision: ByteArray, expected: Long) = swap(file) {
-            if (file.length() != expected) null else file.readBytes() + revision
-        }
-    }
-
-    private inner class Rewrite(private val file: File, private val was: File, private val now: File) : Command {
-        private var applied = true
-
-        override fun undo() {
-            if (!applied) return
-            applied = false
-            swap(file) { if (file.length() == now.length()) was.readBytes() else null }
-        }
-
-        override fun redo() {
-            if (applied) return
-            applied = true
-            swap(file) { if (file.length() == was.length()) now.readBytes() else null }
-        }
+        override fun append(revision: ByteArray, expected: Long) = swap(file) { PdfFileWrites.append(file, revision, expected) }
     }
 
     companion object {
         /** How far beside a field a tap still opens it, in dp. */
         const val TAP_SLOP_DP = 4.0
-
-        /** How much of the start and the end of the PDF is compared before a write is stored as an appended revision. */
-        const val CHECK_WINDOW = 64 * 1024
 
         /** Where on screen a field stepped to is brought, as a share of the view's height. */
         const val REVEAL_AT = 0.25

@@ -114,7 +114,8 @@ internal fun Editor.quoteSelectionToNote() {
         if (raw.isBlank()) return@readPdfTexts
         val first = texts[sel.start.page]
         val paragraph = first?.let { Citation.paragraphAt(it.text(), sel.start.index) }
-        val page = (pageAt(sel.start.page)?.pdfPage ?: sel.start.page) + 1
+        // The note page's own number, which the PDF it saves as shows, not the source PDF's.
+        val page = sel.start.page + 1
         val markdown = Citation.quoteBlock(raw, name, page, paragraph, style)
         fun insert(target: Editor) {
             if (target.insertQuoteMarkdown(markdown)) {

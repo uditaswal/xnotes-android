@@ -21,20 +21,23 @@ pub struct WordOut {
 /// Load the detection and recognition models from their bytes, replacing any engine already held.
 pub fn load(detection: Vec<u8>, recognition: Vec<u8>) -> Result<bool, String> {
     let engine = Ocr::from_installed_bytes("ocrs", detection, recognition).map_err(|e| e.to_string())?;
-    *ENGINE.lock().map_err(|_| "the OCR engine is busy".to_string())? = Some(engine);
+    // A panic in an earlier run poisons the lock; the engine is replaced whole, so take it anyway.
+    *ENGINE.lock().unwrap_or_else(|e| e.into_inner()) = Some(engine);
     Ok(true)
 }
 
 /// Drop the engine and its models.
 pub fn unload() {
-    if let Ok(mut g) = ENGINE.lock() {
-        *g = None;
-    }
+    *ENGINE.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// Read the words on an RGBA page image, line by line.
 pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<Vec<Vec<WordOut>>, String> {
-    let guard = ENGINE.lock().map_err(|_| "the OCR engine is busy".to_string())?;
+    let expected = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4));
+    if width == 0 || height == 0 || expected != Some(rgba.len()) {
+        return Err("the page image does not match its size".to_string());
+    }
+    let guard = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
     let engine = guard.as_ref().ok_or_else(|| "the OCR models are not loaded".to_string())?;
     let lines = engine.recognize(rgba, width, height).map_err(|e| e.to_string())?;
     Ok(lines

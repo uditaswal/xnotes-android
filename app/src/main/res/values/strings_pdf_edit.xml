@@ -23,7 +23,7 @@
     <string name="pdf_edit_clear_marks">Clear marks</string>
     <string name="pdf_edit_apply_redactions">Redact %1$d marked areas</string>
     <string name="pdf_edit_redact_confirm_title">Redact permanently?</string>
-    <string name="pdf_edit_redact_confirm_text">Check every marked area. After Done, save and verify the PDF before sharing. Redaction does not remove separate notes, comments, backups or earlier copies.</string>
+    <string name="pdf_edit_redact_confirm_text">Check every marked area. Highlights, comments, text boxes and stickies over the marked areas are removed too, and undo starts afresh after Done. Save and verify the PDF before sharing. Redaction does not reach backups or copies made earlier.</string>
     <string name="pdf_edit_redact_confirm">Redact</string>
     <string name="pdf_edit_redacted">Removed %1$d glyphs, %2$d images and %3$d drawings.</string>
     <string name="pdf_edit_changed">This PDF changed while you were editing it. Reopen the tool to see the latest version.</string>

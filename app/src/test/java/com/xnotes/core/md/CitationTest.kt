@@ -2,6 +2,7 @@ package com.xnotes.core.md
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CitationTest {
@@ -44,5 +45,10 @@ class CitationTest {
     @Test fun imageBlockCitesToo() {
         val block = Citation.imageBlock("img/snip.png", "a.pdf", 5)
         assertEquals(true, block.contains("(img/snip.png)") && block.trimEnd().endsWith("[[a.pdf#page=5|p. 5]]"))
+    }
+
+    @Test fun quoteBlockKeepsLinkBracketsAndMarkersAsWords() {
+        val block = Citation.quoteBlock("# see [[Other]] now", "file.pdf", 1)
+        assertTrue(block, block.startsWith("> \\# see \\[\\[Other\\]\\] now\n"))
     }
 }

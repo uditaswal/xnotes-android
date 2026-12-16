@@ -22,6 +22,20 @@ mod optimize;
 mod preview;
 mod protect;
 
+/// The largest PDF read whole from a path. A failed allocation aborts the process, which no
+/// unwind guard catches, so a larger file is refused with an error instead. Kotlin keeps the
+/// same bound (`PdfKitLimits.MAX_BYTES`).
+pub(crate) const MAX_INPUT_BYTES: u64 = 192 * 1024 * 1024;
+
+/// Reads the file at `path` whole, unless it is larger than [`MAX_INPUT_BYTES`].
+pub(crate) fn read_bounded(path: &str) -> Result<Vec<u8>, String> {
+    let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if len > MAX_INPUT_BYTES {
+        return Err(format!("the PDF is larger than {} MB", MAX_INPUT_BYTES >> 20));
+    }
+    std::fs::read(path).map_err(|e| e.to_string())
+}
+
 /// How many earlier states [`Session::undo`] can return to. Documents share unchanged objects,
 /// so a snapshot costs only what the edit touched.
 const UNDO_DEPTH: usize = 32;

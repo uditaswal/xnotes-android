@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_undo_not_applied">This change could not be undone or redone, because the PDF was changed another way since.</string>
+    <string name="pdf_too_large_to_edit">This PDF is too large to edit here (over %1$d MB). It still opens, reads and takes ink.</string>
+    <string name="pdf_password_remember_no_vault">Remembered on this device without a password: anyone who can unlock this phone opens the PDF without asking. Set up a vault to keep it behind your vault password.</string>
+</resources>

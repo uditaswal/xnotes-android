@@ -49,6 +49,9 @@ object PdfiumNative {
     /** Page [index]'s codepoints and flags as [nativePageText] reads them, leaving the page cache as it was. */
     @JvmStatic external fun nativePageChars(doc: Long, index: Int): Array<Any>?
 
+    /** Whether the document has an interactive form. */
+    @JvmStatic external fun nativeHasForm(doc: Long): Boolean
+
     /** The names of the files attached to the document, at most a few hundred. */
     @JvmStatic external fun nativeAttachmentNames(doc: Long): Array<String>?
 

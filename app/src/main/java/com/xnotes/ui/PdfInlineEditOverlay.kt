@@ -132,9 +132,13 @@ private fun InlineEditor(editor: Editor, session: PdfInlineEditSession, o: PdfIn
     val region = remember(o) { g.rectToDisplay(inflated(block.rect, block.size * PATCH_MARGIN)) }
     val patchScale = (scale * 100).roundToInt() / 100.0
     var patch by remember(o) { mutableStateOf<Pair<Double, androidx.compose.ui.graphics.ImageBitmap>?>(null) }
+    // A patch that would not render (low memory, a page PDFium fails on) still shows the field,
+    // on a plain sheet over the paragraph, rather than leaving the typing invisible.
+    var patchFailed by remember(o) { mutableStateOf(false) }
     LaunchedEffect(o, patchScale) {
         val s = minOf(patchScale, MAX_PATCH_PX / max(region.w, region.h).coerceAtLeast(1.0))
-        session.renderPatch(o, region, s)?.let { patch = s to it.asImageBitmap() }
+        val made = session.renderPatch(o, region, s)
+        if (made != null) patch = s to made.asImageBitmap() else if (patch == null) patchFailed = true
     }
 
     // Each keystroke laid out by the engine a frame later: the frame shows where Done puts the text.
@@ -191,6 +195,20 @@ private fun InlineEditor(editor: Editor, session: PdfInlineEditSession, o: PdfIn
             },
         )
         Canvas(Modifier.fillMaxSize()) {
+            if (patch == null && patchFailed) {
+                val sheet = listOf(
+                    Pt(region.left, region.top), Pt(region.right, region.top),
+                    Pt(region.right, region.bottom), Pt(region.left, region.bottom),
+                ).map { g.displayToView(it) }
+                drawPath(
+                    Path().apply {
+                        moveTo(sheet[0].x.toFloat(), sheet[0].y.toFloat())
+                        for (c in sheet.drop(1)) lineTo(c.x.toFloat(), c.y.toFloat())
+                        close()
+                    },
+                    Color.White,
+                )
+            }
             patch?.let { (_, image) ->
                 val at = g.displayToView(Pt(region.left, region.top))
                 translate(at.x.toFloat(), at.y.toFloat()) {
@@ -214,7 +232,7 @@ private fun InlineEditor(editor: Editor, session: PdfInlineEditSession, o: PdfIn
             drawPath(outline, accent.copy(alpha = 0.06f))
             drawPath(outline, accent, style = Stroke(width = 1.5.dp.toPx()))
         }
-        InlineField(session, o, g, visible = patch != null)
+        InlineField(session, o, g, visible = patch != null || patchFailed)
         InlineBar(session, o, frameView)
     }
 }
@@ -377,7 +395,7 @@ private fun inflated(r: DoubleArray, by: Double): DoubleArray = doubleArrayOf(r[
 private const val PATCH_MARGIN = 0.35
 
 /** The largest side of the patch in pixels, so a deep zoom never asks for a huge bitmap. */
-private const val MAX_PATCH_PX = 4096.0
+private const val MAX_PATCH_PX = 2048.0
 
 /** How far the frame stands off the text, in points. */
 private const val FRAME_PAD_PT = 2.0

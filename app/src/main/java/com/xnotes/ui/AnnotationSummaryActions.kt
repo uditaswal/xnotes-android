@@ -119,7 +119,8 @@ internal fun Editor.jumpToPdfPageWhenReady(ref: PageLink.Ref) {
 internal fun Editor.jumpToPdfPage(ref: PageLink.Ref) {
     val pages = pagesSnapshot()
     if (pages.isEmpty()) return
-    val index = pages.indexOfFirst { it.pdfPage == ref.pageIndex }.takeIf { it >= 0 } ?: ref.pageIndex.coerceIn(0, pages.lastIndex)
+    // Links number the note's pages as the saved PDF shows them.
+    val index = ref.pageIndex.coerceIn(0, pages.lastIndex)
     goToPage(index)
     val page = pages[index]
     val rects = state.pageRects

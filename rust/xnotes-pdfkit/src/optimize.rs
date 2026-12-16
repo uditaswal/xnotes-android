@@ -385,7 +385,7 @@ mod bridge {
         })();
         let result = args.and_then(|(input, password, preset)| {
             catch_unwind(AssertUnwindSafe(|| {
-                let bytes = fs::read(input).map_err(|e| e.to_string())?;
+                let bytes = crate::read_bounded(&input)?;
                 estimate(bytes, password.as_deref(), preset)
             }))
             .unwrap_or_else(|_| Err("the PDF engine failed on this document".into()))
@@ -412,7 +412,7 @@ mod bridge {
             let env = &mut env;
             let control = &control;
             catch_unwind(AssertUnwindSafe(|| {
-                let bytes = fs::read(input).map_err(|e| e.to_string())?;
+                let bytes = crate::read_bounded(&input)?;
                 let mut progress = |f: f32| {
                     let _ = env.set_int_array_region(control, 1, &[(f.clamp(0.0, 1.0) * 1000.0) as i32]);
                     let mut stop = [0i32; 1];

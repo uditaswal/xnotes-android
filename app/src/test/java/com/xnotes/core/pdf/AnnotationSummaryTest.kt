@@ -45,9 +45,11 @@ class AnnotationSummaryTest {
         assertEquals("Ann: Is this final?", e.last().text)
     }
 
-    @Test fun usesThePdfPageNumberWhenThePageHasOne() {
-        val p = Page(600.0, 800.0, pdfPage = 6).apply { markups = listOf(highlight("h", "x", yellow)) }
-        assertEquals(7, AnnotationSummary.entries(listOf(p)).single().page)
+    @Test fun numbersPagesAsTheNoteShowsThemNotByTheSourcePdf() {
+        // A blank page inserted before source page 0: that page is the note's second.
+        val blank = Page(600.0, 800.0)
+        val p = Page(600.0, 800.0, pdfPage = 0).apply { markups = listOf(highlight("h", "x", yellow)) }
+        assertEquals(2, AnnotationSummary.entries(listOf(blank, p)).single().page)
     }
 
     @Test fun groupsByPageWithALinkOnEveryEntry() {

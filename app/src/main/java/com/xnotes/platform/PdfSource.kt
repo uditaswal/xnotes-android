@@ -268,6 +268,9 @@ class PdfSource private constructor(
 
     /** The PDF's outline (bookmarks), empty when it has none. Waits, so not on the main thread. */
     /** The names of the files attached to the PDF; empty when it has none. Waits for the open. */
+    /** Whether the PDF has an interactive form. Waits, so not on the main thread. */
+    fun hasForm(): Boolean = !closed && pdf.hasForm(PdfPriority.INTERACTIVE)
+
     fun attachmentNames(): List<String> = if (closed) emptyList() else pdf.attachmentNames(PdfPriority.INTERACTIVE)
 
     fun outline(): List<PdfOutlineEntry> =

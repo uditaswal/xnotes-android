@@ -11,6 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.sp
+import com.xnotes.ui.theme.toComposeColor
 import com.xnotes.R
 import com.xnotes.core.pdf.PdfPasswordRules
 import com.xnotes.platform.PdfPassword
@@ -45,6 +47,14 @@ internal fun PdfPasswordHost(editor: Editor) {
             )
             PanelSwitch(stringResource(R.string.pdf_password_remember), rememberOnDevice, enabled = !vaultLocked) {
                 rememberOnDevice = it
+            }
+            // Without a vault the remembered password is kept by the device alone: say what that means.
+            if (rememberOnDevice && !request.usesVault) {
+                androidx.compose.material3.Text(
+                    stringResource(R.string.pdf_password_remember_no_vault),
+                    color = com.xnotes.ui.theme.LocalPalette.current.textDim.toComposeColor(),
+                    fontSize = 13.sp,
+                )
             }
             if (vaultLocked) DialogButtons {
                 DialogButton(stringResource(R.string.vault_unlock)) {
