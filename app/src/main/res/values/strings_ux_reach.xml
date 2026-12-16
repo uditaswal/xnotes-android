@@ -6,4 +6,9 @@
     <string name="ux_comment_discard_title">Discard this comment?</string>
     <string name="ux_vault_pdf_lock_hint">Lock: for PDFs use PDF tools › Protect</string>
     <string name="ux_vault_pdf_use_protect">PDFs can\'t be locked here. Open the PDF and use PDF tools › Protect to set a password.</string>
+    <string name="ux_sheet_untitled">Sheet</string>
+    <string name="ux_expanded">expanded</string>
+    <string name="ux_collapsed">collapsed</string>
+    <string name="ux_document_fallback">document</string>
+    <string name="ux_source_note_title">%1$s – source notes</string>
 </resources>

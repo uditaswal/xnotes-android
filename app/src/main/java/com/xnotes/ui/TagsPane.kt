@@ -88,10 +88,11 @@ internal fun NavTags(editor: Editor, root: String, revision: Int, onOpen: (Strin
                 key(row.node.path) {
                     val node = row.node
                     val hasKids = node.children.isNotEmpty()
+                    val state = stringResource(if (row.expanded) R.string.ux_expanded else R.string.ux_collapsed)
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 6.dp).height(40.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .semantics { if (hasKids) stateDescription = if (row.expanded) "expanded" else "collapsed" }
+                            .semantics { if (hasKids) stateDescription = state }
                             .combinedClickable(
                                 role = Role.Button,
                                 onLongClickLabel = stringResource(R.string.tags_rename),
