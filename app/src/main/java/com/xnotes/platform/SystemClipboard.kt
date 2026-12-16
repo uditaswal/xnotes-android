@@ -38,6 +38,23 @@ object SystemClipboard {
         return if (looksSvg) text.toByteArray() else null
     }
 
+    /**
+     * Puts [text] on the clipboard; false when that failed. A [sensitive] clip (from a locked note
+     * or a password-protected PDF) is marked so Android 13 and later hide its preview, and
+     * keyboards that honour the mark keep it out of their clipboard history.
+     */
+    fun putText(context: Context, label: String, text: String, sensitive: Boolean): Boolean = runCatching {
+        val clip = android.content.ClipData.newPlainText(label, text)
+        if (sensitive) {
+            clip.description.extras = android.os.PersistableBundle().apply { putBoolean(EXTRA_IS_SENSITIVE, true) }
+        }
+        requireNotNull(manager(context)).setPrimaryClip(clip)
+        true
+    }.getOrDefault(false)
+
+    // ClipDescription.EXTRA_IS_SENSITIVE, spelled out: older Android ignores it.
+    private const val EXTRA_IS_SENSITIVE = "android.content.extra.IS_SENSITIVE"
+
     /** Write [bmp] as a PNG to the FileProvider-exposed cache and make it the primary clip; false when that failed. */
     fun putImage(context: Context, bmp: android.graphics.Bitmap, label: String): Boolean = runCatching {
         val dir = java.io.File(context.cacheDir, "clipboard").apply { mkdirs() }
