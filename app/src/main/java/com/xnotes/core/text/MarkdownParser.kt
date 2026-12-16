@@ -471,9 +471,12 @@ object MarkdownParser {
         }
 
         /** Inline content of [parent] in [style], appended to the last of [lines]; a hard break opens another. */
-        private fun inlines(parent: Node, style: CharStyle, lines: MutableList<MutableList<Run>>) {
-            var node = parent.firstChild
-            while (node != null) {
+        private fun inlines(parent: Node, style: CharStyle, lines: MutableList<MutableList<Run>>) =
+            inlineRange(parent.firstChild, null, style, lines)
+
+        private fun inlineRange(first: Node?, stop: Node?, style: CharStyle, lines: MutableList<MutableList<Run>>) {
+            var node = first
+            while (node != null && node !== stop) {
                 val runs = lines.last()
                 when (node) {
                     is Text -> if (portable) wikiLinked(runs, node.literal, style) else appendRun(runs, node.literal, style)
@@ -495,15 +498,40 @@ object MarkdownParser {
                     } else inlines(node, style, lines)
                     is SoftLineBreak -> appendRun(runs, " ", style)
                     is HardLineBreak -> lines += mutableListOf<Run>()
-                    is HtmlInline -> if (portable && HTML_BREAK.matches(node.literal)) {
-                        lines += mutableListOf<Run>()
-                    } else appendRun(runs, node.literal, style)
+                    is HtmlInline -> when {
+                        portable && HTML_BREAK.matches(node.literal) -> lines += mutableListOf<Run>()
+                        portable && node.literal.equals("<u>", ignoreCase = true) -> {
+                            val close = underlineEnd(node.next, stop)
+                            if (close == null) appendRun(runs, node.literal, style)
+                            else {
+                                inlineRange(node.next, close, style.copy(underline = true), lines)
+                                node = close
+                            }
+                        }
+                        else -> appendRun(runs, node.literal, style)
+                    }
                     is FootnoteReference -> appendRun(runs, "[^${node.label}]", style)
                     is TaskListItemMarker -> Unit
                     else -> inlines(node, style, lines)
                 }
                 node = node.next
             }
+        }
+
+        /** A matched bare underline tag is formatting; unrelated or unmatched HTML stays literal. */
+        private fun underlineEnd(first: Node?, stop: Node?): Node? {
+            var node = first
+            var depth = 1
+            while (node != null && node !== stop) {
+                if (node is HtmlInline) {
+                    when (node.literal.lowercase(java.util.Locale.ROOT)) {
+                        "<u>" -> depth++
+                        "</u>" -> if (--depth == 0) return node
+                    }
+                }
+                node = node.next
+            }
+            return null
         }
     }
 

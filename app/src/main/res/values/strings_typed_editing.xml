@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="typed_edit_more">More editing tools</string>
+    <string name="typed_edit_inline_code">Inline code</string>
+    <string name="typed_edit_callout">Note callout</string>
+    <string name="typed_edit_divider">Divider</string>
+    <string name="typed_edit_latex">LaTeX</string>
+</resources>

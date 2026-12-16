@@ -143,6 +143,53 @@ class TypedNotePagelessDeviceTest {
         }
     }
 
+    @Test fun moreEditingToolsCanUnderlineWordsWithoutAddingAPage() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val settings = SettingsRepository(context)
+        val previous = settings.load()
+        val appTree = AppStorageDocumentsProvider.treeUri(context)
+        val folder = File(AppStorageDocumentsProvider.rootDir(context), "underline-${UUID.randomUUID()}").apply { mkdir() }
+        val name = "Underline fixture"
+        File(folder, "$name.md").writeText("")
+        val tree = DocumentsContract.buildTreeDocumentUri(
+            requireNotNull(appTree.authority), "${DocumentsContract.getTreeDocumentId(appTree)}/${folder.name}",
+        )
+        val testSettings = previous.copy(browseRoot = tree.toString(), startOnHome = true)
+        settings.save(testSettings)
+        LiveSettings.set(testSettings)
+        try {
+            ActivityScenario.launch(EditorActivity::class.java).use { scenario ->
+                compose.waitUntil(10_000) { compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithText(name).performClick()
+                val canvas = waitForCanvas(scenario)
+                tapBody(scenario, canvas)
+                compose.waitUntil(5_000) {
+                    var active = false
+                    scenario.onActivity { active = canvas.onCheckIsTextEditor() }
+                    active
+                }
+                scenario.onActivity {
+                    val input = requireNotNull(canvas.onCreateInputConnection(EditorInfo()))
+                    assertTrue(input.commitText("Underlined words", 1))
+                    assertTrue(input.setSelection(0, "Underlined".length))
+                }
+                compose.onNodeWithContentDescription(context.getString(R.string.typed_edit_more)).performClick()
+                compose.onNodeWithText(context.getString(R.string.underline)).performClick()
+                scenario.onActivity {
+                    val doc = requireNotNull(canvas.state).document
+                    assertEquals(1, doc.pages.size)
+                    assertTrue(doc.flow.paragraphs.any { p ->
+                        p.runs.any { it.text == "Underlined" && it.style.underline }
+                    })
+                }
+            }
+        } finally {
+            settings.save(previous)
+            LiveSettings.set(previous)
+            folder.deleteRecursively()
+        }
+    }
+
     /** A finger tap near the top of the body, where the first line of an empty note sits. */
     private fun tapBody(scenario: ActivityScenario<EditorActivity>, canvas: CanvasView) {
         val at = IntArray(2)

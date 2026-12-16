@@ -47,37 +47,43 @@ internal fun TypedNoteFormatBar(editor: Editor, focused: Boolean) {
         CompositionLocalProvider(LocalTipSide provides TipSide.ABOVE) {
             Row(
                 Modifier.fillMaxWidth().height(48.dp)
-                    .background(LocalPalette.current.panel.toComposeColor()).horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.Center,
+                    .background(LocalPalette.current.panel.toComposeColor()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ToolbarIcon(XnotesIcons.checkboxItem, stringResource(R.string.checkbox_item), paragraph?.list == ListKind.CHECK, !inCell) {
-                    editor.flowToggleList(ListKind.CHECK)
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ToolbarIcon(XnotesIcons.checkboxItem, stringResource(R.string.checkbox_item), paragraph?.list == ListKind.CHECK, !inCell) {
+                        editor.flowToggleList(ListKind.CHECK)
+                    }
+                    ToolbarIcon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.bullet_list), paragraph?.list == ListKind.BULLET, !inCell) {
+                        editor.flowToggleList(ListKind.BULLET)
+                    }
+                    ToolbarIcon(Icons.Filled.FormatListNumbered, stringResource(R.string.ordered_list), paragraph?.list == ListKind.ORDERED, !inCell) {
+                        editor.flowToggleList(ListKind.ORDERED)
+                    }
+                    HeadingButton(editor, paragraph?.headingLevel ?: 0, enabled = !inCell)
+                    ToolbarIcon(XnotesIcons.chevronRight, stringResource(R.string.fold_toggle), paragraph?.quote?.toggle == true, !inCell) {
+                        editor.flowStartQuote(null, toggle = true)
+                    }
+                    ToolbarIcon(Icons.Filled.FormatBold, stringResource(R.string.bold), style.bold) { editor.flowToggleBold() }
+                    ToolbarIcon(Icons.Filled.FormatItalic, stringResource(R.string.italic), style.italic) { editor.flowToggleItalic() }
+                    ToolbarIcon(XnotesIcons.highlight, stringResource(R.string.typed_note_highlight), style.highlight != null) {
+                        editor.flowSetCharHighlight(if (style.highlight == null) CharStyle.DEFAULT_HIGHLIGHT else null)
+                    }
+                    ToolbarIcon(XnotesIcons.image, stringResource(R.string.md_insert_image), enabled = editor.canEmbedFlowImage()) {
+                        editor.requestFlowImage()
+                    }
+                    ToolbarIcon(XnotesIcons.tableEdit, stringResource(R.string.insert_table), enabled = !inCell) { table = true }
+                    ToolbarIcon(XnotesIcons.link, stringResource(R.string.typed_note_insert_link), style.link != null) {
+                        link = editor.flowText.selection
+                    }
+                    ToolbarIcon(XnotesIcons.undo, stringResource(R.string.undo), enabled = editor.canUndo || editor.flowText.hasTypingBurst) { editor.undo() }
+                    ToolbarIcon(XnotesIcons.redo, stringResource(R.string.redo), enabled = editor.canRedo && !editor.flowText.hasTypingBurst) { editor.redo() }
                 }
-                ToolbarIcon(Icons.AutoMirrored.Filled.FormatListBulleted, stringResource(R.string.bullet_list), paragraph?.list == ListKind.BULLET, !inCell) {
-                    editor.flowToggleList(ListKind.BULLET)
-                }
-                ToolbarIcon(Icons.Filled.FormatListNumbered, stringResource(R.string.ordered_list), paragraph?.list == ListKind.ORDERED, !inCell) {
-                    editor.flowToggleList(ListKind.ORDERED)
-                }
-                HeadingButton(editor, paragraph?.headingLevel ?: 0, enabled = !inCell)
-                ToolbarIcon(XnotesIcons.chevronRight, stringResource(R.string.fold_toggle), paragraph?.quote?.toggle == true, !inCell) {
-                    editor.flowStartQuote(null, toggle = true)
-                }
-                ToolbarIcon(Icons.Filled.FormatBold, stringResource(R.string.bold), style.bold) { editor.flowToggleBold() }
-                ToolbarIcon(Icons.Filled.FormatItalic, stringResource(R.string.italic), style.italic) { editor.flowToggleItalic() }
-                ToolbarIcon(XnotesIcons.highlight, stringResource(R.string.typed_note_highlight), style.highlight != null) {
-                    editor.flowSetCharHighlight(if (style.highlight == null) CharStyle.DEFAULT_HIGHLIGHT else null)
-                }
-                ToolbarIcon(XnotesIcons.image, stringResource(R.string.md_insert_image), enabled = editor.canEmbedFlowImage()) {
-                    editor.requestFlowImage()
-                }
-                ToolbarIcon(XnotesIcons.tableEdit, stringResource(R.string.insert_table), enabled = !inCell) { table = true }
-                ToolbarIcon(XnotesIcons.link, stringResource(R.string.typed_note_insert_link), style.link != null) {
-                    link = editor.flowText.selection
-                }
-                ToolbarIcon(XnotesIcons.undo, stringResource(R.string.undo), enabled = editor.canUndo || editor.flowText.hasTypingBurst) { editor.undo() }
-                ToolbarIcon(XnotesIcons.redo, stringResource(R.string.redo), enabled = editor.canRedo && !editor.flowText.hasTypingBurst) { editor.redo() }
+                TypedNoteEditingMenu(editor, paragraph, style)
             }
         }
     }

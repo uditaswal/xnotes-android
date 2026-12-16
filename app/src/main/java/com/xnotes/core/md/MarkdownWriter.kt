@@ -212,7 +212,7 @@ object MarkdownWriter {
             val wanted = marks(s, heading)
             val following = runs.getOrNull(index + 1)?.let { marks(it.style, heading) }.orEmpty()
             val common = open.zip(wanted).takeWhile { (a, b) -> a == b }.size
-            for (mark in open.drop(common).asReversed()) append(mark)
+            for (mark in open.drop(common).asReversed()) append(closingMark(mark))
             val trimmed = text.trim()
             if (trimmed.isEmpty() && !s.code && !s.math) {
                 append(text)
@@ -242,14 +242,17 @@ object MarkdownWriter {
                 }
             }
             val keep = wanted.zip(following).takeWhile { (a, b) -> a == b }.size
-            for (mark in wanted.drop(keep).asReversed()) append(mark)
+            for (mark in wanted.drop(keep).asReversed()) append(closingMark(mark))
             open = wanted.take(keep)
             if (!s.code && !s.math) append(trailing)
         }
-        for (mark in open.asReversed()) append(mark)
+        for (mark in open.asReversed()) append(closingMark(mark))
     }
 
+    private fun closingMark(mark: String): String = if (mark == "<u>") "</u>" else mark
+
     private fun marks(s: CharStyle, heading: Boolean): List<String> = buildList {
+        if (s.underline) add("<u>")
         if (s.bold && !heading) add("**")
         if (s.italic) add("*")
         if (s.strike) add("~~")

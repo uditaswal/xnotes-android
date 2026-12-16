@@ -16,6 +16,27 @@ import org.junit.Test
 
 class MarkdownWriterTest {
     @Test
+    fun underlineAndNestedStyleRoundTripAsPortableMarkdown() {
+        val source = "Plain <u>**underlined** and normal weight</u> after."
+        val original = MarkdownSource(source).flow()
+        val written = MarkdownWriter.write(original)
+        val reopened = MarkdownSource(written).flow()
+        assertTrue(written.contains("<u>**underlined** and normal weight</u>"))
+        assertEquals("Plain underlined and normal weight after.", reopened.plainText().trim())
+        val runs = reopened.paragraphs.first().runs
+        assertTrue(runs.any { it.text == "underlined" && it.style.bold && it.style.underline })
+        assertTrue(runs.any { it.text.trim() == "and normal weight" && it.style.underline && !it.style.bold })
+        assertTrue(runs.none { "after." in it.text && it.style.underline })
+    }
+
+    @Test
+    fun unmatchedUnderlineAndUnrelatedHtmlStayLiteral() {
+        val flow = MarkdownSource("Text <u>unfinished and <em>literal</em>.").flow()
+        assertTrue(flow.plainText().contains("<u>unfinished and <em>literal</em>"))
+        assertFalse(flow.paragraphs.first().runs.any { it.style.underline })
+    }
+
+    @Test
     fun keepsTypedHashtagsInProseAndLinkLabelsAcrossReopen() {
         val input = "# Literal heading #headingtag\n\n" +
             "#r3testing\n#nested/example-tag_2\nhello from share #roundthreeproof\n" +
