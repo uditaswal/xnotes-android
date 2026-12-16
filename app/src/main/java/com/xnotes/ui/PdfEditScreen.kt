@@ -57,6 +57,8 @@ import com.xnotes.core.pdf.PdfPageGeometry
 import com.xnotes.platform.PdfBlock
 import com.xnotes.platform.PdfKit
 import com.xnotes.platform.PdfKitException
+import com.xnotes.platform.PdfOcr
+import com.xnotes.platform.PdfPageOps
 import com.xnotes.platform.PdfSource
 import com.xnotes.platform.PdfTextStyle
 import com.xnotes.ui.theme.LocalPalette
@@ -112,6 +114,9 @@ private class PdfEditModel(val document: Document, val file: File, val pdfPage: 
 
     /** Areas marked for redaction, `[x0, y0, x1, y1]` in PDF user space. */
     val marks = mutableStateListOf<DoubleArray>()
+
+    /** The areas each engine edit redacted, empty for a text or font edit, in order: undo takes the last off. */
+    val redacted = ArrayList<List<DoubleArray>>()
 
     /** A font added for this page, drawn into the next rewrite. */
     var fontResource by mutableStateOf<String?>(null)
@@ -183,6 +188,11 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
             model.message = context.getString(R.string.pdf_edit_save_failed)
         } catch (e: OutOfMemoryError) {
             model.message = context.getString(R.string.pdf_edit_failed, "Out of memory")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // A reply in an unexpected shape, or a font the picker could not read, is shown, never a crash.
+            model.message = context.getString(R.string.pdf_edit_failed, e.message ?: e.javaClass.simpleName)
         } finally {
             model.busy = false
         }
@@ -217,6 +227,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
             val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@launchEdit
             model.fontResource = model.kit?.addFont(pdfPage, bytes) ?: return@launchEdit
             model.edits++
+            model.redacted.add(emptyList())
             model.message = context.getString(R.string.pdf_edit_font_added, uri.lastPathSegment.orEmpty().substringAfterLast('/'))
         }
     }
@@ -228,6 +239,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
             val kit = model.kit
             val revision = model.openedRevision
             if (model.edits == 0 || kit == null || revision == null) return@TopRow close()
+            val keys = redactedPageKeys(model.document, pdfPage)
             launchEdit {
                 val bytes = kit.save()
                 currentCoroutineContext().ensureActive()
@@ -235,25 +247,44 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
                     throw PdfKitException(context.getString(R.string.pdf_edit_changed))
                 }
                 if (kit.needsFullSave()) {
+                    // The marks, comments and boxes over the redacted areas go with the text, and so
+                    // do the words OCR read from the file before.
+                    val areas = editor.redactedDisplayAreas(keys, model.redacted.flatten())
+                    val oldKey = runCatching { PdfPageOps.contentHash(file) }.getOrNull()
                     val redacted = File.createTempFile("redacted-", ".pdf", file.parentFile)
                     var adopted = false
                     try {
                         redacted.writeBytes(bytes)
                         withContext(Dispatchers.Main) {
-                            adopted = editor.adoptRedactedPdf(model.document, file, revision, redacted)
+                            val doc = model.document
+                            if (editor.state.document !== doc || doc.pdfFile != file || PdfFileStamp.of(file) != revision) {
+                                throw PdfKitException(context.getString(R.string.pdf_edit_changed))
+                            }
+                            editor.scrubRedacted(doc, areas)
+                            adopted = editor.adoptRedactedPdf(doc, file, revision, redacted)
                             if (!adopted) throw PdfKitException(context.getString(R.string.pdf_edit_changed))
                             close()
                         }
                     } finally {
                         if (!adopted) redacted.delete()
                     }
+                    oldKey?.let { runCatching { PdfOcr(context.applicationContext).forget(it) } }
                     return@launchEdit
                 }
-                if (!editor.writeEditedPdf(file, revision, bytes)) {
-                    throw IOException("PDF replacement failed")
+                // A text edit is one undo step, kept as copies of the PDF before and after it.
+                val step = synchronized(PdfFileWrites.lock) {
+                    if (editor.state.document.pdfFile != file || PdfFileStamp.of(file) != revision) {
+                        throw PdfKitException(context.getString(R.string.pdf_edit_changed))
+                    }
+                    val made = PdfFileWrites.rewriteStep(editor, file, bytes) { f, op -> PdfFileWrites.step(editor, f, {}, op) }
+                    if (!PdfFileWrites.replace(file, bytes)) throw IOException("PDF replacement failed")
+                    made
                 }
                 withContext(Dispatchers.Main) {
-                    if (editor.state.document.pdfFile == file) editor.pdfReplaced()
+                    if (editor.state.document.pdfFile == file) {
+                        editor.history.push(step)
+                        editor.pdfReplaced()
+                    }
                     close()
                 }
             }
@@ -261,6 +292,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
             launchEdit {
                 if (model.kit?.undo() == true) {
                     model.edits--
+                    if (model.redacted.isNotEmpty()) model.redacted.removeAt(model.redacted.size - 1)
                     model.fontResource = null
                     model.refresh(context.cacheDir)
                     model.message = null
@@ -288,6 +320,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
                     val kit = model.kit ?: return@launchEdit
                     val substituted = kit.edit(pdfPage, index, text, style)
                     model.edits++
+                    model.redacted.add(emptyList())
                     model.message = substituted?.let { context.getString(R.string.pdf_edit_substituted, it) }
                     model.refresh(context.cacheDir)
                 }
@@ -309,6 +342,7 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
                         val report = kit.redact(pdfPage, marks)
                         model.marks.clear()
                         model.edits++
+                        model.redacted.add(marks)
                         model.message = context.getString(R.string.pdf_edit_redacted, report.glyphs, report.images, report.paths)
                         model.refresh(context.cacheDir)
                     }
