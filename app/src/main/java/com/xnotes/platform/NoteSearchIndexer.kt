@@ -242,7 +242,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
 
     private fun pdfPages(file: File): List<NoteText> = PdfiumDocument.open(file).use { pdf ->
         val ocr = PdfOcr(context)
-        val cached = if (PdfOcr.dir(context).list().isNullOrEmpty()) emptyList() else {
+        val cached = if (PdfOcr.folder(context).list().isNullOrEmpty()) emptyList() else {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input ->
                 val bytes = ByteArray(64 * 1024)

@@ -25,7 +25,7 @@ data class OcrWord(val text: String, val left: Float, val top: Float, val right:
  * stays byte-for-byte as the user had it and nothing is read twice.
  */
 class PdfOcr(private val context: Context) {
-    private val dir = dir(context).apply { mkdirs() }
+    private val dir = folder(context).apply { mkdirs() }
 
     /** True when the engine is built in and the models were packed into the app. */
     fun available(): Boolean = PdfKit.available && modelsPacked()
@@ -180,7 +180,7 @@ class PdfOcr(private val context: Context) {
 
     companion object {
         /** Where the words are kept: private, and left out of backups, since they are a document's text. */
-        fun dir(context: Context): File = File(context.noBackupFilesDir, "ocr")
+        fun folder(context: Context): File = File(context.noBackupFilesDir, "ocr")
 
         private val engineLock = ReentrantLock()
         private val cacheLock = Any()

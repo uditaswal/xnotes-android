@@ -159,7 +159,7 @@ internal object OcrProbe {
     /** IO. Looks for words kept from an earlier run, else judges whether the PDF is scanned. */
     fun look(context: android.content.Context, file: File, src: com.xnotes.platform.PdfSource): OcrFound? {
         val ocr = PdfOcr(context)
-        val kept = !PdfOcr.dir(context).list().isNullOrEmpty()
+        val kept = !PdfOcr.folder(context).list().isNullOrEmpty()
         val key by lazy { PdfPageOps.contentHash(file) }
         if (kept) ocr.cached(key)?.takeIf { p -> p.any { it.isNotEmpty() } }?.let { return OcrFound(it, false) }
         if (!ocr.available()) return null
