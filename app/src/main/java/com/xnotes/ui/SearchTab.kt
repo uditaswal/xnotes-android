@@ -86,10 +86,12 @@ internal fun SearchTab(editor: Editor) {
     }
     val focusManager = LocalFocusManager.current
     val results = editor.searchResults
+    var replaceOpen by remember(editor) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
-        QueryField(editor)
+        QueryField(editor, onReplace = if (editor.readOnly) null else {
+            { focusManager.clearFocus(); replaceOpen = true }
+        })
         QueryBar(editor, results)
-        if (!editor.readOnly) NoteReplaceControls(editor, results)
         Progress(results)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
@@ -99,10 +101,11 @@ internal fun SearchTab(editor: Editor) {
             }
         }
     }
+    if (replaceOpen && !editor.readOnly) NoteReplaceControls(editor, results) { replaceOpen = false }
 }
 
 @Composable
-private fun QueryField(editor: Editor) {
+private fun QueryField(editor: Editor, onReplace: (() -> Unit)?) {
     val palette = LocalPalette.current
     val focus = remember { FocusRequester() }
     // The last query comes back selected, so typing replaces it.
@@ -110,6 +113,9 @@ private fun QueryField(editor: Editor) {
     LaunchedEffect(editor.searchFocusTick) {
         runCatching { focus.requestFocus() }
         field = field.copy(selection = TextRange(0, field.text.length))
+    }
+    LaunchedEffect(editor.searchQuery) {
+        if (field.text != editor.searchQuery) field = TextFieldValue(editor.searchQuery, TextRange(editor.searchQuery.length))
     }
     DisposableEffect(editor) { onDispose { editor.panelFieldFocused = false } }
     Row(
@@ -155,6 +161,14 @@ private fun QueryField(editor: Editor) {
                         }
                     },
             )
+        }
+        if (onReplace != null) {
+            val label = stringResource(R.string.find_replace_show)
+            Tooltip(label) {
+                IconButton(onClick = onReplace, modifier = Modifier.size(32.dp)) {
+                    Icon(XnotesIcons.edit, label, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(16.dp))
+                }
+            }
         }
         if (field.text.isNotEmpty()) {
             Tooltip(stringResource(R.string.clear_search)) {

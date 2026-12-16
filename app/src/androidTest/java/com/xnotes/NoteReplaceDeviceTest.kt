@@ -1,6 +1,9 @@
 package com.xnotes
 
 import android.net.Uri
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,8 +38,8 @@ class NoteReplaceDeviceTest {
         ui.waitUntil(10_000) { ui.runOnIdle { editor.openIsMarkdown } }
         ui.onNodeWithContentDescription(find).performClick()
         ui.onNodeWithTag("find-query").performTextReplacement("cafe")
-        ui.onNodeWithText(activity.getString(R.string.find_replace_show)).performClick()
-        ui.onNodeWithTag("replace-with").performTextReplacement("tea")
+        ui.onNodeWithContentDescription(activity.getString(R.string.find_replace_show)).performClick()
+        ui.onNode(hasAnyAncestor(hasTestTag("replace-with")) and hasSetTextAction()).performTextReplacement("tea")
         ui.waitUntil(10_000) { ui.runOnIdle { editor.searchResults?.count == 2 } }
         ui.onNodeWithText(activity.getString(R.string.find_replace_all)).performClick()
         val expected = activity.getString(R.string.find_replace_result, 2, 0)

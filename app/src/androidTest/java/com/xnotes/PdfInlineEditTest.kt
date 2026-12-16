@@ -3,6 +3,9 @@ package com.xnotes
 import android.net.Uri
 import android.os.SystemClock
 import android.view.MotionEvent
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -115,8 +118,8 @@ class PdfInlineEditTest {
         }
         tapToolbar(R.string.search)
         ui.onNodeWithTag("find-query").performTextReplacement("Hello")
-        ui.onNodeWithText(ui.activity.getString(R.string.find_replace_show)).performClick()
-        ui.onNodeWithTag("replace-with").performTextReplacement("Goodbye")
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.find_replace_show)).performClick()
+        ui.onNode(hasAnyAncestor(hasTestTag("replace-with")) and hasSetTextAction()).performTextReplacement("Goodbye")
         ui.waitUntil(20_000) { ui.runOnIdle { editor.searchResults?.done == true } }
         ui.onNodeWithText(ui.activity.getString(R.string.find_replace_all)).performClick()
 
