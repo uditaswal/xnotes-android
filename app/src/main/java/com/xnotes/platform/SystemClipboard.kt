@@ -19,6 +19,17 @@ object SystemClipboard {
     /** Whether the clip declares text, asked as cheaply as [hasImage]. */
     fun hasText(context: Context): Boolean = manager(context)?.primaryClipDescription?.hasMimeType("text/*") == true
 
+    /**
+     * The clip's text, or null. A clip that is only an address is read only when it is another
+     * app's content, never a `file:` path or the app's own notes (see [clipImageUri]).
+     */
+    fun text(context: Context): String? {
+        val clip = manager(context)?.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
+        val item = clip.getItemAt(0)
+        if (item.text == null && item.uri?.isIncomingDocument(context) == false) return null
+        return item.coerceToText(context)?.toString()?.takeIf { it.isNotEmpty() }
+    }
+
     /** SVG markup sitting on the clipboard as plain text (copied source), as insertable bytes. */
     private fun svgBytes(clip: android.content.ClipData): ByteArray? {
         val text = clip.getItemAt(0).text?.toString() ?: return null
@@ -39,10 +50,26 @@ object SystemClipboard {
         true
     }.getOrDefault(false)
 
+    /**
+     * The clip's image address when it may be read: another app's content, or the capture [putImage]
+     * made. Any other address (a `file:` path, the app's own notes or files) is refused, so a
+     * planted clip cannot make the app read its private files on another app's behalf.
+     */
+    private fun clipImageUri(context: Context, clip: android.content.ClipData): android.net.Uri? {
+        val uri = clip.getItemAt(0).uri?.takeIf { clip.description.hasMimeType("image/*") } ?: return null
+        if (uri.isIncomingDocument(context)) return uri
+        val own = runCatching {
+            androidx.core.content.FileProvider.getUriForFile(
+                context, "${context.packageName}.fileprovider", java.io.File(java.io.File(context.cacheDir, "clipboard"), "capture.png"),
+            )
+        }.getOrNull()
+        return uri.takeIf { it == own }
+    }
+
     /** Open the declared image or copied SVG for an off-thread import. */
     fun openImage(context: Context): java.io.InputStream? {
         val clip = manager(context)?.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
-        val uri = clip.getItemAt(0).uri?.takeIf { clip.description.hasMimeType("image/*") }
+        val uri = clipImageUri(context, clip)
         return uri?.let { runCatching { context.contentResolver.openInputStream(it) }.getOrNull() }
             ?: svgBytes(clip)?.inputStream()
     }
@@ -50,7 +77,7 @@ object SystemClipboard {
     /** The declared image's bytes, or copied SVG source. Reads from the app that copied it, so never call it on the main thread. */
     fun imageBytes(context: Context): ByteArray? {
         val clip = manager(context)?.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
-        val uri = clip.getItemAt(0).uri?.takeIf { clip.description.hasMimeType("image/*") }
+        val uri = clipImageUri(context, clip)
         if (uri != null) {
             runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
                 .getOrNull()

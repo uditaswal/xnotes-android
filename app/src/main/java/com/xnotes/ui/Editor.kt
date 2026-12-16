@@ -1653,12 +1653,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** The clipboard's text content, or null. */
-    private fun clipboardText(): String? {
-        val cm = appContext.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-            as? android.content.ClipboardManager ?: return null
-        val clip = cm.primaryClip?.takeIf { it.itemCount > 0 } ?: return null
-        return clip.getItemAt(0).coerceToText(appContext)?.toString()?.takeIf { it.isNotEmpty() }
-    }
+    private fun clipboardText(): String? = com.xnotes.platform.SystemClipboard.text(appContext)
 
     fun clipboardHasText(): Boolean = com.xnotes.platform.SystemClipboard.hasText(appContext)
 
