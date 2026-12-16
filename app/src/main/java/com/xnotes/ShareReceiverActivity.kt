@@ -72,5 +72,5 @@ class ShareReceiverActivity : ComponentActivity() {
     }
 
     // The editor opens the file through the same one-time link the home-screen widget uses.
-    private fun openIntent(uri: android.net.Uri): Intent = StickyWidgetProvider.quickSaved(this, uri)
+    private fun openIntent(uri: android.net.Uri): Intent = StickyWidgetProvider.shareSaved(this, uri)
 }

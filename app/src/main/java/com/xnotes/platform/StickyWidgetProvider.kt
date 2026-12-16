@@ -59,6 +59,8 @@ open class StickyWidgetProvider : AppWidgetProvider() {
         private const val PIN_COLOR = "pin_color"
         private const val QUICK_URI = "quick_uri"
         private const val QUICK_TOKEN = "quick_token"
+        private const val SHARED_URI = "shared_uri"
+        private const val SHARED_TOKEN = "shared_token"
         private val pinLock = Any()
 
         private fun store(context: Context): SharedPreferences = context.getSharedPreferences("sticky_widget", Context.MODE_PRIVATE)
@@ -148,6 +150,7 @@ open class StickyWidgetProvider : AppWidgetProvider() {
                     StickyWidgetLink(uri, prefs.getString(PIN_ID, null), prefs.getInt(PIN_PAGE, -1).takeIf { it >= 0 })
                 }
                 prefs.getString(QUICK_TOKEN, null) -> prefs.getString(QUICK_URI, null)?.let { StickyWidgetLink(it) }
+                prefs.getString(SHARED_TOKEN, null) -> prefs.getString(SHARED_URI, null)?.let { StickyWidgetLink(it) }
                 else -> null
             }
         }
@@ -156,6 +159,16 @@ open class StickyWidgetProvider : AppWidgetProvider() {
             val token = UUID.randomUUID().toString()
             store(context).edit().putString(QUICK_TOKEN, token).putString(QUICK_URI, uri.toString()).apply()
             refresh(context)
+            openIntent(context, token)
+        }
+
+        /**
+         * The one-time link the share sheet opens its saved file through. It has a slot of its own, so
+         * a share never takes over the widget's quick-open pad and the widget is left as it was.
+         */
+        internal fun shareSaved(context: Context, uri: Uri): Intent = synchronized(pinLock) {
+            val token = UUID.randomUUID().toString()
+            store(context).edit().putString(SHARED_TOKEN, token).putString(SHARED_URI, uri.toString()).apply()
             openIntent(context, token)
         }
 
