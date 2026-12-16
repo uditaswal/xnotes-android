@@ -28,7 +28,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,7 +63,10 @@ import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun TypedNotePane(
@@ -212,15 +216,24 @@ private fun TypedNoteHeader(editor: Editor) {
     val palette = LocalPalette.current
     val doc = editor.state.document
     val version = editor.contentVersion
-    val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val title = editor.shownTitle
     var draft by remember(title) { mutableStateOf(title) }
     var editing by remember { mutableStateOf(false) }
     val titleLabel = stringResource(R.string.typed_note_title)
-    val words = remember(version) { typedNoteWordCount(doc.flow) }
+    // A full count is a pass over the whole note, so typing waits for a pause before it is redone.
+    var words by remember(doc) { mutableStateOf(typedNoteWordCount(doc.flow)) }
+    LaunchedEffect(doc, version) {
+        delay(300)
+        words = typedNoteWordCount(doc.flow)
+    }
     val count = pluralStringResource(R.plurals.typed_note_word_count, words, words)
-    val date = remember(doc.created) { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(doc.created ?: System.currentTimeMillis())) }
+    // A typed note keeps no creation time of its own, so the file's last change stands in, never today.
+    val stamp by produceState<Long?>(doc.created, doc, doc.path) {
+        val uri = doc.path
+        if (value == null && uri != null) value = withContext(Dispatchers.IO) { editor.lastModifiedOf(uri) }
+    }
+    val date = remember(stamp) { stamp?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) } }
     val titleStyle = TextStyle(color = palette.text.toComposeColor(), fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
     Column(Modifier.fillMaxWidth().padding(horizontal = TYPED_NOTE_GUTTER_DP.dp).padding(top = 8.dp, bottom = 8.dp)) {
         BasicTextField(
@@ -245,22 +258,48 @@ private fun TypedNoteHeader(editor: Editor) {
                     } else if (!event.isFocused && editing && draft != title) {
                         val next = draft.trim()
                         if (next.isEmpty()) draft = title
-                        else scope.launch {
-                            editor.noteWriteJob?.join()
-                            if (editor.state.document === doc && !editor.renameCurrentDocument(next)) {
-                                draft = title
-                                editor.say(editor.string(R.string.err_rename_note))
-                            }
-                        }
+                        else editor.renameTypedNote(doc, next) { draft = title }
                     }
                     editing = event.isFocused
                 },
         )
         Text(
-            stringResource(R.string.typed_note_metadata, date, count),
+            if (date == null) count else stringResource(R.string.typed_note_metadata, date, count),
             color = palette.textDim.toComposeColor(),
             fontSize = 13.sp,
             modifier = Modifier.padding(top = 5.dp),
         )
     }
 }
+
+/**
+ * Renames the typed note [doc] to [next], once its pending save is out. It runs in the editor's own scope, not
+ * the header's: leaving the note disposes the header the same frame its title field loses focus, and the
+ * rename must not be cancelled with it. A note that is no longer open is renamed by its file. Main thread.
+ */
+private fun Editor.renameTypedNote(doc: com.xnotes.core.model.Document, next: String, onFailed: () -> Unit) {
+    val uri = doc.path
+    autosaveScope.launch {
+        awaitNoteWrite()
+        val ok = when {
+            state.document === doc -> renameCurrentDocument(next)
+            uri != null && doc.path == uri -> renameDocument(
+                uri, com.xnotes.core.util.DocumentKind.withSuffix(
+                    com.xnotes.core.util.DocumentKind.stripSuffix(next), com.xnotes.core.util.DocumentKind.MARKDOWN,
+                ),
+            )
+            else -> true
+        }
+        if (!ok) {
+            onFailed()
+            say(string(R.string.err_rename_note))
+        }
+    }
+}
+
+/** When the file at [uri] last changed, or null when the provider does not say. IO. */
+private fun Editor.lastModifiedOf(uri: String): Long? = runCatching {
+    appContext.contentResolver.query(
+        android.net.Uri.parse(uri), arrayOf(android.provider.DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null,
+    )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0).takeIf { it > 0 } else null }
+}.getOrNull()
