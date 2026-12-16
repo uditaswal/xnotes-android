@@ -78,7 +78,9 @@ class CommentsDeviceTest {
         assertEquals(2, threads(editor).single().content.messages.size)
 
         val target = File(ui.activity.cacheDir, "comments.xnote").also { it.delete() }
-        ui.runOnIdle { target.outputStream().use { editor.save(it, Uri.fromFile(target).toString(), target.name) } }
+        val saved = java.util.concurrent.CountDownLatch(1)
+        ui.runOnIdle { editor.saveAs(Uri.fromFile(target).toString(), target.name) { saved.countDown() } }
+        check(saved.await(30, java.util.concurrent.TimeUnit.SECONDS)) { "the save did not finish" }
         ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
         ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { threads(editor).size == 1 } }
         ui.runOnIdle { editor.comments.open = null }

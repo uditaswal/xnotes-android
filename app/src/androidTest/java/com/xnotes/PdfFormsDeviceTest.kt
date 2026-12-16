@@ -66,7 +66,9 @@ class PdfFormsDeviceTest {
 
         // Saved as a note and opened again, the values are still in its PDF and shown.
         val target = File(ui.activity.cacheDir, "form-filled.xnote").also { it.delete() }
-        ui.runOnIdle { target.outputStream().use { editor.save(it, Uri.fromFile(target).toString(), target.name) } }
+        val saved = java.util.concurrent.CountDownLatch(1)
+        ui.runOnIdle { editor.saveAs(Uri.fromFile(target).toString(), target.name) { saved.countDown() } }
+        check(saved.await(30, java.util.concurrent.TimeUnit.SECONDS)) { "the save did not finish" }
         ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
         ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.state.document.path == Uri.fromFile(target).toString() && editor.hasPdf } }
         assertEquals("Udit Aswal", fieldValue(editor, "name"))

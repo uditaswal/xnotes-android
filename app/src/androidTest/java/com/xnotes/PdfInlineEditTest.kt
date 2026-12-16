@@ -59,7 +59,9 @@ class PdfInlineEditTest {
 
         // Saved as a note and opened again, the edit is still in its PDF.
         val target = ui.activity.targetFile("inline-edit.xnote")
-        ui.runOnIdle { target.outputStream().use { editor.save(it, Uri.fromFile(target).toString(), target.name) } }
+        val saved = java.util.concurrent.CountDownLatch(1)
+        ui.runOnIdle { editor.saveAs(Uri.fromFile(target).toString(), target.name) { saved.countDown() } }
+        check(saved.await(30, java.util.concurrent.TimeUnit.SECONDS)) { "the save did not finish" }
         ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
         ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.state.document.path == Uri.fromFile(target).toString() && editor.hasPdf } }
         ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("X") }

@@ -46,7 +46,9 @@ class StickyDeviceTest {
 
         // Saved and opened again, the tab is still there.
         val target = File(ui.activity.cacheDir, "sticky.xnote").also { it.delete() }
-        ui.runOnIdle { target.outputStream().use { editor.save(it, Uri.fromFile(target).toString(), target.name) } }
+        val saved = java.util.concurrent.CountDownLatch(1)
+        ui.runOnIdle { editor.saveAs(Uri.fromFile(target).toString(), target.name) { saved.countDown() } }
+        check(saved.await(30, java.util.concurrent.TimeUnit.SECONDS)) { "the save did not finish" }
         ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-flag").fetchSemanticsNodes().isNotEmpty() }
 
