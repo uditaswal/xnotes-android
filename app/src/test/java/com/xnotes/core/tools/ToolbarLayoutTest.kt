@@ -18,8 +18,8 @@ class ToolbarLayoutTest {
         assertEquals(listOf(ToolbarItem.HOME), d.sections[0].entries.map { it.item })
         assertEquals(
             listOf(
-                ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
-                ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
+                ToolbarItem.PEN, ToolbarItem.HIGHLIGHTER, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY,
+                ToolbarItem.SPEED, ToolbarItem.TAPER, ToolbarItem.ERASER,
             ),
             d.sections[2].entries.map { it.item },
         )
@@ -41,6 +41,16 @@ class ToolbarLayoutTest {
         val old = ToolbarLayout.DEFAULT.toRaw().map { section -> section.filterNot { it.first == ToolbarItem.BOOKMARKS.id } }
         val migrated = ToolbarLayout.fromRaw(old).sections[1].entries.map { it.item }
         assertEquals(default, migrated)
+    }
+
+    @Test fun highlighterFollowsPenInBothDefaultsWithoutChangingStoredLayouts() {
+        for (layout in listOf(ToolbarLayout.DEFAULT, ToolbarLayout.CANVAS_DEFAULT)) {
+            val items = layout.items()
+            assertEquals(items.indexOf(ToolbarItem.PEN) + 1, items.indexOf(ToolbarItem.HIGHLIGHTER))
+        }
+        val custom = ToolbarLayout(listOf(sec(ToolbarItem.HIGHLIGHTER, ToolbarItem.PEN)))
+        val restored = ToolbarLayout.fromRaw(custom.toRaw())
+        assertEquals(listOf(ToolbarItem.HIGHLIGHTER, ToolbarItem.PEN), restored.sections.first().entries.map { it.item })
     }
 
     @Test fun defaultContainsEveryItemOnce() {

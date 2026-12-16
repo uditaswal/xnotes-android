@@ -7,7 +7,7 @@ import org.junit.Test
 class ReadAloudReachabilityTest {
     @Test fun theToolTrayCanHoldAReadAloudCellThatStartsAndStopsIt() {
         assertTrue(Reachability.mentions("Tray.kt", "READ_ALOUD(\"read_aloud\")"))
-        assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.READ_ALOUD -> Cell("))
+        assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.READ_ALOUD -> if (ReadAloud.active) ReadAloud.stop() else ReadAloud.start(editor)"))
         assertTrue(Reachability.mentions("TrayBar.kt", "ReadAloud.start(editor)"))
         assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.READ_ALOUD -> XnotesIcons.speaker"))
         assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.READ_ALOUD -> R.string.read_aloud"))

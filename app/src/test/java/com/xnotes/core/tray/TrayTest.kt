@@ -16,6 +16,14 @@ class TrayTest {
         assertEquals(listOf(TrayItem.CLOCK), TrayItem.toggle(items, TrayItem.TIMER))
     }
 
+    @Test fun moreOffersEveryUnpinnedActionInSettingsOrder() {
+        val pinned = listOf(TrayItem.CLOCK, TrayItem.FILES)
+        val more = TrayItem.unpinned(pinned)
+        assertEquals(TrayItem.entries.filter { it !in pinned }, more)
+        assertTrue(TrayItem.unpinned(emptyList()).containsAll(TrayItem.entries))
+        assertTrue(TrayItem.unpinned(TrayItem.entries).isEmpty())
+    }
+
     @Test fun aTimerRunsOutByTheWallClockEvenUnwatched() {
         val c = Countdown().withSet(5 * MINUTE_MS).start(t0)
         assertEquals(Run.RUNNING, c.settle(t0 + 4 * MINUTE_MS).run)

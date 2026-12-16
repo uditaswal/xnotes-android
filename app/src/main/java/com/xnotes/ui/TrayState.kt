@@ -57,21 +57,9 @@ class Tray internal constructor(private val store: JsonStore) {
 
     fun has(item: TrayItem): Boolean = item in items
 
-    /** Ticked or unticked in the + menu; an item taken away stops whatever it was doing. */
+    /** Changes top-bar visibility without stopping the action. */
     fun toggle(item: TrayItem) {
-        val leaving = item in items
         items = TrayItem.toggle(items, item)
-        if (!leaving) return
-        when (item) {
-            TrayItem.TIMER -> timer = timer.reset()
-            TrayItem.POMODORO -> pomodoro = pomodoro.reset()
-            TrayItem.STOPWATCH -> stopwatch = stopwatch.reset()
-            TrayItem.HIDE_TOOLBAR -> toolbarHidden = false
-            TrayItem.PREFERENCES -> preferencesOpen = false
-            TrayItem.FILES -> filesOpen = false
-            TrayItem.READ_ALOUD -> ReadAloud.stop()
-            TrayItem.CLOCK, TrayItem.CALENDAR -> Unit
-        }
     }
 
     /** Reads the clock, and lets a timer that has run out say so. */
@@ -83,9 +71,8 @@ class Tray internal constructor(private val store: JsonStore) {
 
     /** Something on show moves each second, rather than each minute. */
     val busy: Boolean
-        get() = (has(TrayItem.TIMER) && (timer.run == Run.RUNNING || timer.span.blinking(now))) ||
-            (has(TrayItem.POMODORO) && (pomodoro.run == Run.RUNNING || pomodoro.span.blinking(now))) ||
-            (has(TrayItem.STOPWATCH) && stopwatch.run == Run.RUNNING)
+        get() = timer.run == Run.RUNNING || timer.span.blinking(now) ||
+            pomodoro.run == Run.RUNNING || pomodoro.span.blinking(now) || stopwatch.run == Run.RUNNING
 
     private inline fun act(change: (Long) -> Unit) {
         val at = System.currentTimeMillis()
@@ -154,7 +141,7 @@ class Tray internal constructor(private val store: JsonStore) {
             val stored = (0 until a.length()).mapNotNull { TrayItem.of(a.optString(it)) }
             items = TrayItem.migrate(stored, filesOffered = o.optBoolean(FILES_OFFERED, false))
         }
-        toolbarHidden = o.optBoolean("toolbarHidden", false) && has(TrayItem.HIDE_TOOLBAR)
+        toolbarHidden = o.optBoolean("toolbarHidden", false)
         showBattery = o.optBoolean("battery", true)
         o.optJSONObject("timer")?.let { t ->
             val set = t.optLong("set", Countdown.DEFAULT_MS).coerceIn(Countdown.MIN_MS, Countdown.MAX_MS)

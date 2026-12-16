@@ -33,8 +33,8 @@ class DailyCalendarReachabilityTest {
 
     @Test fun theToolTrayCanHoldACalendarCellThatOpensIt() {
         assertTrue(Reachability.mentions("Tray.kt", "CALENDAR(\"calendar\")"))
-        assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.CALENDAR -> Cell("))
-        assertTrue(Reachability.mentions("TrayBar.kt", "onClick = DailyCalendar::show"))
+        assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.CALENDAR -> DailyCalendar.show()"))
+        assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.unpinned(tray.items)"))
         assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.CALENDAR -> XnotesIcons.calendar"))
         assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.CALENDAR -> R.string.calendar_title"))
     }

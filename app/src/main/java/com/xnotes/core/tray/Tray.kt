@@ -15,9 +15,12 @@ enum class TrayItem(val id: String) {
     companion object {
         fun of(id: String): TrayItem? = entries.firstOrNull { it.id == id }
 
-        /** Ticked in the + menu, an item joins at the far end from the +; unticked, it leaves. */
+        /** Ticking changes visibility in the top bar while preserving the order of other items. */
         fun toggle(items: List<TrayItem>, item: TrayItem): List<TrayItem> =
             if (item in items) items - item else listOf(item) + items
+
+        /** Actions available through More, in the same order as the visibility settings. */
+        fun unpinned(items: List<TrayItem>): List<TrayItem> = entries.filter { it !in items }
 
         /**
          * The tray as restored from disk. A tray saved before the Files entry existed ([filesOffered]

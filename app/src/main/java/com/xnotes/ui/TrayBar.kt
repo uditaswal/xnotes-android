@@ -9,6 +9,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +46,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -82,14 +86,15 @@ private val POPOVER_W = 300.dp
 /** The toolbar is put away: asked for in the tray, and only while the bar is up to bring it back. */
 internal fun toolbarAway(editor: Editor): Boolean {
     val tray = editor.tray
-    return tray.toolbarHidden && tray.has(TrayItem.HIDE_TOOLBAR) && stripShown(editor.tabs, tray)
+    return tray.toolbarHidden && stripShown(editor.tabs, tray)
 }
 
-/** The tray at the right of the top bar: the items ticked in its + menu, newest furthest from the +, then the +. */
+/** The pinned actions and the permanently available More menu at the right of the top bar. */
 @Composable
 internal fun TrayCells(editor: Editor) {
     val tray = editor.tray
-    // Each second while something on show counts or blinks, else on the minute for the clock.
+    val noFolder = stringResource(R.string.ux_files_no_folder)
+    // Hidden actions still run and can finish while the menu is closed.
     val busy = tray.busy
     LaunchedEffect(tray, busy) {
         while (true) {
@@ -99,53 +104,71 @@ internal fun TrayCells(editor: Editor) {
         }
     }
     var open by remember { mutableStateOf<TrayItem?>(null) }
-    var adding by remember { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-        for (item in tray.items) {
-            key(item) {
+    var more by remember { mutableStateOf(false) }
+    var customize by remember { mutableStateOf(false) }
+
+    fun activate(item: TrayItem) {
+        more = false
+        customize = false
+        open = null
+        when (item) {
+            TrayItem.TIMER -> if (tray.timer.run == Run.DONE) tray.resetTimer() else open = item
+            TrayItem.POMODORO -> if (tray.pomodoro.run == Run.DONE) tray.acknowledgePomodoro() else open = item
+            TrayItem.STOPWATCH, TrayItem.CLOCK -> open = item
+            TrayItem.HIDE_TOOLBAR -> tray.toggleToolbar()
+            TrayItem.FILES -> if (editor.browseRoot == null) editor.say(noFolder) else tray.filesOpen = !tray.filesOpen
+            TrayItem.CALENDAR -> DailyCalendar.show()
+            TrayItem.READ_ALOUD -> if (ReadAloud.active) ReadAloud.stop() else ReadAloud.start(editor)
+            TrayItem.PREFERENCES -> tray.preferencesOpen = true
+        }
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+        // The pinned area can scroll on a narrow screen. More stays fixed beside it.
+        Row(
+            Modifier.widthIn(max = LocalConfiguration.current.screenWidthDp.dp * 0.55f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            for (item in tray.items) key(item) {
                 when (item) {
-                    TrayItem.TIMER -> TimerCell(tray, open == item, { open = item }, { open = null })
-                    TrayItem.POMODORO -> PomodoroCell(tray, open == item, { open = item }, { open = null })
-                    TrayItem.STOPWATCH -> StopwatchCell(tray, open == item, { open = item }, { open = null })
-                    TrayItem.CLOCK -> ClockCell(tray, open == item, { open = item }, { open = null })
-                    TrayItem.HIDE_TOOLBAR -> Cell(stringResource(R.string.tray_hide_toolbar), lit = tray.toolbarHidden, onClick = tray::toggleToolbar) {
-                        CellIcon(XnotesIcons.toolbarHide, lit = tray.toolbarHidden)
-                    }
-                    TrayItem.FILES -> FilesTrayCell(editor)
-                    TrayItem.CALENDAR -> Cell(stringResource(R.string.calendar_title), lit = DailyCalendar.open, onClick = DailyCalendar::show) {
-                        CellIcon(XnotesIcons.calendar, lit = DailyCalendar.open)
-                    }
-                    TrayItem.READ_ALOUD -> Cell(
-                        stringResource(R.string.read_aloud), lit = ReadAloud.active,
-                        onClick = { if (ReadAloud.active) ReadAloud.stop() else ReadAloud.start(editor) },
-                    ) {
-                        CellIcon(XnotesIcons.speaker, lit = ReadAloud.active)
-                    }
-                    TrayItem.PREFERENCES -> Cell(stringResource(R.string.preferences), lit = tray.preferencesOpen, onClick = { tray.preferencesOpen = true }) {
-                        CellIcon(XnotesIcons.tune, lit = tray.preferencesOpen)
+                    TrayItem.TIMER -> TimerCell(tray, open == item, { activate(item) }, { open = null })
+                    TrayItem.POMODORO -> PomodoroCell(tray, open == item, { activate(item) }, { open = null })
+                    TrayItem.STOPWATCH -> StopwatchCell(tray, open == item, { activate(item) }, { open = null })
+                    TrayItem.CLOCK -> ClockCell(tray, open == item, { activate(item) }, { open = null })
+                    TrayItem.FILES -> FilesTrayCell(editor) { activate(item) }
+                    else -> Cell(trayLabel(item), lit = trayLit(tray, item), onClick = { activate(item) }) {
+                        CellIcon(trayIcon(item), lit = trayLit(tray, item))
                     }
                 }
             }
         }
-        PlusCell(tray, adding, { adding = !adding }, { adding = false })
+        MoreCell(
+            tray, more, customize, open?.takeIf { !tray.has(it) },
+            onMore = { open = null; customize = false; more = !more },
+            onDismiss = { more = false; customize = false },
+            onCustomize = { customize = true },
+            onCustomizeBack = { customize = false },
+            onAction = ::activate,
+            onCloseAction = { open = null },
+        )
     }
+}
+
+private fun trayLit(tray: Tray, item: TrayItem): Boolean = when (item) {
+    TrayItem.HIDE_TOOLBAR -> tray.toolbarHidden
+    TrayItem.FILES -> tray.filesOpen
+    TrayItem.CALENDAR -> DailyCalendar.open
+    TrayItem.READ_ALOUD -> ReadAloud.active
+    TrayItem.PREFERENCES -> tray.preferencesOpen
+    else -> false
 }
 
 /** The tray's Files entry: opens the drawer, and shows a dot while more than one tab is open. */
 @Composable
-private fun FilesTrayCell(editor: Editor) {
+private fun FilesTrayCell(editor: Editor, toggle: () -> Unit) {
     val tray = editor.tray
     val palette = LocalPalette.current
     val many = editor.tabs.strip.order.size > 1
-    // With no notes folder chosen the drawer has nothing to list, so say how to get one instead of lighting up.
-    val noFolder = stringResource(R.string.ux_files_no_folder)
-    val toggle: () -> Unit = {
-        if (editor.browseRoot == null) {
-            editor.say(noFolder)
-        } else {
-            tray.filesOpen = !tray.filesOpen
-        }
-    }
     Cell(stringResource(R.string.nav_files), lit = tray.filesOpen, onClick = toggle) {
         Box {
             CellIcon(XnotesIcons.folderTree, lit = tray.filesOpen)
@@ -165,6 +188,7 @@ private fun Cell(
     held: Boolean = false,
     onClick: () -> Unit,
     popup: @Composable () -> Unit = {},
+    modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -175,7 +199,7 @@ private fun Cell(
     }
     Box {
         Row(
-            Modifier
+            modifier
                 .height(CELL_H)
                 .widthIn(min = ICON_CELL)
                 .background(bg)
@@ -255,7 +279,7 @@ private fun TimerCell(tray: Tray, open: Boolean, onOpen: () -> Unit, onDismiss: 
     Cell(
         label,
         held = open,
-        onClick = { if (c.run == Run.DONE) tray.resetTimer() else onOpen() },
+        onClick = onOpen,
         popup = { Popover(open, onDismiss) { TimerPopover(tray, onDismiss) } },
     ) {
         when (c.run) {
@@ -282,7 +306,7 @@ private fun PomodoroCell(tray: Tray, open: Boolean, onOpen: () -> Unit, onDismis
     Cell(
         label,
         held = open,
-        onClick = { if (p.run == Run.DONE) tray.acknowledgePomodoro() else onOpen() },
+        onClick = onOpen,
         popup = { Popover(open, onDismiss) { PomodoroPopover(tray) } },
     ) {
         when (p.run) {
@@ -326,11 +350,7 @@ private fun ClockCell(tray: Tray, open: Boolean, onOpen: () -> Unit, onDismiss: 
     val label = if (level != null) stringResource(R.string.tray_cell, time, stringResource(R.string.tray_battery, level)) else time
     Cell(label, held = open, onClick = onOpen, popup = {
         Popover(open, onDismiss, width = null) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.tray_show_battery)) },
-                onClick = tray::toggleBattery,
-                trailingIcon = { RowCheck(tray.showBattery) },
-            )
+            ClockOptions(tray)
         }
     }) {
         Text(time, style = DIGITS, color = dim, maxLines = 1, softWrap = false)
@@ -367,24 +387,72 @@ private fun BatteryGlyph(level: Int, color: Color) {
     }
 }
 
-/** The +: a check per item, ticked to put it in the tray. It stays open so several can be ticked in a row. */
 @Composable
-private fun PlusCell(tray: Tray, open: Boolean, onToggle: () -> Unit, onDismiss: () -> Unit) {
+private fun ClockOptions(tray: Tray) {
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.tray_show_battery)) },
+        onClick = tray::toggleBattery,
+        trailingIcon = { RowCheck(tray.showBattery) },
+    )
+}
+
+/** More opens unpinned actions or the visibility settings. Controls use the same popovers as pinned cells. */
+@Composable
+private fun MoreCell(
+    tray: Tray,
+    more: Boolean,
+    customize: Boolean,
+    action: TrayItem?,
+    onMore: () -> Unit,
+    onDismiss: () -> Unit,
+    onCustomize: () -> Unit,
+    onCustomizeBack: () -> Unit,
+    onAction: (TrayItem) -> Unit,
+    onCloseAction: () -> Unit,
+) {
     val palette = LocalPalette.current
-    Cell(stringResource(R.string.tray_add), held = open, onClick = onToggle, popup = {
-        DropdownMenu(expanded = open, onDismissRequest = onDismiss) {
-            for (item in TrayItem.entries) {
-                if (item == TrayItem.HIDE_TOOLBAR) MenuDivider()
+    Cell(stringResource(R.string.more), held = more || action != null, onClick = onMore, modifier = Modifier.testTag("tray-more"), popup = {
+        DropdownMenu(expanded = more, onDismissRequest = onDismiss) {
+            if (customize) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.back)) }, onClick = { onCustomizeBack() })
+                for (item in TrayItem.entries) {
+                    if (item == TrayItem.HIDE_TOOLBAR) MenuDivider()
+                    DropdownMenuItem(
+                        text = { Text(trayLabel(item)) },
+                        onClick = { tray.toggle(item) },
+                        leadingIcon = { Icon(trayIcon(item), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = { RowCheck(tray.has(item)) },
+                    )
+                }
+            } else {
+                for (item in TrayItem.unpinned(tray.items)) {
+                    DropdownMenuItem(
+                        text = { Text(trayLabel(item)) },
+                        onClick = { onAction(item) },
+                        leadingIcon = { Icon(trayIcon(item), contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    )
+                }
+                MenuDivider()
                 DropdownMenuItem(
-                    text = { Text(trayLabel(item)) },
-                    onClick = { tray.toggle(item) },
-                    leadingIcon = { Icon(trayIcon(item), contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    trailingIcon = { RowCheck(tray.has(item)) },
+                    text = { Text(stringResource(R.string.tray_customize)) },
+                    onClick = onCustomize,
+                    leadingIcon = { Icon(XnotesIcons.tune, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 )
             }
         }
+        if (action != null) {
+            Popover(true, onCloseAction, width = if (action == TrayItem.CLOCK) null else POPOVER_W) {
+                when (action) {
+                    TrayItem.TIMER -> TimerPopover(tray, onCloseAction)
+                    TrayItem.POMODORO -> PomodoroPopover(tray)
+                    TrayItem.STOPWATCH -> StopwatchPopover(tray)
+                    TrayItem.CLOCK -> ClockOptions(tray)
+                    else -> Unit
+                }
+            }
+        }
     }) {
-        Icon(XnotesIcons.plus, contentDescription = null, tint = (if (open) palette.text else palette.textDim).toComposeColor(), modifier = Modifier.size(16.dp))
+        Icon(XnotesIcons.more, contentDescription = null, tint = (if (more) palette.text else palette.textDim).toComposeColor(), modifier = Modifier.size(16.dp))
     }
 }
 

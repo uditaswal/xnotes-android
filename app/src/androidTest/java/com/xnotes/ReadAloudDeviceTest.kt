@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -76,12 +77,26 @@ class ReadAloudDeviceTest {
             ActivityScenario.launch(EditorActivity::class.java).use {
                 compose.waitUntil(10_000) { compose.onAllNodesWithText("read-aloud").fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText("read-aloud").performClick()
-                val add = context.getString(R.string.tray_add)
-                compose.waitUntil(15_000) { compose.onAllNodesWithContentDescriptionOrEmpty(add) }
-                compose.onNodeWithContentDescription(add).performClick()
-                compose.onNodeWithText(context.getString(R.string.read_aloud)).performClick()
+                // Timer controls stay available while its top-bar cell is unpinned.
+                compose.onNodeWithTag("tray-more").performClick()
+                compose.onNodeWithText(context.getString(R.string.tray_timer)).performScrollTo().performClick()
+                compose.onNodeWithText(context.getString(R.string.tray_start)).performClick()
+                compose.onNodeWithTag("tray-more").performClick()
+                compose.onNodeWithText(context.getString(R.string.tray_customize)).performScrollTo().performClick()
+                compose.onNodeWithText(context.getString(R.string.tray_timer)).performScrollTo().performClick()
+                compose.onNodeWithText(context.getString(R.string.back)).performClick()
+                compose.onNodeWithText(context.getString(R.string.tray_customize)).performScrollTo().performClick()
+                compose.onNodeWithText(context.getString(R.string.tray_timer)).performScrollTo().performClick()
+                compose.onNodeWithText(context.getString(R.string.back)).performClick()
                 Espresso.pressBack()
-                compose.onNodeWithContentDescription(context.getString(R.string.read_aloud)).performClick()
+                compose.onNodeWithTag("tray-more").performClick()
+                compose.onNodeWithText(context.getString(R.string.tray_timer)).performScrollTo().performClick()
+                compose.onNodeWithText(context.getString(R.string.tray_pause)).assertExists()
+                compose.onNodeWithContentDescription(context.getString(R.string.reset)).performClick()
+
+                compose.onNodeWithTag("tray-more").performClick()
+                compose.onNodeWithText(context.getString(R.string.read_aloud)).performScrollTo().performClick()
+
 
                 compose.waitUntil(15_000) { compose.onAllNodesWithTag("read-aloud-sentence").fetchSemanticsNodes().isNotEmpty() }
                 compose.waitUntil(15_000) { engine.said.size >= 2 }
@@ -107,6 +122,4 @@ class ReadAloudDeviceTest {
         }
     }
 
-    private fun androidx.compose.ui.test.junit4.ComposeTestRule.onAllNodesWithContentDescriptionOrEmpty(text: String): Boolean =
-        onAllNodes(androidx.compose.ui.test.hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
 }
