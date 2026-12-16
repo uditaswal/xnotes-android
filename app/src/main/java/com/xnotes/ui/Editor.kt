@@ -4802,25 +4802,61 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun exportMemory(): com.tom_roush.pdfbox.io.MemoryUsageSetting =
         com.tom_roush.pdfbox.io.MemoryUsageSetting.setupMixed(32L * 1024 * 1024).setTempDir(appContext.cacheDir)
 
-    fun save(output: OutputStream, uri: String, name: String? = null) {
-        try {
-            synchronized(saveLock) {
-                val doc = state.document
-                if (doc.markdownSource != null) {
-                    val text = requireNotNull(markdownText(doc))
-                    output.write(text.toByteArray(Charsets.UTF_8))
-                    doc.markdownSource?.rememberSaved(MarkdownSource(text))
-                } else codec.write(doc, output)
+    /**
+     * Save as: write the current note to the new file at [uri], named [name], and follow it there.
+     * The bytes are encoded into a private temp on IO first and only then copied over, so a failed
+     * encode never leaves the chosen file empty, and a provider that hands out no stream counts as a
+     * failure. [onDone] hears, on the main thread, whether the note landed; only then may a caller
+     * go on to an action that drops the document.
+     */
+    fun saveAs(uri: String, name: String?, onDone: (Boolean) -> Unit) {
+        noteDebounceJob?.cancel()
+        val doc = state.document
+        val snapshot = doc.snapshot() // main thread: its own page lists over the live items
+        val wasDirty = doc.dirty
+        doc.dirty = false
+        dirty = false
+        val pending = noteWriteJob
+        noteWriteJob = autosaveScope.launch {
+            pending?.join()
+            val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    synchronized(saveLock) {
+                        val tmp = java.io.File.createTempFile("saveas", ".tmp", saveTmpDir)
+                        try {
+                            val markdown = if (snapshot.markdownSource != null) requireNotNull(markdownText(snapshot)) else null
+                            java.io.FileOutputStream(tmp).use { out ->
+                                if (markdown != null) out.write(markdown.toByteArray(Charsets.UTF_8)) else codec.write(snapshot, out)
+                            }
+                            val copied = com.xnotes.core.util.copyOver(tmp, copyBuffer) {
+                                appContext.contentResolver.openOutputStream(android.net.Uri.parse(uri), "wt")
+                            }
+                            check(copied) { "no stream for $uri" }
+                            markdown.orEmpty()
+                        } finally {
+                            tmp.delete()
+                        }
+                    }
+                }.getOrNull() // an OutOfMemoryError mid-encode is an Error, which surfaces below as a failed save
             }
-            state.document.path = uri
-            if (name != null) state.document.displayName = name
-            state.document.dirty = false
-            maybeBindAutosave(uri) // saving into the folder makes it autosave thereafter
-            refreshContent()
-            invalidateThumb(uri) // content changed; re-render its tile next time it's shown
-        } catch (e: Throwable) {
-            // Throwable, not Exception: an OutOfMemoryError mid-encode must surface a message, not crash.
-            message = appContext.getString(R.string.err_save_note)
+            val ok = text != null
+            if (ok) {
+                com.xnotes.platform.NoteSearchIndexer.saved(appContext, uri)
+                if (snapshot.markdownSource != null) doc.markdownSource?.rememberSaved(MarkdownSource(requireNotNull(text)))
+                if (state.document === doc) {
+                    doc.path = uri
+                    if (name != null) doc.displayName = name
+                    // Saving into the folder makes it autosave thereafter; the stamp is the file just written.
+                    autosaveUri = uri.takeIf(::autosaves)
+                    autosaveUri?.let { bound -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { rememberStamp(bound) } }
+                    refreshContent()
+                }
+                invalidateThumb(uri) // content changed; re-render its tile next time it's shown
+            } else {
+                if (wasDirty && state.document === doc) { doc.dirty = true; dirty = true }
+                message = appContext.getString(R.string.err_save_note)
+            }
+            onDone(ok)
         }
     }
 

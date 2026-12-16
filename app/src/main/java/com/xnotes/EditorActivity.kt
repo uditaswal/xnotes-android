@@ -474,12 +474,12 @@ private fun EditorScreen(
         uri?.let {
             runCatching { resolver.takePersistableUriPermission(it, rwFlags) }
             val name = displayNameOf(resolver, it)
-            runCatching {
-                resolver.openOutputStream(it, "wt")?.use { o -> savePane.save(o, it.toString(), name) }
-                com.xnotes.platform.NoteSearchIndexer.saved(context, it.toString())
+            // Off the main thread; the action waiting on the save runs only once the note has landed.
+            savePane.saveAs(it.toString(), name) { ok ->
+                val p = pendingAfterSave
+                pendingAfterSave = null
+                if (ok) p?.invoke()
             }
-                .onSuccess { val p = pendingAfterSave; pendingAfterSave = null; p?.invoke() }
-                .onFailure { editor.message = context.getString(R.string.err_save_note); pendingAfterSave = null }
         }
     }
 
