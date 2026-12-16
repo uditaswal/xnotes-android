@@ -6245,6 +6245,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onMain {
             tabsOrNull?.moved(oldUri, newUri, newName, follow)
             followTreeMove(oldUri, newName, follow)
+            invalidateExplorerTree()
         }
         if (oldUri != newUri) repin(oldUri, newUri)
         if (oldUri != newUri) {
@@ -6291,6 +6292,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Where [uri] is now, after any recent move or rename of it or of a folder above it. */
     private fun followMoves(uri: String): String =
         moves.follow(uri, System.currentTimeMillis(), ::documentKey, ::rebuildUnder)
+
+    /** Where an explorer folder is now after a rename or move. */
+    fun followBrowseMoves(uri: String): String = followMoves(uri)
 
     /** Move each entry of [map] whose file [follow] says moved to its new uri. */
     private fun <V : Any> rekeyMoved(map: java.util.concurrent.ConcurrentHashMap<String, V>, follow: (String) -> String?) {

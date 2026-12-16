@@ -23,6 +23,13 @@ class NavExplorerReachableTest {
     @Test fun openTabsSectionIsInTheDrawer() =
         Reachability.assertAllUsed("ExplorerTreeTabs.kt", "NavOpenTabs")
 
+    @Test fun drawerChangesRefreshTheCurrentFolderThroughRecentMoves() {
+        check(Reachability.mentions("Backstage.kt", "LaunchedEffect(root, editor.treeVersion)"))
+        check(Reachability.mentions("Backstage.kt", "editor.followBrowseMoves(current)"))
+        check(Reachability.mentions("Backstage.kt", "editor.folderChain(root, followed)"))
+        Reachability.assertAllUsed("Editor.kt", "followBrowseMoves")
+    }
+
     @Test fun folderTreeIconIsUsed() =
         Reachability.assertAllUsed("XnotesIcons.kt", "folderTree")
 

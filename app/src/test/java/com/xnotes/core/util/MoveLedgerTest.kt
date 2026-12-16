@@ -25,6 +25,14 @@ class MoveLedgerTest {
     }
 
     @Test
+    fun `a renamed folder and its open descendants follow the new path`() {
+        val ledger = MoveLedger()
+        ledger.record("doc:a|Drafts", "doc:a|Final", "a|Drafts", "a|Final", 0)
+        assertEquals("doc:a|Final", ledger.follow("doc:a|Drafts", 10, keyOf, rebuild))
+        assertEquals("doc:a|Final/Typed.md", ledger.follow("doc:a|Drafts/Typed.md", 10, keyOf, rebuild))
+    }
+
+    @Test
     fun `a sibling with a longer name is not taken along`() {
         val ledger = MoveLedger()
         ledger.record("doc:a|Work", "doc:a|Archive/Work", "a|Work", "a|Archive/Work", 0)

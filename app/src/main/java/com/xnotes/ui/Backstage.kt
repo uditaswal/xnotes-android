@@ -944,6 +944,20 @@ private fun ExplorerSection(
     val rootDocId = remember(root) { editor.browseRootDocId(root) }
     val stack = remember(root) { mutableStateListOf<Pair<String, String>>() }
     val currentDocId = if (stack.isEmpty()) rootDocId else stack.last().first
+    LaunchedEffect(root, editor.treeVersion) {
+        val expected = stack.toList()
+        if (expected.isNotEmpty()) {
+            val current = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                android.net.Uri.parse(root), expected.last().first,
+            ).toString()
+            val followed = editor.followBrowseMoves(current)
+            val chain = withContext(Dispatchers.IO) { editor.folderChain(root, followed) }
+            if (chain != null && chain != expected && stack.toList() == expected) {
+                stack.clear()
+                stack.addAll(chain)
+            }
+        }
+    }
     val tree = rememberExplorerTree(root)
     var refreshKey by remember(root) { mutableIntStateOf(0) }
     var fieldError by remember(root) { mutableStateOf<String?>(null) }
