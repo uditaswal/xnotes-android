@@ -916,6 +916,7 @@ class InteractionController(
         }
         val isFinger = toolType == MotionEvent.TOOL_TYPE_FINGER
         val free = readOnly || FreePointer.isFree(tool, effectiveTool, isFinger)
+        val arrowSelectsText = FreePointer.isTextSelection(tool, effectiveTool)
 
         // A press off the box while editing. With a finger we defer: a tap commits (re-arming the
         // prior tool), a drag scrolls the page with the edit kept live (decided in handleUp's PAN
@@ -1027,7 +1028,7 @@ class InteractionController(
         if (effectiveTool == Tool.PAN && !singleFingerPanAllowed()) {
             mode = PointerMode.IDLE
             lockedPressAt = Pt(vx, vy)
-            armLongPress(Pt(vx, vy), content, isFinger, free)
+            armLongPress(Pt(vx, vy), content, isFinger, free, arrowSelectsText)
             return
         }
 
@@ -1069,7 +1070,7 @@ class InteractionController(
             // The Text box tool already holds the box it pressed: a hold there is a slow drag, not a grab.
             !(effectiveTool == Tool.TEXT_BOX && (mode == PointerMode.MOVE || mode == PointerMode.TRANSFORM))
         ) {
-            armLongPress(Pt(vx, vy), content, isFinger, free)
+            armLongPress(Pt(vx, vy), content, isFinger, free, arrowSelectsText)
         }
     }
 
@@ -3936,12 +3937,12 @@ class InteractionController(
 
     // --- LONG-PRESS GRAB ---
 
-    private fun armLongPress(viewport: Pt, content: Pt, isFinger: Boolean, free: Boolean) {
+    private fun armLongPress(viewport: Pt, content: Pt, isFinger: Boolean, free: Boolean, arrowSelectsText: Boolean) {
         cancelLongPress()
-        // Long press (grab an item, select PDF text, or the paste menu on empty space) is a finger
-        // gesture. A stylus or mouse only has it when free, under the PAN tool, where it mirrors the
-        // finger; otherwise it draws, so resting it never grabs or pops a menu.
-        if (!isFinger && !free) return
+        // Arrow can hold to select PDF text. Other pen and mouse holds still require Move,
+        // so picking objects with Arrow and resting an inking pen keep their usual behavior.
+        val ordinaryHold = isFinger || free
+        if (!ordinaryHold && !arrowSelectsText) return
         val grabEligible = !readOnly && (tool.isStroke || tool == Tool.PAN || tool == Tool.SELECT ||
             tool == Tool.LASSO || tool.shapeLike || tool == Tool.TEXT || tool == Tool.TEXT_BOX || tool == Tool.TAPE)
         val pageIndex = state.pageIndexAtContent(content)
@@ -3954,19 +3955,19 @@ class InteractionController(
         longPressContent = content
         // A locked item cannot be picked up, so a held finger offers to release it instead. That is
         // the only way back: it is out of reach of the band, the lasso and every tap.
-        longPressLocked = hit?.takeIf { it.locked && !readOnly }
+        longPressLocked = hit?.takeIf { ordinaryHold && it.locked && !readOnly }
         longPressCandidate =
-            if (grabEligible && hit != null && !hit.locked) Selected(pageIndex!!, hit) else null
+            if (ordinaryHold && grabEligible && hit != null && !hit.locked) Selected(pageIndex!!, hit) else null
         // An item on top wins; a free pointer on the bare PDF selects its text. Read-only, nothing
         // can be picked up, so the text under ink is selected too.
         val text = pdfText
-        if (free && text != null && (hit == null || readOnly) && pageIndex != null && state.document.pages[pageIndex].pdfPage != null) {
+        if ((free || arrowSelectsText) && text != null && (hit == null || readOnly) && pageIndex != null && state.document.pages[pageIndex].pdfPage != null) {
             longPressTextPage = pageIndex
             text.prefetch(pageIndex)
         }
         // Arm to grab an item, to unlock one, to select text, or (on empty space) to open the paste
         // menu when there is content to paste.
-        val showEmptyMenu = !readOnly && hit == null && (canAddSticky() || hasClipboardItems() || clipboardHasImage())
+        val showEmptyMenu = ordinaryHold && !readOnly && hit == null && (canAddSticky() || hasClipboardItems() || clipboardHasImage())
         if (longPressCandidate == null && longPressLocked == null && longPressTextPage < 0 && !showEmptyMenu) return
         val r = Runnable { triggerLongPress() }
         longPressRunnable = r

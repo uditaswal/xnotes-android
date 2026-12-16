@@ -36,6 +36,14 @@ class FreePointerTest {
     }
 
     @Test
+    fun arrowSelectsPdfTextWithoutMakingThePointerFreeForOtherGestures() {
+        assertTrue(FreePointer.isTextSelection(Tool.SELECT, Tool.SELECT))
+        assertFalse(FreePointer.isFree(Tool.SELECT, Tool.SELECT, isFinger = false))
+        assertFalse(FreePointer.isTextSelection(Tool.PEN, Tool.SELECT))
+        assertFalse(FreePointer.isTextSelection(Tool.SELECT, Tool.ERASER))
+    }
+
+    @Test
     fun aSideButtonPanDoesNotFreeTheStylus() {
         assertFalse(FreePointer.isFree(Tool.PEN, Tool.PAN, isFinger = false))
         assertFalse(FreePointer.isFree(Tool.PAN, Tool.ERASER, isFinger = false))
