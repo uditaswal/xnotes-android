@@ -130,9 +130,13 @@ internal object ReadAloud {
         val mine = ArrayList<ReadBlock>()
         blocks = mine
         val uri = editor.shownUri
+        // A password PDF's words stay out of the notification too.
+        if (PdfPasswordSessions[editor.state.document]?.protection != null) privateReading = true
         loader = scope.launch {
-            if (uri != null && withContext(Dispatchers.IO) { VaultFiles.isLocked(editor.appContext, uri) }) {
-                privateReading = true
+            // Null when the file can't be read to tell: its words are kept out of the notification as a sealed note's are.
+            val sealed = uri?.let { withContext(Dispatchers.IO) { VaultFiles.isSealed(editor.appContext.contentResolver, it) } }
+            if (uri != null && sealed != false) privateReading = true
+            if (uri != null && sealed == true) {
                 val tree = VaultFiles.treeOf(android.net.Uri.parse(uri))
                 if (tree == null || VaultSession.get(tree) == null) {
                     stop()
@@ -182,6 +186,7 @@ internal object ReadAloud {
             made.expectMore = next < pageCount
             player = made
             made.start(sentences.toList(), at)
+            if (made.noVoice) return@launch // nothing will play; the pill says how to add a voice
             try {
                 ReadAloudService.start(editor.appContext)
             } catch (_: RuntimeException) {
@@ -256,6 +261,8 @@ internal object ReadAloud {
         val p = player ?: return
         highlight(p)
         val ed = owner ?: return
+        // With no voice there is nothing playing to keep in front: the pill says how to add one.
+        if (p.noVoice) return ReadAloudService.stop(ed.appContext)
         notice()?.let { ReadAloudService.update(ed.appContext, it) }
     }
 

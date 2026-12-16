@@ -345,6 +345,11 @@ class EditorActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // A reading belongs to this activity's editors: it must not go on speaking for one that is gone.
+        val reader = com.xnotes.ui.ReadAloud.editor
+        if (!isChangingConfigurations && reader != null && (reader === editor || reader === editor?.secondary)) {
+            com.xnotes.ui.ReadAloud.stop()
+        }
         editor?.retire() // the next activity waits for the saves this one began on pause
         super.onDestroy()
     }
@@ -633,6 +638,19 @@ private fun EditorScreen(
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
             android.content.pm.PackageManager.PERMISSION_GRANTED
         if (missing) pdfNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS) else editor.pdfNotificationsAsked()
+    }
+    // Read aloud's Back, Pause, Forward and Stop live in a notification: asked for once a run, the
+    // first time a reading starts. The reading goes on whatever the answer.
+    val readAloudNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    var askedReadAloudNotifications by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(com.xnotes.ui.ReadAloud.active) {
+        if (!com.xnotes.ui.ReadAloud.active || askedReadAloudNotifications) return@LaunchedEffect
+        val missing = android.os.Build.VERSION.SDK_INT >= 33 &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!missing) return@LaunchedEffect
+        askedReadAloudNotifications = true
+        readAloudNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
     var pendingRecordPane by remember { mutableStateOf<Editor?>(null) }
     // Notifications are asked for once a run when only they are missing; the system stops asking after two refusals anyway.
