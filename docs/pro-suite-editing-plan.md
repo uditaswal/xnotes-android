@@ -14,3 +14,14 @@ Use local topic branches from `feat/pro-suite`. Commit each reviewed change. Lan
 | 3 | Typed-note editing parity | Expose applicable formatting and insert actions from handwritten notes in the typed editor. Keep the note as one continuous Markdown document with portable attachments and accessible toolbar overflow. Verify formatting after save and reopen on phone and tablet layouts. |
 
 Before delivery, audit each tap path and check local commits, resource references, and workflow syntax. A later authorized build should run both flavor unit suites and assemble the Full APK before device verification.
+
+## Device checks for the next authorized build
+
+- **Handwriting model** — install the Full APK, open Preferences → Input → Google handwriting recognition, download the English (US) model over Wi-Fi, then disconnect and use Lasso → Convert to text on a handwritten note.
+- **Sticky notes and Bookmarks** — add a sticky to a handwritten note or PDF, edit its Title, collapse it, and reopen it from the Bookmarks toolbar button. The panel stays open until Close. Reopen the saved note and check that title and body remain independent.
+- **Toolbar** — check Pen followed by Highlighter on a fresh default bar. In the top tab strip, use More → Show in top bar to change visibility. Unpin a running timer and reopen its controls from More.
+- **Find and Replace** — open Find in a typed note, handwritten note or PDF and choose Find and replace beside the query field. Check Replace on the current match and Replace all, then undo once. In a spreadsheet use the sheet menu and check both scopes, with formula and literal cells in the same workbook.
+- **PDF selection and summary** — hold on the same PDF word with Move and Arrow to compare the actions. Open PDF tools → Summary and select Underline, first with marked text and then without it. Keep personal writing in the generated note when refreshing the summary.
+- **PDF marks and signatures** — change signature color in the library, then place it. Add styled Bates numbers, headers/footers, a watermark and page numbers. Save as an editable PDF and reopen. Select a generated mark with Arrow and try edit or delete for that mark and for its batch. Check the rendered style in the exported copy.
+- **PDF text deletion** — use Text on an original PDF paragraph, delete selected words and then the remaining text. Repeat on text inserted by xnotes. Reopen and check the PDF text and undo/redo.
+- **Typed note editing** — with the caret active, open More editing tools. Apply underline, strikethrough or a quote, save and reopen. Verify the document stays one continuous Markdown note.
