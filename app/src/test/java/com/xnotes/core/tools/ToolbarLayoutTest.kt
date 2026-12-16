@@ -50,7 +50,8 @@ class ToolbarLayoutTest {
         }
         val custom = ToolbarLayout(listOf(sec(ToolbarItem.HIGHLIGHTER, ToolbarItem.PEN)))
         val restored = ToolbarLayout.fromRaw(custom.toRaw())
-        assertEquals(listOf(ToolbarItem.HIGHLIGHTER, ToolbarItem.PEN), restored.sections.first().entries.map { it.item })
+        assertEquals(listOf(ToolbarItem.HIGHLIGHTER, ToolbarItem.PEN), restored.items().take(2))
+        assertEquals(ToolbarLayout.NOTE_ITEMS, restored.items().toSet())
     }
 
     @Test fun defaultContainsEveryItemOnce() {
