@@ -25,10 +25,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
-
+      # The runner image already carries an Android SDK; the setup action's own install of the
+      # retired "tools" package fails, so accept the licences and add what this build needs.
       - name: Install NDK
-        run: sdkmanager "cmake;3.22.1" "ndk;27.0.12077973" "platforms;android-36" "build-tools;36.0.0"
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "cmake;3.22.1" "ndk;27.0.12077973" "platforms;android-36" "build-tools;36.0.0"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
