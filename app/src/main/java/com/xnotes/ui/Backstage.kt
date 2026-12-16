@@ -814,7 +814,7 @@ private fun NewItemMenuItems(
     item(XnotesIcons.canvas, stringResource(R.string.new_canvas_menu)) { onCreateMode(CreateMode.CANVAS) }
     item(XnotesIcons.tableEdit, stringResource(R.string.new_sheet_menu)) { onCreateMode(CreateMode.SHEET) }
     item(XnotesIcons.importDoc, stringResource(R.string.import_pdf)) { onImportPdf() }
-    item(XnotesIcons.importDoc, stringResource(R.string.import_file_menu)) { onCreateMode(CreateMode.IMPORT) }
+    item(XnotesIcons.file, stringResource(R.string.import_file_menu)) { onCreateMode(CreateMode.IMPORT) }
     item(XnotesIcons.camera, stringResource(R.string.scan_menu)) { onCreateMode(CreateMode.SCAN) }
     item(XnotesIcons.newFolder, stringResource(R.string.new_folder_menu)) { onCreateMode(CreateMode.FOLDER) }
 }
@@ -1694,7 +1694,7 @@ private fun ExplorerSection(
                                     selection.clear()
                                     lockEntries(editor, context, vaultScope, picked, lock = true) { refreshKey++ }
                                 })
-                                MenuItem(stringResource(R.string.vault_unlock_note), XnotesIcons.lock, onClick = {
+                                MenuItem(stringResource(R.string.vault_unlock_note), XnotesIcons.unlock, onClick = {
                                     moreOpen = false
                                     val picked = selection.toList()
                                     selection.clear()

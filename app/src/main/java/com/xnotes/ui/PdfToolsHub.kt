@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
-    EDIT(R.string.pdf_tools_edit_text, XnotesIcons.edit),
+    EDIT(R.string.pdf_tools_edit_text, XnotesIcons.text),
     REDACT(R.string.pdf_tools_redact, XnotesIcons.eraser),
     OCR(R.string.pdf_tools_ocr, XnotesIcons.textSelect),
     FORMS(R.string.pdf_forms_tile, XnotesIcons.checkboxItem),
@@ -90,8 +90,8 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     COMPRESS(R.string.pdf_compress_tile, XnotesIcons.zoomOut),
     SAVE_AS(R.string.save_as, XnotesIcons.download),
     EXPORT(R.string.export_pdf, XnotesIcons.pdfFile),
-    SUMMARY(R.string.annotation_summary_tile, XnotesIcons.contents),
-    NOTE_BESIDE(R.string.source_split_tile, XnotesIcons.split),
+    SUMMARY(R.string.annotation_summary_tile, XnotesIcons.list),
+    NOTE_BESIDE(R.string.source_split_tile, XnotesIcons.columns),
 }
 
 private val pdfToolGroups = listOf(
