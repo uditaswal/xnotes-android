@@ -49,19 +49,20 @@ internal fun AnnotationSummaryButton(editor: Editor) {
     if (open) AnnotationSummaryDialog(editor) { open = false }
 }
 
-/** Asks how to sort the summary and whether to leave out all but highlights, then writes it. */
+/** Chooses the marks and text to include, and how to group them. */
 @Composable
 internal fun AnnotationSummaryDialog(editor: Editor, onDismiss: () -> Unit) {
     val palette = LocalPalette.current
     var group by remember { mutableStateOf(AnnotationSummary.Group.PAGE) }
-    var highlightsOnly by remember { mutableStateOf(false) }
+    var kinds by remember { mutableStateOf(AnnotationSummary.Kind.entries.toSet()) }
+    var includeMarkedText by remember { mutableStateOf(true) }
     SheetDialog(
         title = stringResource(R.string.annotation_summary_title),
         text = stringResource(R.string.annotation_summary_hint),
         onDismiss = onDismiss,
         foot = {
             ConfirmButtons(stringResource(R.string.annotation_summary_action), onDismiss) {
-                editor.summariseAnnotations(AnnotationSummary.Options(group, highlightsOnly))
+                editor.summariseAnnotations(AnnotationSummary.Options(group, kinds, includeMarkedText))
                 onDismiss()
             }
         },
@@ -72,15 +73,37 @@ internal fun AnnotationSummaryDialog(editor: Editor, onDismiss: () -> Unit) {
         PdfPagesChoice(stringResource(R.string.annotation_summary_by_colour), group == AnnotationSummary.Group.COLOUR) {
             group = AnnotationSummary.Group.COLOUR
         }
-        Row(
-            Modifier.fillMaxWidth()
-                .toggleable(highlightsOnly, role = Role.Checkbox) { highlightsOnly = it }
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(checked = highlightsOnly, onCheckedChange = null)
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.annotation_summary_highlights_only), color = palette.text.toComposeColor())
+        Text(stringResource(R.string.annotation_summary_types), color = palette.textDim.toComposeColor())
+        for (kind in AnnotationSummary.Kind.entries) {
+            val label = when (kind) {
+                AnnotationSummary.Kind.HIGHLIGHT -> R.string.annotation_summary_highlights
+                AnnotationSummary.Kind.UNDERLINE -> R.string.annotation_summary_underlines
+                AnnotationSummary.Kind.STRIKEOUT -> R.string.annotation_summary_strikeouts
+                AnnotationSummary.Kind.SQUIGGLY -> R.string.annotation_summary_squigglies
+                AnnotationSummary.Kind.STICKY -> R.string.annotation_summary_stickies
+                AnnotationSummary.Kind.COMMENT -> R.string.annotation_summary_comments
+                AnnotationSummary.Kind.INK -> R.string.annotation_summary_drawings
+            }
+            SummaryCheck(stringResource(label), kind in kinds, "summary-kind-${kind.name}") { checked ->
+                kinds = if (checked) kinds + kind else kinds - kind
+            }
         }
+        SummaryCheck(stringResource(R.string.annotation_summary_marked_text), includeMarkedText, "summary-marked-text") {
+            includeMarkedText = it
+        }
+    }
+}
+
+@Composable
+private fun SummaryCheck(label: String, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    val palette = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().testTag(tag).toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = palette.text.toComposeColor())
     }
 }

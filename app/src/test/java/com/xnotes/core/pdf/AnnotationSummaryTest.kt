@@ -75,8 +75,44 @@ class AnnotationSummaryTest {
     }
 
     @Test fun highlightsOnlyLeavesTheRestOut() {
-        val text = AnnotationSummary.write(null, AnnotationSummary.entries(pages()), "Case.pdf", "T", Options(highlightsOnly = true))
+        val text = AnnotationSummary.write(null, AnnotationSummary.entries(pages()), "Case.pdf", "T", Options(kinds = setOf(Kind.HIGHLIGHT)))
         assertEquals(listOf("h1", "h2"), AnnotationSummary.idsIn(text))
+    }
+
+    @Test fun selectsEachMarkupAndKeepsPersonalNotesWhenQuotesAreHidden() {
+        val page = Page(600.0, 800.0).apply {
+            markups = MarkupType.entries.map { type ->
+                highlight(type.id, "captured ${type.id}", yellow, note = "personal ${type.id}").copy(type = type)
+            }
+            items.add(StickyItem(Pt(10.0, 100.0), id = "s1", content = StickyContent("My sticky")))
+        }
+        val entries = AnnotationSummary.entries(listOf(page))
+        val kinds = setOf(Kind.UNDERLINE, Kind.SQUIGGLY, Kind.STICKY)
+        val text = AnnotationSummary.write(null, entries, "Case.pdf", "T", Options(kinds = kinds, includeMarkedText = false))
+        assertEquals(setOf("underline", "squiggly", "s1"), AnnotationSummary.idsIn(text).toSet())
+        assertFalse("captured" in text)
+        assertTrue("personal underline" in text)
+        assertTrue("My sticky" in text)
+        assertTrue("[[Case.pdf#page=1&mark=underline|p. 1]]" in text)
+    }
+
+    @Test fun changingFiltersUpdatesOnlyGeneratedBlocks() {
+        val entries = AnnotationSummary.entries(pages())
+        val first = AnnotationSummary.write(null, entries, "Case.pdf", "T")
+        val personal = "My analysis.\n\n> My own quote [[Case.pdf#page=1&mark=h1|p. 1]]"
+        val edited = first + "\n" + personal + "\n"
+        val options = Options(Group.COLOUR, setOf(Kind.HIGHLIGHT), false)
+        val next = AnnotationSummary.write(edited, entries, "Case.pdf", "T", options)
+        assertTrue(personal in next)
+        assertFalse("first line" in next)
+        assertFalse("Ask the client" in next)
+        assertTrue("check this" in next)
+        assertTrue("## Colour: Yellow" in next)
+        assertEquals(next, AnnotationSummary.write(next, entries, "Case.pdf", "T", options))
+        val restored = AnnotationSummary.write(next, entries, "Case.pdf", "T")
+        assertTrue(personal in restored)
+        assertTrue("first line" in restored)
+        assertEquals(1, Regex("mark=s1\\|").findAll(restored).count())
     }
 
     @Test fun inkIsOneLinePerPage() {

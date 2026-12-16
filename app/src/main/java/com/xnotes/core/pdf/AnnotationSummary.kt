@@ -17,12 +17,16 @@ import java.util.Locale
  * drops those whose mark is gone and leaves everything else the user typed where it is.
  */
 object AnnotationSummary {
-    enum class Kind { HIGHLIGHT, MARKUP, STICKY, COMMENT, INK }
+    enum class Kind { HIGHLIGHT, UNDERLINE, STRIKEOUT, SQUIGGLY, STICKY, COMMENT, INK }
 
     /** How the note is sorted: under a heading per page, or per colour. */
     enum class Group { PAGE, COLOUR }
 
-    data class Options(val group: Group = Group.PAGE, val highlightsOnly: Boolean = false)
+    data class Options(
+        val group: Group = Group.PAGE,
+        val kinds: Set<Kind> = Kind.entries.toSet(),
+        val includeMarkedText: Boolean = true,
+    )
 
     /**
      * One mark. [id] is stable for the life of the mark, [page] counts from 1 in the PDF, [colour]
@@ -53,7 +57,12 @@ object AnnotationSummary {
                 val highlight = m.type == MarkupType.HIGHLIGHT
                 add(
                     Entry(
-                        id = m.id, kind = if (highlight) Kind.HIGHLIGHT else Kind.MARKUP, page = number,
+                        id = m.id, kind = when (m.type) {
+                            MarkupType.HIGHLIGHT -> Kind.HIGHLIGHT
+                            MarkupType.UNDERLINE -> Kind.UNDERLINE
+                            MarkupType.STRIKEOUT -> Kind.STRIKEOUT
+                            MarkupType.SQUIGGLY -> Kind.SQUIGGLY
+                        }, page = number,
                         colour = if (highlight) colourName(m.color) else typeName(m.type),
                         text = m.text, note = m.note.orEmpty(),
                         y = m.quads.minOfOrNull { it.top.toDouble() } ?: 0.0, created = m.created,
@@ -129,7 +138,7 @@ object AnnotationSummary {
 
     /** The marks [options] asks for. */
     fun select(entries: List<Entry>, options: Options): List<Entry> =
-        if (options.highlightsOnly) entries.filter { it.kind == Kind.HIGHLIGHT } else entries
+        entries.filter { it.kind in options.kinds }
 
     /**
      * The note's text for [entries] of the PDF called [pdfName] (with its extension). [existing] is the
@@ -137,7 +146,7 @@ object AnnotationSummary {
      */
     fun write(existing: String?, entries: List<Entry>, pdfName: String, title: String, options: Options = Options()): String {
         val chosen = select(entries, options).distinctBy { it.id }.sortedWith(order(options.group))
-        val blocks = chosen.associate { it.id to block(it, pdfName) }
+        val blocks = chosen.associate { it.id to block(it, pdfName, options.includeMarkedText) }
         if (existing == null) return fresh(chosen, blocks, title, options.group)
         return merge(existing.replace("\r\n", "\n"), chosen, blocks, options.group, pdfName)
     }
@@ -171,7 +180,9 @@ object AnnotationSummary {
     private val MANAGED_HEADING = Regex("""^## (Page \d+|Colour: .+)$""")
     private val PAGE_HEADING = Regex("""^## Page (\d+)$""")
 
-    private fun block(e: Entry, pdfName: String): List<String> {
+    private val MARKUP_KINDS = setOf(Kind.HIGHLIGHT, Kind.UNDERLINE, Kind.STRIKEOUT, Kind.SQUIGGLY)
+
+    private fun block(e: Entry, pdfName: String, includeMarkedText: Boolean): List<String> {
         val link = PageLink.link(pdfName, e.page, e.id, "p. ${e.page}")
         val lines = mutableListOf<String>()
         fun quote(text: String) {
@@ -180,9 +191,10 @@ object AnnotationSummary {
         when (e.kind) {
             Kind.INK -> lines.add("> Drawing on page ${e.page} — $link")
             else -> {
-                if (e.text.isNotBlank()) quote(e.text)
+                val markup = e.kind in MARKUP_KINDS
+                if (e.text.isNotBlank() && (!markup || includeMarkedText)) quote(e.text)
                 if (e.kind == Kind.COMMENT) {
-                    if (e.note.isNotBlank()) quote("On: " + e.note)
+                    if (includeMarkedText && e.note.isNotBlank()) quote("On: " + e.note)
                 } else if (e.note.isNotBlank()) quote("Note: " + e.note)
                 val label = when (e.kind) {
                     Kind.HIGHLIGHT -> "${e.colour} highlight"

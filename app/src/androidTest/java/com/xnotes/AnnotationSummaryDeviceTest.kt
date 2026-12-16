@@ -59,7 +59,10 @@ class AnnotationSummaryDeviceTest {
         try {
             val editor = openPdf(DocumentsContract.buildDocumentUriUsingTree(tree, "$folderId/text3.pdf"))
             ui.runOnIdle {
-                editor.state.document.pages[0].markups = listOf(highlight("first-passage", "Hello page one"))
+                editor.state.document.pages[0].markups = listOf(
+                    highlight("first-passage", "Hello page one"),
+                    highlight("underlined", "Underlined passage").copy(type = MarkupType.UNDERLINE, note = "My annotation"),
+                )
                 editor.state.document.pages[2].markups = listOf(highlight("second-passage", "page three"))
             }
 
@@ -83,11 +86,27 @@ class AnnotationSummaryDeviceTest {
             Thread.sleep(2_000)
             assertEquals(text, note.readText())
 
+            // Changing the selection updates generated blocks and retains personal writing.
+            note.appendText("\nMy own analysis.\n")
+            ui.onNodeWithContentDescription(ui.activity.getString(R.string.pdf_tools_title)).performClick()
+            ui.onNodeWithText(ui.activity.getString(R.string.annotation_summary_tile)).performScrollTo().performClick()
+            ui.onNodeWithTag("summary-kind-HIGHLIGHT").performScrollTo().performClick()
+            ui.onNodeWithTag("summary-marked-text").performScrollTo().performClick()
+            ui.onNodeWithText(ui.activity.getString(R.string.annotation_summary_action)).performClick()
+            ui.waitUntil(timeoutMillis = 20_000) {
+                val updated = note.readText()
+                "My own analysis." in updated && "mark=first-passage" !in updated
+            }
+            val filtered = note.readText()
+            assertTrue(filtered, "My annotation" in filtered)
+            assertTrue(filtered, "Underlined passage" !in filtered)
+            assertTrue(filtered, "[[text3.pdf#page=1&mark=underlined|p. 1]]" in filtered)
+
             // The link opens the PDF at the page of its mark.
             val noteUri = DocumentsContract.buildDocumentUriUsingTree(tree, "$folderId/${note.name}")
             openNote(editor, noteUri)
-            ui.runOnIdle { editor.followMarkdownLink(MarkdownLinks.wiki("text3.pdf#page=3&mark=second-passage|p. 3")) }
-            ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.pageIndex == 2 && editor.shownName == "text3.pdf" } }
+            ui.runOnIdle { editor.followMarkdownLink(MarkdownLinks.wiki("text3.pdf#page=1&mark=underlined|p. 1")) }
+            ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.pageIndex == 0 && editor.shownName == "text3.pdf" } }
         } finally {
             settings.save(previous)
             LiveSettings.set(previous)
