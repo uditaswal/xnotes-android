@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="find_replace_show">Find and replace</string>
+    <string name="find_replace_hide">Hide replace</string>
+    <string name="find_replace_with">Replace with</string>
+    <string name="find_replace_all">Replace all</string>
+    <string name="find_replace_result">Replaced %1$d · skipped %2$d</string>
+</resources>

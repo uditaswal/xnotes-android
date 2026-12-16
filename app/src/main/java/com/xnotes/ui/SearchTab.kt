@@ -48,6 +48,7 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -88,6 +89,7 @@ internal fun SearchTab(editor: Editor) {
     Column(Modifier.fillMaxSize()) {
         QueryField(editor)
         QueryBar(editor, results)
+        if (!editor.readOnly) NoteReplaceControls(editor, results)
         Progress(results)
         Box(Modifier.fillMaxWidth().weight(1f)) {
             when {
@@ -140,6 +142,7 @@ private fun QueryField(editor: Editor) {
                 keyboardActions = KeyboardActions(onSearch = { editor.searchStep(forward = true) }),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .testTag("find-query")
                     .focusRequester(focus)
                     .onFocusChanged { editor.panelFieldFocused = it.isFocused }
                     .onPreviewKeyEvent { e ->

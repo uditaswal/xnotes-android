@@ -4047,6 +4047,24 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         runSearch(now = true)
     }
 
+    /** Replace the current note match or every editable note match, using one undo step. */
+    internal fun replaceNoteSearchMatches(text: String, all: Boolean): com.xnotes.core.search.NoteReplace.Edit {
+        val query = SearchQuery(searchQuery, searchMatchCase, searchWholeWords)
+        val hit = searchCurrent
+        if (readOnly || !all && (hit == null || hit.target == com.xnotes.core.search.SearchTarget.Pdf) ||
+            searchResults?.query != query
+        ) return com.xnotes.core.search.NoteReplace.Edit(null, 0, 0)
+        flowText.endSession()
+        controller.commitTextEdit()
+        val edit = com.xnotes.core.search.NoteReplace.apply(state.document, query, text, if (all) null else hit)
+        if (edit.command != null) {
+            state.invalidateAllCaches()
+            flowText.commitEdit(edit.command, null)
+            runSearch(now = true, keep = if (all) null else hit)
+        }
+        return edit
+    }
+
     /** Steps to the next match, or back to the one before, round the ends. */
     fun searchStep(forward: Boolean) {
         val r = searchResults ?: return
