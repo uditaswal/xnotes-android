@@ -57,7 +57,7 @@ internal fun CommentLayer(editor: Editor) {
     editor.stickies.viewportVersion
     editor.contentVersion
     val version = session.version
-    if (!editor.openIsMarkdown) PageMarkers(editor, version)
+    if (!editor.openIsMarkdown) PageMarkers(editor, version) else TypedMarkers(editor)
     val rows = remember(editor.state.document, version, editor.contentVersion, session.sidecar) { editor.commentRows() }
     session.open?.let { id ->
         val row = rows.firstOrNull { it.id == id }
@@ -92,6 +92,47 @@ private fun PageMarkers(editor: Editor, @Suppress("UNUSED_PARAMETER") version: I
                     Modifier.absoluteOffset { IntOffset(x.roundToInt(), y.roundToInt()) },
                 ) { editor.comments.open = c.item.id }
             }
+        }
+    }
+}
+
+/**
+ * The same markers for a typed note: each thread sits in the right margin level with the words it is about,
+ * found by its quote in the text as it is now. A thread whose words are gone, or folded away, shows none.
+ */
+@Composable
+private fun TypedMarkers(editor: Editor) {
+    val session = editor.comments
+    val state = editor.state
+    val uri = state.document.path
+    androidx.compose.runtime.LaunchedEffect(state.document, uri) { editor.loadSidecar() }
+    if (uri == null || session.sidecarFor != uri || session.sidecar.isEmpty()) return
+    val flow = editor.liveFlow
+    val text = remember(state.document, editor.contentVersion, session.version) { flow.plainText() }
+    val placed = remember(text, session.sidecar) {
+        session.sidecar.mapNotNull { t -> com.xnotes.core.comments.CommentAnchoring.locate(text, t.anchor)?.let { t to it } }
+            .sortedBy { it.second }
+    }
+    if (placed.isEmpty()) return
+    val density = LocalDensity.current
+    val size = with(density) { MarkerSize.toPx() }.toDouble()
+    val gap = with(density) { MarkerGap.toPx() }.toDouble()
+    val page = state.pageRects.getOrNull(0)
+    val edge = page?.let { state.contentToViewport(com.xnotes.core.geometry.Pt(it.right, it.top)).x }
+        ?: state.viewportW.toDouble()
+    val x = minOf(edge + gap, state.viewportW - size - gap).coerceAtLeast(0.0)
+    Box(Modifier.fillMaxSize()) {
+        var lastBottom = -Double.MAX_VALUE
+        for ((thread, at) in placed) {
+            val pos = flow.posAtGlobal(at)
+            val line = editor.taskLineAnchor(pos.para, pos.offset) ?: continue
+            val y = maxOf(line.top + line.h / 2 - size / 2, lastBottom + gap)
+            lastBottom = y + size
+            if (y + size < state.insetTop || y > state.viewportH - state.insetBottom) continue
+            CommentMarker(
+                thread.resolved, thread.anchor.quote, thread.messages.size,
+                Modifier.absoluteOffset { IntOffset(x.roundToInt(), y.roundToInt()) },
+            ) { session.open = thread.id }
         }
     }
 }
