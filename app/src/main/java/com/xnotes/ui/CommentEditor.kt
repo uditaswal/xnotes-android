@@ -182,7 +182,13 @@ internal fun Editor.deleteComment(id: String) {
     if (readOnly) return
     comments.open = null
     if (openIsMarkdown) {
+        // The comment file is outside the note's undo history, so the message offers the way back.
+        val uri = state.document.path
+        val removed = comments.sidecar.firstOrNull { it.id == id } ?: return
         saveSidecar(comments.sidecar.filterNot { it.id == id })
+        say(string(R.string.comment_deleted), string(R.string.undo) to {
+            if (state.document.path == uri && comments.sidecar.none { it.id == id }) saveSidecar(comments.sidecar + removed)
+        })
         return
     }
     val found = pageComments().firstOrNull { it.item.id == id } ?: return
