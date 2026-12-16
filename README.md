@@ -125,8 +125,11 @@ You set all of these in Preferences, under Input.
 ## Install
 
 For this fork, open a successful run in [GitHub Actions](https://github.com/uditaswal/xnotes-android/actions/workflows/build.yml?query=branch%3Afeat%2Fpro-suite),
-download `xnotes-apks` and choose `app-foss-debug.apk` or `app-full-debug.apk`.
-These are ARM64 debug builds with package name `com.xnotes.debug`.
+download `xnotes-apks` and choose the Foss or Full APK. For example, CI run 42
+produces `xnotes-foss-0.9.13-debug-ci.42.apk` and
+`xnotes-full-0.9.13-debug-ci.42.apk`. Reruns add the attempt number, such as
+`ci.42.2`. These are ARM64 debug builds with package name `com.xnotes.debug`.
+The APKs ending in `-androidTest.apk` are for instrumentation tests.
 
 The original upstream app is available from [GitHub Releases](https://github.com/shardulvs/xnotes-android/releases/latest),
 [F-Droid](https://f-droid.org/en/packages/com.xnotes) and [Google Play](https://play.google.com/store/apps/details?id=com.xnotes).

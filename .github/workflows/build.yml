@@ -79,8 +79,31 @@ jobs:
           name: test-reports
           path: app/build/reports/**
 
+      - name: Name CI APKs
+        run: |
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          output="$RUNNER_TEMP/xnotes-apks"
+          build="$GITHUB_RUN_NUMBER"
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            build="$build.$GITHUB_RUN_ATTEMPT"
+          fi
+          mkdir -p "$output"
+          for flavor in foss full; do
+            apk="app/build/outputs/apk/$flavor/debug/app-$flavor-debug.apk"
+            badging="$("$aapt" dump badging "$apk")"
+            version="$(sed -n "s/^package: .*versionName='\([^']*\)'.*/\1/p" <<< "$badging")"
+            if [[ -z "$version" ]]; then
+              echo "::error::Could not read the version of $apk"
+              exit 1
+            fi
+            prefix="$output/xnotes-$flavor-$version-ci.$build"
+            cp "$apk" "$prefix.apk"
+            cp "app/build/outputs/apk/androidTest/$flavor/debug/app-$flavor-debug-androidTest.apk" \
+              "$prefix-androidTest.apk"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: xnotes-apks
-          path: |
-            app/build/outputs/apk/**/*.apk
+          path: ${{ runner.temp }}/xnotes-apks/*.apk
+          if-no-files-found: error
