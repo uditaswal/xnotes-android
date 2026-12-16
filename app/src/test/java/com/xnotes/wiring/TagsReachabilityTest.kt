@@ -32,4 +32,9 @@ class TagsReachabilityTest {
 
     @Test fun markdownIndexingReadsFrontmatterTagsToo() =
         assertTrue(Reachability.mentions("NoteTextExtractor.kt", "TagParser.namesIn(source)"))
+
+    @Test fun typedMarkdownSerializationKeepsRecognizedHashtags() {
+        assertTrue(Reachability.mentions("MarkdownSource.kt", "MarkdownWriter.write(flow)"))
+        assertTrue(Reachability.mentions("MarkdownWriter.kt", "TagParser.inText(prefix + text)"))
+    }
 }

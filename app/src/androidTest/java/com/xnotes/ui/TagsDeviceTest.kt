@@ -1,18 +1,26 @@
 package com.xnotes.ui
 
+import android.os.SystemClock
+import android.provider.DocumentsContract
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xnotes.EditorActivity
 import com.xnotes.TestDocs
-import android.provider.DocumentsContract
+import com.xnotes.canvas.CanvasView
 import androidx.test.platform.app.InstrumentationRegistry
 import com.xnotes.platform.AppStorageDocumentsProvider
 import com.xnotes.platform.MarkdownNoteStore
@@ -81,5 +89,82 @@ class TagsDeviceTest {
         rule.waitUntil(30_000) { rule.onAllNodes(hasTestTag("nav-tag-court")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Show nested tags").performClick()
         rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("nav-tag-court/high")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun typedHashtagsPersistAndAppearInFilesAfterSavingAndReopening() {
+        TestDocs.fixture("note.md")
+        rule.onNodeWithContentDescription("Files").performClick()
+        rule.onNodeWithTag("nav-quick-switcher").performClick()
+        rule.onNodeWithText("New typed note").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("typed-note")).fetchSemanticsNodes().isNotEmpty() }
+        val canvas = waitForCanvas()
+        tapBody(canvas)
+        var connectionReady = false
+        rule.waitUntil(5_000) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { connectionReady = canvas.onCheckIsTextEditor() }
+            connectionReady
+        }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            assertTrue(requireNotNull(canvas.onCreateInputConnection(EditorInfo())).commitText(
+                "#r3testing\n#r3\nhello from share #roundthreeproof", 1,
+            ))
+        }
+        var title = ""
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { title = requireNotNull(canvas.state).document.title }
+        rule.onNodeWithContentDescription("Home").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(title).performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("typed-note")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("Files").performClick()
+        rule.waitUntil(30_000) {
+            rule.onAllNodes(hasTestTag("nav-tag-r3testing")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("nav-tag-r3")).fetchSemanticsNodes().isNotEmpty() &&
+                rule.onAllNodes(hasTestTag("nav-tag-roundthreeproof")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onNodeWithTag("nav-tag-r3testing").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("tag-notes")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("tag-notes").onChildren().filterToOne(hasText(title)).performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("typed-note")).fetchSemanticsNodes().isNotEmpty() }
+        val reopenedCanvas = waitForCanvas()
+        rule.waitUntil(10_000) {
+            var persisted = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                persisted = requireNotNull(reopenedCanvas.state).document.flow.plainText().contains("roundthreeproof")
+            }
+            persisted
+        }
+    }
+
+    private fun waitForCanvas(): CanvasView {
+        var found: CanvasView? = null
+        rule.waitUntil(10_000) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                found = findCanvas(rule.activity.window.decorView)
+            }
+            found != null
+        }
+        return requireNotNull(found)
+    }
+
+    private fun findCanvas(view: View): CanvasView? {
+        if (!view.isShown) return null
+        if (view is CanvasView) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) findCanvas(view.getChildAt(i))?.let { return it }
+        return null
+    }
+
+    private fun tapBody(canvas: CanvasView) {
+        val at = IntArray(2)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            canvas.getLocationOnScreen(at)
+            at[0] += canvas.width / 2
+            at[1] += (48 * canvas.resources.displayMetrics.density).toInt()
+        }
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at[0].toFloat(), at[1].toFloat(), 0)
+            try { InstrumentationRegistry.getInstrumentation().sendPointerSync(event) } finally { event.recycle() }
+        }
     }
 }

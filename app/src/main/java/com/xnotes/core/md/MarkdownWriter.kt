@@ -1,5 +1,6 @@
 package com.xnotes.core.md
 
+import com.xnotes.core.tags.TagParser
 import com.xnotes.core.text.CellIndex
 import com.xnotes.core.text.CharStyle
 import com.xnotes.core.text.ListKind
@@ -9,7 +10,9 @@ import com.xnotes.core.text.Run
 import com.xnotes.core.text.TableBlock
 import com.xnotes.core.text.TextFlow
 
-/** Writes a flow as portable Markdown, using its paragraph and inline structure. */
+/** Writes a flow as portable Markdown, using its paragraph and inline structure. Hash escapes in a
+ *  changed flow cannot reveal whether an older literal hash was intentional; an unchanged source is
+ *  kept verbatim by [MarkdownSource]. */
 object MarkdownWriter {
     fun write(flow: TextFlow): String {
         val paragraphs = flow.paragraphs
@@ -157,7 +160,7 @@ object MarkdownWriter {
 
     /** A link with an escaped label and a destination that can contain spaces or parentheses. */
     fun link(label: String, destination: String, image: Boolean = false): String =
-        (if (image) "!" else "") + "[${escape(label)}](${destination(destination)})"
+        (if (image) "!" else "") + "[${escape(label, prefix = "[")}](${destination(destination)})"
 
     private fun destination(value: String): String {
         val safe = value.replace("\\", "\\\\").replace("&", "&amp;")
@@ -232,7 +235,11 @@ object MarkdownWriter {
                         body.startsWith(' ') && body.endsWith(' ') && body.isNotBlank()) " " else ""
                     append(fence).append(pad).append(body).append(pad).append(fence)
                 }
-                else -> append(escape(body))
+                else -> {
+                    val maybeTag = !heading && ('#' in body || ('_' in body && hasTagPrefixAtEnd(this)))
+                    if (maybeTag) append(escape(body, prefix = toString()))
+                    else append(escape(body, allowTags = false))
+                }
             }
             val keep = wanted.zip(following).takeWhile { (a, b) -> a == b }.size
             for (mark in wanted.drop(keep).asReversed()) append(mark)
@@ -259,10 +266,42 @@ object MarkdownWriter {
 
     private val BLOCK_MARKER = Regex("^(?:-(?=(?: *-){2,} *$)|[+-](?= +|$)|[0-9]{1,9}[.)](?= +|$))")
 
-    private fun escape(text: String): String = buildString {
-        for (c in text) {
-            if (c in "\\`*_[]<>&#~|=$") append('\\')
-            append(c)
+    /** Escapes Markdown punctuation but keeps hashes that [TagParser] recognizes in prose. */
+    private fun escape(
+        text: String,
+        prefix: String = "",
+        allowTags: Boolean = true,
+    ): String {
+        val checkTags = allowTags && ('#' in text || ('_' in text && hasTagPrefixAtEnd(prefix)))
+        val source = prefix + text
+        val tagChars = if (checkTags) TagParser.inText(source)
+            .filter { tag -> tagCanStayRaw(source, tag) }
+            .flatMap { (it.range.first - 1..it.range.last).asSequence() }
+            .map { it - prefix.length }
+            .filter { it in text.indices }
+            .toSet()
+        else emptySet()
+        return buildString {
+            for ((index, c) in text.withIndex()) {
+                if (c in "\\`*_[]<>&#~|=$" && index !in tagChars) append('\\')
+                append(c)
+            }
         }
     }
+
+    /** Whether [text] ends in a tag prefix that can continue with an underscore in the next run. */
+    private fun hasTagPrefixAtEnd(text: CharSequence): Boolean {
+        val hash = text.lastIndexOf('#')
+        if (hash < 0 || hash == text.lastIndex) return false
+        if (hash > 0 && !(text[hash - 1].isWhitespace() || text[hash - 1] in "([{\"'“‘")) return false
+        for (i in hash + 1 until text.length) if (!TagParser.isTagChar(text[i])) return false
+        return true
+    }
+
+    /** Underscores at the edge of a tag can become CommonMark emphasis when left raw. */
+    private fun tagCanStayRaw(source: String, tag: com.xnotes.core.tags.TagSpan): Boolean =
+        tag.range.all { index ->
+            source[index] != '_' || (index > tag.range.first && index < tag.range.last &&
+                source[index - 1].isLetterOrDigit() && source[index + 1].isLetterOrDigit())
+        }
 }

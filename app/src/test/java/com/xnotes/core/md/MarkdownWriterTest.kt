@@ -6,6 +6,8 @@ import com.xnotes.core.text.ListKind
 import com.xnotes.core.text.ParaAlign
 import com.xnotes.core.text.Paragraph
 import com.xnotes.core.text.Run
+import com.xnotes.core.text.TextFlow
+import com.xnotes.core.tags.TagParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -13,6 +15,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownWriterTest {
+    @Test
+    fun keepsTypedHashtagsInProseAndLinkLabelsAcrossReopen() {
+        val input = "# Literal heading #headingtag\n\n" +
+            "#r3testing\n#nested/example-tag_2\nhello from share #roundthreeproof\n" +
+            "foo_bar stays escaped; `#code` and [[Note#Heading]] and [#linked](note.md#section)\n"
+        val written = MarkdownWriter.write(MarkdownSource(input).flow())
+        val reopened = MarkdownSource(written)
+
+        assertTrue(written.contains("#r3testing"))
+        assertTrue(written.contains("#nested/example-tag_2"))
+        assertTrue(written.contains("hello from share #roundthreeproof"))
+        assertTrue(written.startsWith("# Literal heading \\#headingtag\n"))
+        assertTrue(written.contains("foo\\_bar stays escaped"))
+        assertTrue(written.contains("`#code` and [[Note#Heading]] and [#linked](note.md#section)"))
+        assertEquals(setOf("r3testing", "nested/example-tag_2", "roundthreeproof", "linked"), TagParser.namesIn(reopened))
+    }
+
+    @Test
+    fun preservesLegacyEscapedHashesWhenTheBodyWasNotEdited() {
+        val source = MarkdownSource("Old literal \\#legacytag\n")
+        assertEquals(source.text, source.render(source.flow()))
+        assertTrue(TagParser.namesIn(source).isEmpty())
+    }
+
+    @Test
+    fun escapesTagsWhoseUnderscoresWouldBecomeCommonMarkEmphasis() {
+        val raw = "#_tag_ and #foo/_bar_"
+        val flow = TextFlow().apply { paragraphs += Paragraph(mutableListOf(Run(raw))) }
+        val written = MarkdownWriter.write(flow)
+        val reopened = MarkdownSource(written)
+
+        assertTrue(written.contains("\\#\\_tag\\_"))
+        assertTrue(written.contains("\\#foo/\\_bar\\_"))
+        assertEquals(raw, reopened.flow().paragraphs.single().plainText())
+        assertTrue(TagParser.namesIn(reopened).isEmpty())
+    }
+
     @Test
     fun proseAndBlocksRoundTripThroughTheFlow() {
         val input = "# Overview\n\n**Bold and *nested***, *emphasis*, ~~removed~~, `a()`.\n\n" +
