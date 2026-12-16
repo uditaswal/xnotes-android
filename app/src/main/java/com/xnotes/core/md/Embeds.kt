@@ -91,9 +91,10 @@ object Embeds {
     /**
      * Whether an embed of [key] may be shown inside the notes of [trail] (the host note first). The note
      * is cut when it is already in the trail, or when following it would go more than [MAX_DEPTH] deep.
+     * Notes are compared by file name, so `sub/note` and `note` count as the same note.
      */
     fun cut(trail: List<String>, key: String): Cut? = when {
-        key in trail -> Cut.CYCLE
+        trail.any { it.substringAfterLast('/') == key.substringAfterLast('/') } -> Cut.CYCLE
         trail.size > MAX_DEPTH -> Cut.DEPTH
         else -> null
     }

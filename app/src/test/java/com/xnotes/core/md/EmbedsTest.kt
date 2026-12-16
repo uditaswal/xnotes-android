@@ -100,6 +100,7 @@ class EmbedsTest {
     @Test fun aNoteAlreadyInTheTrailIsCutAsACycle() {
         assertEquals(Embeds.Cut.CYCLE, Embeds.cut(listOf("a", "b"), "a"))
         assertNull(Embeds.cut(listOf("a"), "b"))
+        assertEquals(Embeds.Cut.CYCLE, Embeds.cut(listOf("note"), "sub/note"))
     }
 
     @Test fun nothingPastThreeDeepIsFollowed() {
