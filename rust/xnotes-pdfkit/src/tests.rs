@@ -322,3 +322,65 @@ fn search_rejects_stale_paragraphs_without_changing_them() {
     assert_eq!(s.blocks(0).unwrap()[0].text, "Hello world");
     assert!(!s.undo());
 }
+
+#[test]
+fn deleting_a_paragraph_matches_the_preview_and_can_be_undone() {
+    let original = two_paragraphs();
+    let mut s = Session::open(original.clone()).unwrap();
+    let hello = s.inline_blocks(0).unwrap().into_iter().find(|b| b.text == "Hello world").unwrap();
+    let (preview, font) = (temp("delete-preview.pdf"), temp("delete-font.bin"));
+    s.inline_open(0, hello.index, false, &preview, &font).unwrap();
+    let empty = s.inline_layout("", &Style::default()).unwrap();
+    assert!(empty.draft_rect.is_none());
+    assert!(!empty.overflow);
+    assert_eq!(s.blocks(0).unwrap().len(), 2, "preview leaves the document alone");
+
+    s.inline_commit("", &Style::default()).unwrap();
+    let saved = s.save().unwrap();
+    assert!(saved.starts_with(&original));
+    let remaining = |bytes| {
+        Session::open(bytes).unwrap().blocks(0).unwrap().into_iter().map(|b| b.text).collect::<Vec<_>>()
+    };
+    assert_eq!(remaining(saved.clone()), ["Kept as it was"]);
+    assert!(s.undo());
+    assert_eq!(remaining(s.save().unwrap()), ["Hello world", "Kept as it was"]);
+    assert!(!s.undo());
+    let _ = std::fs::remove_file(preview);
+}
+
+#[test]
+fn deleting_part_of_previously_edited_text_survives_reopen() {
+    let mut s = Session::open(two_paragraphs()).unwrap();
+    let (preview, font) = (temp("delete-again-preview.pdf"), temp("delete-again-font.bin"));
+    let hello = s.inline_blocks(0).unwrap().into_iter().find(|b| b.text == "Hello world").unwrap();
+    s.inline_open(0, hello.index, false, &preview, &font).unwrap();
+    s.inline_commit("Hello counsel", &Style::default()).unwrap();
+    let first = s.save_rebased().unwrap();
+    let mut s = Session::open(first.clone()).unwrap();
+    let hello = s.inline_blocks(0).unwrap().into_iter().find(|b| b.text == "Hello counsel").unwrap();
+    s.inline_open(0, hello.index, false, &preview, &font).unwrap();
+    s.inline_layout("Hello", &Style::default()).unwrap();
+    s.inline_commit("Hello", &Style::default()).unwrap();
+    let saved = s.save().unwrap();
+    assert!(saved.starts_with(&first));
+    let texts: Vec<_> = Session::open(saved).unwrap().blocks(0).unwrap().into_iter().map(|b| b.text).collect();
+    assert_eq!(texts, ["Hello", "Kept as it was"]);
+    assert!(s.undo());
+    assert_eq!(s.blocks(0).unwrap()[0].text, "Hello counsel");
+    let _ = std::fs::remove_file(preview);
+}
+
+#[test]
+fn only_named_pdfcraft_type3_fonts_with_unicode_maps_are_recognized() {
+    let generated = b"<< /Type /Font /Subtype /Type3 /Name /PCLatin /ToUnicode 6 0 R >>";
+    let ordinary = b"<< /Type /Font /Subtype /Type3 /Name /Drawing >>";
+    let map = stream(b"", b"");
+    for (font, expected) in [
+        (generated.as_slice(), crate::fontx::Kind::GeneratedType3),
+        (ordinary.as_slice(), crate::fontx::Kind::Type3),
+    ] {
+        let bytes = page_pdf(b"BT /F1 12 Tf 72 700 Td (Hi) Tj ET", font, &[map.clone()]);
+        let doc = Document::open(std::sync::Arc::new(bytes)).unwrap();
+        assert_eq!(crate::fontx::kind(&doc, 0, "F1"), expected);
+    }
+}
