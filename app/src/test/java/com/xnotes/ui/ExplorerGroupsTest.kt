@@ -1,5 +1,6 @@
 package com.xnotes.ui
 
+import com.xnotes.R
 import com.xnotes.core.model.Rgba
 import com.xnotes.settings.ExplorerSortKey
 import com.xnotes.settings.GroupBy
@@ -22,6 +23,13 @@ class ExplorerGroupsTest {
         BrowseEntry(name, "content://t/$name", dir, modified = modified, created = created, color = color)
 
     private fun bucket(time: Long) = dateBucket(EnglishWords, time, now, zone).label
+
+    @Test
+    fun `kind labels distinguish typed notes from canvases`() {
+        assertEquals(R.string.markdown_typed_note, kindLabelResource(EntryKind.MARKDOWN))
+        assertEquals(R.string.kind_canvas, kindLabelResource(EntryKind.CANVAS))
+        assertEquals(R.string.kind_pdf_note, kindLabelResource(EntryKind.PDF))
+    }
 
     @Test
     fun `dates fall under the headings the design names`() {

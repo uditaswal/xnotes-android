@@ -196,13 +196,15 @@ internal fun kindIcon(k: EntryKind): ImageVector = when (k) {
 }
 
 @Composable
-internal fun kindLabel(k: EntryKind): String = when (k) {
-    EntryKind.FOLDER -> stringResource(R.string.folder)
-    EntryKind.NOTE -> stringResource(R.string.kind_note)
-    EntryKind.PDF -> stringResource(R.string.kind_pdf_note)
-    EntryKind.CANVAS -> stringResource(R.string.kind_canvas)
-    EntryKind.MARKDOWN -> stringResource(R.string.markdown_typed_note)
-    EntryKind.SHEET -> stringResource(R.string.kind_spreadsheet)
+internal fun kindLabel(k: EntryKind): String = stringResource(kindLabelResource(k))
+
+internal fun kindLabelResource(k: EntryKind): Int = when (k) {
+    EntryKind.FOLDER -> R.string.folder
+    EntryKind.NOTE -> R.string.kind_note
+    EntryKind.PDF -> R.string.kind_pdf_note
+    EntryKind.CANVAS -> R.string.kind_canvas
+    EntryKind.MARKDOWN -> R.string.markdown_typed_note
+    EntryKind.SHEET -> R.string.kind_spreadsheet
 }
 
 /** A document's first page: the top cropped to fill [shape]'s square, or the whole page fitted in. */
@@ -266,7 +268,7 @@ internal fun ThumbBadges(b: ExplorerBody, e: BrowseEntry, inset: Dp = 8.dp) {
     Box(Modifier.fillMaxSize().padding(inset)) {
         val kind = b.kind(e)
         if (kind == EntryKind.MARKDOWN || b.view.showKind && (kind == EntryKind.PDF || kind == EntryKind.CANVAS)) {
-            TileBadge(kindIcon(kind), if (kind == EntryKind.PDF) "PDF" else stringResource(R.string.kind_canvas), Modifier.align(Alignment.BottomStart))
+            TileBadge(kindIcon(kind), if (kind == EntryKind.PDF) "PDF" else kindLabel(kind), Modifier.align(Alignment.BottomStart))
         }
         val pages = b.pages(e)
         if (b.view.showPages && pages > 1) TileBadge(XnotesIcons.pages, "$pages", Modifier.align(Alignment.BottomEnd))
