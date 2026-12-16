@@ -9,7 +9,8 @@ class PdfSearchReplaceReachabilityTest {
         assertTrue(Reachability.mentions("PdfSearchReplace.kt", "kit.searchReplace(edits)"))
         assertTrue(Reachability.mentions("PdfKit.kt", "PdfKitNative.nativeSearchReplace(it, json)"))
         assertTrue(Reachability.mentions("PdfSearchReplace.kt", "PdfInlineEditCommand("))
-        assertTrue(Reachability.mentions("PdfSearchReplace.kt", "return PdfSearchApplied(report, written.command)"))
+        assertTrue(Reachability.mentions("PdfSearchReplace.kt", "PdfSearchApplied(report, written.command)"))
+        assertTrue(Reachability.mentions("PdfSearchReplace.kt", "handOffPdfSearchWrite("))
         assertTrue(Reachability.mentions("PdfSearchReplace.kt", "planPdfSearch(query, replacement, text"))
     }
 }

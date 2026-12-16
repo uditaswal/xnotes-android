@@ -86,11 +86,23 @@ internal object PdfFileWrites {
      * the editor's private scratch (not the cache, since a protected PDF is plain here), which is
      * emptied at the next start. Call under [lock], before the write.
      */
-    fun rewriteStep(editor: Editor, file: File, bytes: ByteArray, swap: (File, () -> Boolean) -> Unit): Command {
+    fun rewriteStep(editor: Editor, file: File, bytes: ByteArray, swap: (File, () -> Boolean) -> Unit): PdfRewriteStep {
         val dir = editor.pdfStepDir
-        val was = File.createTempFile("pdf-before-", ".pdf", dir).also { file.copyTo(it, overwrite = true) }
-        val now = File.createTempFile("pdf-after-", ".pdf", dir).also { it.writeBytes(bytes) }
-        return PdfRewriteStep(file, was, now, swap)
+        val was = File.createTempFile("pdf-before-", ".pdf", dir)
+        try {
+            file.copyTo(was, overwrite = true)
+            val now = File.createTempFile("pdf-after-", ".pdf", dir)
+            try {
+                now.writeBytes(bytes)
+                return PdfRewriteStep(file, was, now, swap)
+            } catch (e: IOException) {
+                now.delete()
+                throw e
+            }
+        } catch (e: IOException) {
+            was.delete()
+            throw e
+        }
     }
 
     private inline fun stage(file: File, fill: (File) -> Unit): Boolean {
@@ -136,7 +148,16 @@ internal class PdfRewriteStep(
     override fun undo() {
         if (!applied) return
         applied = false
-        swap(file) { PdfFileWrites.restore(file, was, now.length()) }
+        swap(file) { restoreBefore(now.length()) }
+    }
+
+    /** Restore a provisional rewrite before it becomes an undo step. Call under the PDF write lock. */
+    fun restoreBefore(expected: Long): Boolean = PdfFileWrites.restore(file, was, expected)
+
+    /** The edit was never handed to history, so neither version needs to be retained. */
+    fun discard() {
+        was.delete()
+        now.delete()
     }
 
     override fun redo() {
