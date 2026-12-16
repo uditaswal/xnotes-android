@@ -2422,13 +2422,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The note's PDF file was replaced: read it again, redraw the pages and mark the note changed. Main thread. */
     fun pdfReplaced() {
-        rebuildPdfSource()
+        // The words OCR kept are keyed by the file's hash, which an edit changes: nothing to look up again.
+        rebuildPdfSource(opened = false)
         state.document.dirty = true
         refreshContent()
         view.requestRender()
     }
 
-    private fun rebuildPdfSource() {
+    private fun rebuildPdfSource(opened: Boolean = true) {
         pdfText.clear()
         // Opening never waits, and queued first it runs before the old document's close.
         val old = pdfSource
@@ -2447,7 +2448,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             closeSearchSession()
             openSearchSession()
         }
-        ocrOnOpen()
+        if (opened) ocrOnOpen()
     }
 
     /** Hands the words an OCR run read to the open PDF, so its pages can be selected and searched. Main thread. */
