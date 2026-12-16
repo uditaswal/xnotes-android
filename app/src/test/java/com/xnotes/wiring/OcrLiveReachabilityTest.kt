@@ -31,7 +31,13 @@ class OcrLiveReachabilityTest {
         assertTrue(Reachability.mentions("ScanDocument.kt", "ocr.run(pdf,"))
         assertTrue(Reachability.mentions("PdfOcr.kt", "engineLock.tryLock("))
         assertTrue(Reachability.mentions("PdfOcrLive.kt", "R.string.pdf_tools_ocr_missing"))
-        assertTrue(Reachability.mentions("ScanDocument.kt", "R.string.pdf_tools_ocr_missing"))
+    }
+
+    @Test fun ocrEntriesAreHiddenOnlyWhenTheModelsAreMissing() {
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "val canOcr = remember(context) { PdfOcr(context.applicationContext).available() }"))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "items.filter { canOcr || it != PdfTool.OCR }"))
+        assertTrue(Reachability.mentions("ScanDocument.kt", "if (insert && ocrReady)"))
+        assertTrue(Reachability.mentions("ScanDocument.kt", "if (available && (phase == SearchPhase.IDLE"))
     }
 
     @Test fun modelsArePackedInBothFlavours() {

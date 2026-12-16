@@ -281,7 +281,10 @@ private fun ScanOptionsDialog(
         PdfPagesChoice(stringResource(R.string.scan_quality_small), quality == ScanQuality.SMALL) { onQuality(ScanQuality.SMALL) }
         PdfPagesChoice(stringResource(R.string.scan_quality_balanced), quality == ScanQuality.BALANCED) { onQuality(ScanQuality.BALANCED) }
         PdfPagesChoice(stringResource(R.string.scan_quality_high), quality == ScanQuality.HIGH) { onQuality(ScanQuality.HIGH) }
-        if (insert) {
+        val context = LocalContext.current
+        val ocrReady = remember(context) { PdfOcr(context.applicationContext).available() }
+        // Without the recognition models the switch could only fail, so it is not offered.
+        if (insert && ocrReady) {
             ScanOptionLabel("")
             PdfPagesChoice(stringResource(R.string.scan_insert_searchable), searchable) { onSearchable(!searchable) }
         }
@@ -369,11 +372,7 @@ private fun ScanSavedDialog(name: String, pages: Int, pdf: File, onDone: () -> U
                 DialogButton(stringResource(R.string.scan_open), ButtonKind.CONFIRM, onClick = onOpen)
             }
         },
-    ) {
-        if (!available) {
-            Text(stringResource(R.string.pdf_tools_ocr_missing), color = LocalPalette.current.textDim.toComposeColor())
-        }
-    }
+    )
 }
 
 private const val MAX_PICKS = 20
