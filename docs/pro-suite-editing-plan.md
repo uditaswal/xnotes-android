@@ -1,0 +1,16 @@
+# Pro Suite editing and toolbar plan
+
+Use local topic branches from `feat/pro-suite`. Commit each reviewed change. Land the topics locally in dependency order. Keep Gradle, Cargo, APK builds and device installation out of this round. Run source checks and record the tests that require a later build.
+
+| Order | Topic | Work and acceptance |
+|---|---|---|
+| 1 | Sticky notes and bookmarks | Give each sticky a title independent of its body. Preserve legacy stickies, undo and redo, and refresh the bookmark row after renaming. Put Bookmarks near the start of the editor toolbar. Opening a sticky from Bookmarks keeps the panel open until its close command. Verify save and reopen and the handwritten and PDF tap paths. |
+| 1 | Annotation summary | Let readers select markup types, including underline, and decide whether the summary includes the marked PDF text. Keep scope and grouping controls. Re-running with a subset must preserve handwritten summary content and handle old generated blocks correctly. |
+| 1 | PDF text editing | Trace deletion through the inline editor, preview and Rust commit on empty replacement. Support deleting all or part of original and previously inserted text. Verify save, reopen, PDF text extraction, undo and redo. |
+| 1 | Downloadable handwriting and release packaging | Keep both variants. Make the versioned Full APK easy to locate and identify as the recommended download for Google ML Kit handwriting recognition. Expose model download from the app and verify the Full entry point and Foss permission boundary. Later, verify on a device that a language downloads and converts ink offline. |
+| 2 | Toolbar and selection | Put a recognizable Highlighter next to Pen in the defaults and preserve toolbar order customization. Add per-item top navigation visibility with a More menu that keeps every hidden action reachable, including after restoring preferences. Share text selection actions between Move and Arrow and retain their distinct object selection behavior. |
+| 2 | PDF signatures and batch markings | Give signatures a color choice. Give Bates, page numbers, headers, footers and similar batches text and style controls including color and underline. Save stable batch membership so that edit or delete can target this item or the whole set after reopening. Older ungrouped annotations remain individually editable. Verify undo, redo and export colors. |
+| 2 | Find and replace | Add Find, Replace and Replace all for note text, editable PDF text and workbook cells. Preserve note styling and Markdown structure, use the validated PDF text edit path, keep spreadsheet formula references intact unless editing formulas explicitly, and group Replace all into one undo unit. Explain skipped read-only or image-only matches. |
+| 3 | Typed-note editing parity | Expose applicable formatting and insert actions from handwritten notes in the typed editor. Keep the note as one continuous Markdown document with portable attachments and accessible toolbar overflow. Verify formatting after save and reopen on phone and tablet layouts. |
+
+Before delivery, audit each tap path and check local commits, resource references, and workflow syntax. A later authorized build should run both flavor unit suites and assemble the Full APK before device verification.
