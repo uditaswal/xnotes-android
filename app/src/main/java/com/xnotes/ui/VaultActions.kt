@@ -158,7 +158,8 @@ internal fun VaultBadge(editor: Editor, entry: BrowseEntry, modifier: Modifier =
         if (open) XnotesIcons.unlock else XnotesIcons.lock,
         stringResource(if (open) R.string.vault_badge_open else R.string.vault_badge),
         modifier.size(14.dp),
-        tint = LocalPalette.current.textDim.toComposeColor(),
+        // Inside the navigation panel (black by default) the theme's dim grey would vanish; use the panel's own.
+        tint = (LocalNavColors.current?.textDim ?: LocalPalette.current.textDim).toComposeColor(),
     )
 }
 

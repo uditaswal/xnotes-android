@@ -182,7 +182,7 @@ internal fun ExplorerTreeLayout(
         } else {
             Box(Modifier.fillMaxSize()) { content() }
             AnimatedVisibility(shown, enter = fadeIn(tween(160)), exit = fadeOut(tween(140))) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.40f))
+                Box(Modifier.fillMaxSize().background(LocalPalette.current.materialColors.scrim.withAlpha(102).toComposeColor())
                     .clickable(onClickLabel = stringResource(R.string.explorer_hide_tree)) { onHide() })
             }
             AnimatedVisibility(
