@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -117,7 +118,7 @@ internal fun SignatureLibraryDialog(editor: Editor, page: Page, onDismiss: () ->
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        preview?.let { Image(it.asImageBitmap(), label, Modifier.padding(6.dp)) }
+                        preview?.let { Image(it.asImageBitmap(), label, Modifier.padding(6.dp), colorFilter = ColorFilter.tint(ink.toComposeColor())) }
                     }
                     IconButton(enabled = !busy, onClick = {
                         busy = true

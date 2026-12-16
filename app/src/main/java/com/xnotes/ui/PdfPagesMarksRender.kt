@@ -51,7 +51,7 @@ internal data class WatermarkLook(
 )
 
 private const val WATERMARK_GREY = 110
-private const val BITMAP_TEXT_PX = 180f
+private const val BITMAP_TEXT_PX = 1024f
 private const val BITMAP_PICTURE_PX = 1600
 
 /** Text marks (headers, footers, page numbers) as items, one per [marks] entry; null when one cannot fit. */
@@ -141,7 +141,7 @@ private fun flatWords(text: String, pointSize: Double, alpha: Int, measurer: Tex
 
 private fun wordsBitmap(text: String, alpha: Int, look: WatermarkLook): Bitmap? {
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = (BITMAP_TEXT_PX * 3f).coerceAtMost(8000f / (text.length.coerceAtLeast(1) * 1.2f))
+        textSize = BITMAP_TEXT_PX.coerceAtMost(4096f / (text.length.coerceAtLeast(1) * 1.2f))
         isFakeBoldText = true
         isUnderlineText = look.underline
         color = look.colour.copy(a = alpha).toArgb()
