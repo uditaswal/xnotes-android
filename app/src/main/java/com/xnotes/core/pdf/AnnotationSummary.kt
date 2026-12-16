@@ -71,12 +71,16 @@ object AnnotationSummary {
             }
             var ink = false
             for (item in page.items) when (item) {
-                is StickyItem -> add(
-                    Entry(
-                        item.id, Kind.STICKY, number, item.content.color.id.replaceFirstChar { it.titlecase(Locale.ROOT) },
-                        item.content.text, y = item.anchor.y, created = item.created,
-                    ),
-                )
+                is StickyItem -> {
+                    val content = item.content
+                    val text = listOf(content.title.trim(), content.text).filter { it.isNotBlank() }.joinToString("\n")
+                    add(
+                        Entry(
+                            item.id, Kind.STICKY, number, content.color.id.replaceFirstChar { it.titlecase(Locale.ROOT) },
+                            text, y = item.anchor.y, created = item.created,
+                        ),
+                    )
+                }
                 is CommentThread -> add(
                     Entry(
                         item.id, Kind.COMMENT, number, COMMENTS, commentText(item), note = item.quote,

@@ -96,6 +96,21 @@ class AnnotationSummaryTest {
         assertTrue("[[Case.pdf#page=1&mark=underline|p. 1]]" in text)
     }
 
+    @Test fun refreshingTheSummaryUsesTheRenamedStickyTitleAndKeepsItsLink() {
+        val page = Page(600.0, 800.0)
+        val sticky = StickyItem(Pt(10.0, 100.0), id = "s1", content = StickyContent("Ask the client", title = "Draft"))
+        page.items.add(sticky)
+        val options = Options(kinds = setOf(Kind.STICKY), includeMarkedText = false)
+        val first = AnnotationSummary.write(null, AnnotationSummary.entries(listOf(page)), "Case.pdf", "T", options)
+        assertTrue("> Draft\n> Ask the client" in first)
+
+        sticky.content = sticky.content.copy(title = "Client follow-up")
+        val refreshed = AnnotationSummary.write(first, AnnotationSummary.entries(listOf(page)), "Case.pdf", "T", options)
+        assertTrue("> Client follow-up\n> Ask the client" in refreshed)
+        assertFalse("Draft" in refreshed)
+        assertEquals(listOf("s1"), AnnotationSummary.idsIn(refreshed))
+    }
+
     @Test fun changingFiltersUpdatesOnlyGeneratedBlocks() {
         val entries = AnnotationSummary.entries(pages())
         val first = AnnotationSummary.write(null, entries, "Case.pdf", "T")
