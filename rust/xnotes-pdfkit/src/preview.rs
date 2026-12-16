@@ -133,7 +133,13 @@ impl Session {
     /// Lays `text` out as the open paragraph, without writing it.
     pub fn inline_layout(&self, text: &str, style: &Style) -> Result<Draft, String> {
         let inline = self.inline.as_ref().ok_or("no paragraph is open")?;
-        let layout = inline.session.layout(text, &block_style(style)?).map_err(|e| e.to_string())?;
+        let style = block_style(style)?;
+        // An empty draft has no painted bounds. The page beneath the field already
+        // omits the source glyphs, so retain its frame for the caret.
+        if text.is_empty() {
+            return Ok(Draft { source_rect: inline.session.source().rect, draft_rect: None, overflow: false });
+        }
+        let layout = inline.session.layout(text, &style).map_err(|e| e.to_string())?;
         Ok(Draft { source_rect: layout.source_rect, draft_rect: layout.draft_rect, overflow: layout.overflow })
     }
 
@@ -142,7 +148,19 @@ impl Session {
     pub fn inline_commit(&mut self, text: &str, style: &Style) -> Result<EditOutcome, String> {
         let style = block_style(style)?;
         let inline = self.inline.take().ok_or("no paragraph is open")?;
-        match self.change(|doc| inline.session.commit(doc, Some(text), &style).map_err(|e| e.to_string())) {
+        match self.change(|doc| {
+            if text.is_empty() {
+                // A deletion needs no replacement font or glyphs. Use the same
+                // operator removal as the preview, preserving subsequent text positions.
+                if !inline.session.is_current(doc) {
+                    return Err("the paragraph changed while it was being edited".into());
+                }
+                pdfcraft_edit::clear_block(doc, inline.session.page(), inline.session.block()).map_err(|e| e.to_string())?;
+                Ok(pdfcraft_edit::LineEdit { substituted: None })
+            } else {
+                inline.session.commit(doc, Some(text), &style).map_err(|e| e.to_string())
+            }
+        }) {
             Ok(edit) => Ok(EditOutcome { substituted: edit.substituted }),
             Err(e) => {
                 self.inline = Some(inline);

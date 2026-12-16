@@ -10,6 +10,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -65,6 +67,56 @@ class PdfInlineEditTest {
         ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
         ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.state.document.path == Uri.fromFile(target).toString() && editor.hasPdf } }
         ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("X") }
+    }
+
+    @Test fun deletesOriginalAndPreviouslyEditedText() {
+        val editor = openFixture()
+        ui.runOnIdle { editor.selectTool(Tool.TEXT) }
+        ui.waitForIdle()
+
+        fun openParagraph() {
+            tapPdf(editor, 0, 110.0, 724.0)
+            ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isNotEmpty() }
+        }
+
+        fun done() {
+            ui.onNodeWithTag("pdf-inline-done").performClick()
+            ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isEmpty() }
+        }
+
+        openParagraph()
+        ui.onNodeWithTag("pdf-inline-field").performTextClearance()
+        done()
+        ui.waitUntil(timeoutMillis = 20_000) { !firstPageText(editor).contains("Hello page one") }
+        assertTrue(firstPageText(editor).contains("The quick brown fox"))
+        tapToolbar(R.string.undo)
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("Hello page one") }
+        tapToolbar(R.string.redo)
+        ui.waitUntil(timeoutMillis = 20_000) { !firstPageText(editor).contains("Hello page one") }
+        tapToolbar(R.string.undo)
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("Hello page one") }
+
+        openParagraph()
+        ui.onNodeWithTag("pdf-inline-field").performTextReplacement("Hello page two")
+        done()
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("Hello page two") }
+        openParagraph()
+        ui.onNodeWithTag("pdf-inline-field").performTextReplacement("Hello page")
+        done()
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("Hello page") && !firstPageText(editor).contains("Hello page two") }
+        tapToolbar(R.string.undo)
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("Hello page two") }
+        tapToolbar(R.string.redo)
+        ui.waitUntil(timeoutMillis = 20_000) { !firstPageText(editor).contains("Hello page two") }
+
+        val target = ui.activity.targetFile("inline-delete.xnote")
+        val saved = java.util.concurrent.CountDownLatch(1)
+        ui.runOnIdle { editor.saveAs(Uri.fromFile(target).toString(), target.name) { saved.countDown() } }
+        check(saved.await(30, java.util.concurrent.TimeUnit.SECONDS)) { "the save did not finish" }
+        ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
+        ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.state.document.path == Uri.fromFile(target).toString() && editor.hasPdf } }
+        ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("Hello page") && !firstPageText(editor).contains("Hello page two") }
+        assertTrue(firstPageText(editor).contains("The quick brown fox"))
     }
 
     private fun EditorActivity.targetFile(name: String): File = File(cacheDir, name).also { it.delete() }

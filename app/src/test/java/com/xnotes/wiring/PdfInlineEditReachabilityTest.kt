@@ -35,6 +35,12 @@ class PdfInlineEditReachabilityTest {
         assertTrue(Reachability.mentions("PdfInlineEdit.kt", "selectTool(Tool.TEXT)"))
     }
 
+    @Test fun clearingTheFieldStillReachesTheCommit() {
+        assertTrue(Reachability.mentions("PdfInlineEditOverlay.kt", "onValueChange = { session.value = it }"))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "val text = value.text"))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "val substituted = kit.inlineCommit(text)"))
+    }
+
     @Test fun theEngineCallsAreUsed() {
         Reachability.assertAllUsed("PdfKit.kt", "inlineBlocks", "inlineOpen", "inlineLayout", "inlineCommit", "inlineClose", "saveRebased")
         Reachability.assertAllUsed("PdfInlineEditGeometry.kt", "PdfInlineEditGeometry", "PdfInlineEditLayout")
