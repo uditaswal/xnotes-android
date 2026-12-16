@@ -118,7 +118,7 @@ internal class InboxStore(private val context: Context) {
             if (!isInside(id, rootId)) continue
             val parent = parentOf(id, rootId)
             if (parent != rootId && parent !in folders && folders.size < MAX_FOLDERS) {
-                folders[parent] = InboxTarget.Folder(parent, parent.substringAfterLast('/').substringAfterLast(':'))
+                folders[parent] = InboxTarget.Folder(parent, folderName(tree, parent))
             }
             if (notes.size < MAX_NOTES && doc.name.endsWith(".md", ignoreCase = true) &&
                 !VaultFiles.isLocked(context, doc.uri)
@@ -308,6 +308,12 @@ internal class InboxStore(private val context: Context) {
         while (name.lowercase() in taken) name = "${clean}_${index++}.$extension"
         return name
     }
+
+    /** The name the provider shows for folder [id]; the end of its id only when it will not say. */
+    private fun folderName(tree: Uri, id: String): String = runCatching {
+        resolver.query(Saf.buildDocumentUriUsingTree(tree, id), arrayOf(Saf.Document.COLUMN_DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: id.substringAfterLast('/').substringAfterLast(':')
 
     private fun children(tree: Uri, parent: String): List<Child> = buildList {
         val uri = Saf.buildChildDocumentsUriUsingTree(tree, parent)
