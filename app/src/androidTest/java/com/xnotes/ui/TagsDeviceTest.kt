@@ -8,11 +8,11 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -124,7 +124,9 @@ class TagsDeviceTest {
 
         rule.onNodeWithTag("nav-tag-r3testing").performClick()
         rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("tag-notes")).fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithTag("tag-notes").onChildren().filterToOne(hasText(title)).performClick()
+        val result = hasAnyAncestor(hasTestTag("tag-notes")) and hasText(title)
+        rule.waitUntil(10_000) { rule.onAllNodes(result).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(result).performClick()
         rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("typed-note")).fetchSemanticsNodes().isNotEmpty() }
         val reopenedCanvas = waitForCanvas()
         rule.waitUntil(10_000) {
