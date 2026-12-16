@@ -47,4 +47,10 @@ class CommentsReachabilityTest {
         Reachability.assertAllUsed("CommentSidecarStore.kt", "CommentSidecarStore")
         Reachability.assertAllUsed("CommentEditor.kt", "loadSidecar", "postDraft", "replyToComment", "setCommentResolved", "deleteComment", "openComment")
     }
+
+    /** Back or a scrim tap on a typed comment asks first instead of dropping the text. */
+    @Test fun aTypedDraftIsNotDiscardedSilently() {
+        assertTrue(Reachability.mentions("CommentLayer.kt", "onDismiss = leave,"))
+        assertTrue(Reachability.mentions("CommentLayer.kt", "R.string.ux_comment_discard_title"))
+    }
 }
