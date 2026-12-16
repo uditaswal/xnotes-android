@@ -38,6 +38,11 @@ class EmbedsTest {
         ^quote
     """.trimIndent()
 
+    @Test fun aFenceClosesOnlyOnABareRunAsLongAsItsOpening() {
+        val text = "```\n```kotlin\n# inside\n```\n# Real\n````\n# also inside\n```\n````\n## After"
+        assertEquals(listOf("Real" to 1, "After" to 2), Embeds.headingList(text))
+    }
+
     @Test fun parsesTheFourForms() {
         assertEquals(Embeds.Ref("Note"), Embeds.parse("![[Note]]"))
         assertEquals(listOf("Plan"), Embeds.parse("![[Note#Plan]]")!!.headings)

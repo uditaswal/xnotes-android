@@ -113,11 +113,20 @@ object Embeds {
         var fence: String? = null
         for ((i, line) in lines.withIndex()) {
             val f = FENCE.find(line)?.groupValues?.get(1)
-            if (f != null) {
-                if (fence == null) fence = f.take(1) else if (f.startsWith(fence)) fence = null
+            val open = fence
+            if (open != null) {
+                // Only a bare run of the same mark, at least as long as the opening one, closes the fence.
+                val rest = f?.let { line.substring(line.indexOf(it) + it.length) }
+                if (f != null && f[0] == open[0] && f.length >= open.length && rest.isNullOrBlank()) fence = null
                 continue
             }
-            if (fence != null) continue
+            if (f != null) {
+                // A backtick fence's info string holds no backtick; "```x```" on one line is inline code.
+                val info = line.substring(line.indexOf(f) + f.length)
+                if (f[0] == '`' && '`' in info) continue
+                fence = f
+                continue
+            }
             HEADING.matchEntire(line)?.let { add(Head(i, it.groupValues[1].length, it.groupValues[2])) }
         }
     }
