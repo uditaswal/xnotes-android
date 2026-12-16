@@ -27,4 +27,11 @@ class TypedNoteReachabilityTest {
         assertTrue(Reachability.mentions("TypedNotePane.kt", "editor.drawOnTypedNote(onOpenDrawNote)"))
         assertTrue(Reachability.mentions("CanvasView.kt", "if (st.pageless) {"))
     }
+
+    /** The header folds away while typing, but the title and the note body stay. */
+    @Test fun theCoverFoldsAwayOnlyWhileTheKeyboardIsUp() {
+        assertTrue(Reachability.mentions("TypedNotePane.kt", "if (!keyboardUp) NoteCoverAndIcon(editor)"))
+        assertTrue(Reachability.mentions("TypedNotePane.kt", "                    TypedNoteHeader(editor)\n"))
+        Reachability.assertAllUsed("TypedNoteKeyboard.kt", "typedNoteKeyboardUp")
+    }
 }

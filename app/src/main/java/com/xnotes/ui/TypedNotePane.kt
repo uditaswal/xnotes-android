@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -135,9 +137,10 @@ internal fun TypedNotePane(
                         }
                         if (onClose != null) ToolbarIcon(XnotesIcons.close, stringResource(R.string.close_pane), onClick = onClose)
                     }
-                    NoteCoverAndIcon(editor)
+                    val keyboardUp = typedNoteKeyboardUp()
+                    if (!keyboardUp) NoteCoverAndIcon(editor)
                     TypedNoteHeader(editor)
-                    ImportedFileBanner(editor, onOpenDrawNote)
+                    if (!keyboardUp) ImportedFileBanner(editor, onOpenDrawNote)
                     DailyDayBar(editor)
                     Box(
                         Modifier.fillMaxWidth().weight(1f).clipToBounds().testTag("typed-note-body"),
@@ -162,7 +165,7 @@ internal fun TypedNotePane(
                         TaskChrome(editor)
                         if (editor.searchOpen) Box(
                             Modifier.align(Alignment.TopEnd).widthIn(max = 360.dp).fillMaxWidth()
-                                .height(200.dp).background(palette.panel.toComposeColor()),
+                                .fillMaxHeight(0.5f).heightIn(max = 200.dp).background(palette.panel.toComposeColor()),
                         ) {
                             SearchTab(editor)
                         } else if (editor.sidebarVisible) {
