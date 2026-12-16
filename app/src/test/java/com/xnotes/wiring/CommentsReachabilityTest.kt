@@ -19,8 +19,14 @@ class CommentsReachabilityTest {
 
     @Test fun sidePanelHasACommentsTab() {
         assertTrue(Reachability.mentions("SidePanel.kt", "SidePanelTab.COMMENTS ->"))
-        assertTrue(Reachability.mentions("SidePanel.kt", "SidePanelTab.COMMENTS, XnotesIcons"))
+        assertTrue(Reachability.mentions("SidePanel.kt", "SidePanelTab.COMMENTS -> PanelTab(editor, tab, XnotesIcons"))
         Reachability.assertAllUsed("CommentLayer.kt", "CommentsPanel", "CommentLayer")
+    }
+
+    /** Eight icon tabs in one 224 dp row left about 26 dp each; rows of four keep every tab tappable. */
+    @Test fun sidePanelTabsWrapIntoRowsOfFour() {
+        assertTrue(Reachability.mentions("SidePanel.kt", "private const val TABS_PER_ROW = 4"))
+        assertTrue(Reachability.mentions("SidePanel.kt", "for (row in tabs.chunked(TABS_PER_ROW))"))
     }
 
     @Test fun typedDraftsReadExistingThreadsAndFollowTheNoteLock() {

@@ -220,23 +220,38 @@ private fun SearchHeader(editor: Editor) {
     Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border.toComposeColor()))
 }
 
-/** The tabs along the panel's top; the chosen one sits in a pill that glides over to each new pick. */
+/** At most this many tabs share a row, so each keeps a cell near 52 dp wide in the 224 dp panel. */
+private const val TABS_PER_ROW = 4
+
+/**
+ * The tabs along the panel's top, in rows of [TABS_PER_ROW] so none shrinks below a finger's width;
+ * the chosen one sits in a pill that glides over to each new pick within its row.
+ */
 @Composable
 private fun PanelTabs(editor: Editor, current: SidePanelTab) {
     val palette = LocalPalette.current
     val tabs = shownTabs(editor)
+    for (row in tabs.chunked(TABS_PER_ROW)) {
+        key(row.first()) { PanelTabRow(editor, row, current) }
+    }
+    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border.toComposeColor()))
+}
+
+@Composable
+private fun PanelTabRow(editor: Editor, tabs: List<SidePanelTab>, current: SidePanelTab) {
+    val palette = LocalPalette.current
     var cell by remember { mutableStateOf(0f) }
-    val at = tabs.indexOf(current).coerceAtLeast(0)
-    val glide = rememberGlide(if (cell > 0f) cell * (at + 0.5f) else null)
+    val at = tabs.indexOf(current)
+    val glide = rememberGlide(if (cell > 0f && at >= 0) cell * (at + 0.5f) else null)
     val shape = MaterialTheme.shapes.small
     val fill = palette.selectionBackground.toComposeColor()
     val bead = com.xnotes.ui.glass.glassHere()
     Row(
         Modifier
             .fillMaxWidth()
-            .height(52.dp)
+            .height(48.dp)
             .padding(horizontal = 8.dp)
-            .onSizeChanged { cell = it.width / tabs.size.toFloat() }
+            .onSizeChanged { cell = it.width / TABS_PER_ROW.toFloat() }
             .drawBehind {
                 if (glide.visible == 0f) return@drawBehind
                 val w = TAB_PILL_W.toPx().coerceAtMost(cell)
@@ -249,16 +264,22 @@ private fun PanelTabs(editor: Editor, current: SidePanelTab) {
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (SidePanelTab.PAGES in tabs) PanelTab(editor, SidePanelTab.PAGES, XnotesIcons.thumbnails, stringResource(R.string.pages))
-        PanelTab(editor, SidePanelTab.CONTENTS, XnotesIcons.contents, stringResource(R.string.contents))
-        if (SidePanelTab.BOOKMARKS in tabs) PanelTab(editor, SidePanelTab.BOOKMARKS, XnotesIcons.bookmark, stringResource(R.string.bookmarks))
-        if (SidePanelTab.ANNOTATIONS in tabs) PanelTab(editor, SidePanelTab.ANNOTATIONS, XnotesIcons.markup, stringResource(R.string.annotations))
-        if (SidePanelTab.COMMENTS in tabs) PanelTab(editor, SidePanelTab.COMMENTS, XnotesIcons.note, stringResource(R.string.comments_title))
-        PanelTab(editor, SidePanelTab.TASKS, XnotesIcons.checkboxItem, stringResource(R.string.tasks_title))
-        PanelTab(editor, SidePanelTab.NOTES, XnotesIcons.search, stringResource(R.string.note_search_title))
-        PanelTab(editor, SidePanelTab.TIME, XnotesIcons.clock, stringResource(R.string.time_log_title))
+        for (tab in tabs) {
+            when (tab) {
+                SidePanelTab.PAGES -> PanelTab(editor, tab, XnotesIcons.thumbnails, stringResource(R.string.pages))
+                SidePanelTab.CONTENTS -> PanelTab(editor, tab, XnotesIcons.contents, stringResource(R.string.contents))
+                SidePanelTab.BOOKMARKS -> PanelTab(editor, tab, XnotesIcons.bookmark, stringResource(R.string.bookmarks))
+                SidePanelTab.ANNOTATIONS -> PanelTab(editor, tab, XnotesIcons.markup, stringResource(R.string.annotations))
+                SidePanelTab.COMMENTS -> PanelTab(editor, tab, XnotesIcons.note, stringResource(R.string.comments_title))
+                SidePanelTab.TASKS -> PanelTab(editor, tab, XnotesIcons.checkboxItem, stringResource(R.string.tasks_title))
+                SidePanelTab.NOTES -> PanelTab(editor, tab, XnotesIcons.search, stringResource(R.string.note_search_title))
+                SidePanelTab.TIME -> PanelTab(editor, tab, XnotesIcons.clock, stringResource(R.string.time_log_title))
+                SidePanelTab.SEARCH -> Unit
+            }
+        }
+        // A short last row keeps the same cell width as the rows above it.
+        repeat(TABS_PER_ROW - tabs.size) { Spacer(Modifier.weight(1f)) }
     }
-    Box(Modifier.fillMaxWidth().height(1.dp).background(palette.border.toComposeColor()))
 }
 
 /** The pill behind the chosen tab. */
