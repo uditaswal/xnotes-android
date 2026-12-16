@@ -162,7 +162,8 @@ internal fun PdfToolsOverlay(
     if (editor.readOnly) return
     if (hub) {
         BackHandler(onBack = closeHub)
-        PdfToolsSheet(canSplit = editor.pageCount > 1, onDismiss = closeHub) { tool ->
+        // Compress and Note beside work on a PDF file; a note with PDF pages offers them greyed.
+        PdfToolsSheet(canSplit = editor.pageCount > 1, isPdfFile = editor.openIsPdf, onDismiss = closeHub) { tool ->
             val page = editor.currentPage ?: return@PdfToolsSheet
             ocrAll = false
             val index = editor.pageIndexOf(page)
@@ -219,7 +220,7 @@ internal fun PdfToolsOverlay(
 }
 
 @Composable
-private fun PdfToolsSheet(canSplit: Boolean, onDismiss: () -> Unit, onChoose: (PdfTool) -> Unit) {
+private fun PdfToolsSheet(canSplit: Boolean, isPdfFile: Boolean, onDismiss: () -> Unit, onChoose: (PdfTool) -> Unit) {
     val palette = LocalPalette.current
     val shape = MaterialTheme.shapes.large
     val title = stringResource(R.string.pdf_tools_title)
@@ -273,7 +274,11 @@ private fun PdfToolsSheet(canSplit: Boolean, onDismiss: () -> Unit, onChoose: (P
                         )
                         for (row in items.chunked(columns)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                for (tool in row) PdfToolsTile(tool, canSplit || tool != PdfTool.SPLIT) { onChoose(tool) }
+                                for (tool in row) {
+                                    val enabled = (canSplit || tool != PdfTool.SPLIT) &&
+                                        (isPdfFile || (tool != PdfTool.COMPRESS && tool != PdfTool.NOTE_BESIDE))
+                                    PdfToolsTile(tool, enabled) { onChoose(tool) }
+                                }
                                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
