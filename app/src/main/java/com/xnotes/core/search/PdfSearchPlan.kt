@@ -1,10 +1,10 @@
 package com.xnotes.core.search
 
-/** A PDF paragraph's text as read by the editing engine. */
+/** A PDF paragraph's text and engine index. Grouped paragraphs can share an index. */
 data class PdfSearchParagraph(val index: Int, val text: String)
 
-/** A paragraph to rewrite once, even when it contains several matches. */
-data class PdfSearchChange(val index: Int, val text: String, val count: Int)
+/** A paragraph to rewrite once, identified by its position in the input list. */
+data class PdfSearchChange(val position: Int, val text: String, val count: Int)
 
 /** The changes that can be mapped to source text and the number of unmappable matches. */
 data class PdfSearchPlan(val changes: List<PdfSearchChange>, val skipped: Int)
@@ -80,7 +80,7 @@ fun planPdfSearch(
         val text = StringBuilder(paragraphs[i].text)
         for (r in ranges[i].sortedByDescending { it.start }) text.replace(r.start, r.end, replacement)
         if (text.toString() == paragraphs[i].text) return@mapNotNull null
-        PdfSearchChange(paragraphs[i].index, text.toString(), ranges[i].size)
+        PdfSearchChange(i, text.toString(), ranges[i].size)
     }
     return PdfSearchPlan(changes, skipped)
 }

@@ -29,6 +29,13 @@ class PdfSearchPlanTest {
         assertEquals(emptyList<PdfSearchChange>(), ligature.changes)
     }
 
+    @Test fun keepsGroupedAndOrdinaryParagraphsWithTheSameEngineIndexSeparate() {
+        val blocks = listOf(PdfSearchParagraph(0, "one first"), PdfSearchParagraph(0, "one second"))
+        val plan = planPdfSearch(SearchQuery("one"), "two", SearchText.of("one first one second"), blocks)
+        assertEquals(listOf(PdfSearchChange(0, "two first", 1), PdfSearchChange(1, "two second", 1)), plan.changes)
+        assertEquals(0, plan.skipped)
+    }
+
     @Test fun refusesMatchesAcrossParagraphs() {
         val plan = planPdfSearch(SearchQuery("one Keep"), "", SearchText.of("One one one Keep one"), paragraphs)
         assertEquals(1, plan.skipped)

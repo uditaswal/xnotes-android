@@ -87,8 +87,8 @@ internal suspend fun Editor.replacePdfSearchMatches(query: SearchQuery, replacem
                 val plan = planPdfSearch(query, replacement, text, blocks.map { PdfSearchParagraph(it.index, it.text) }, current?.start, current?.end)
                 skipped += plan.skipped
                 if (plan.skipped > 0) reasons += context.getString(R.string.pdf_search_unmapped)
-                val byIndex = blocks.associateBy { it.index }
-                for (change in plan.changes) edits += PdfSearchEdit(page, byIndex.getValue(change.index), change.text, change.count)
+                // Grouped and ordinary paragraphs can share an engine index.
+                for (change in plan.changes) edits += PdfSearchEdit(page, blocks[change.position], change.text, change.count)
             }
             val report = kit.searchReplace(edits)
             val nativeReasons = report.reasons.map { code ->
