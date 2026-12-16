@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
@@ -103,6 +104,29 @@ class PdfInlineEditTest {
         ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
         ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.state.document.path == Uri.fromFile(target).toString() && editor.hasPdf } }
         ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("Goodbye") }
+    }
+
+    @Test fun findPanelReplacesPdfAndNoteTextInTheSameUndoStep() {
+        val editor = openFixture()
+        ui.runOnIdle {
+            val (add, _) = com.xnotes.core.text.FlowEditor(editor.state.document.flow)
+                .insertText(com.xnotes.core.text.FlowPos.START, "Hello annotation")
+            editor.flowText.commitEdit(add, null)
+        }
+        tapToolbar(R.string.search)
+        ui.onNodeWithTag("find-query").performTextReplacement("Hello")
+        ui.onNodeWithText(ui.activity.getString(R.string.find_replace_show)).performClick()
+        ui.onNodeWithTag("replace-with").performTextReplacement("Goodbye")
+        ui.waitUntil(20_000) { ui.runOnIdle { editor.searchResults?.done == true } }
+        ui.onNodeWithText(ui.activity.getString(R.string.find_replace_all)).performClick()
+
+        ui.waitUntil(20_000) { firstPageText(editor).contains("Goodbye") }
+        ui.runOnIdle {
+            assertEquals("Goodbye annotation", editor.state.document.flow.plainText().trim())
+            editor.undo()
+        }
+        ui.waitUntil(20_000) { firstPageText(editor).contains("Hello page one") }
+        ui.runOnIdle { assertEquals("Hello annotation", editor.state.document.flow.plainText().trim()) }
     }
 
     @Test fun deletesOriginalAndPreviouslyEditedText() {

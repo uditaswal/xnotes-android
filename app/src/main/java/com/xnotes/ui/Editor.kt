@@ -4047,22 +4047,62 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         runSearch(now = true)
     }
 
-    /** Replace the current note match or every editable note match, using one undo step. */
-    internal fun replaceNoteSearchMatches(text: String, all: Boolean): com.xnotes.core.search.NoteReplace.Edit {
+    var searchReplaceBusy by mutableStateOf(false)
+        private set
+
+    /** Replace a search hit or all editable hits as one document history step. */
+    internal fun replaceSearchMatches(
+        text: String,
+        all: Boolean,
+        onResult: (com.xnotes.platform.PdfSearchReplaceReport) -> Unit,
+    ) {
         val query = SearchQuery(searchQuery, searchMatchCase, searchWholeWords)
         val hit = searchCurrent
-        if (readOnly || !all && (hit == null || hit.target == com.xnotes.core.search.SearchTarget.Pdf) ||
-            searchResults?.query != query
-        ) return com.xnotes.core.search.NoteReplace.Edit(null, 0, 0)
+        if (readOnly || searchReplaceBusy || !all && hit == null || searchResults?.query != query) return
         flowText.endSession()
         controller.commitTextEdit()
-        val edit = com.xnotes.core.search.NoteReplace.apply(state.document, query, text, if (all) null else hit)
-        if (edit.command != null) {
-            state.invalidateAllCaches()
-            flowText.commitEdit(edit.command, null)
-            runSearch(now = true, keep = if (all) null else hit)
+        val doc = state.document
+        val noteStamp = searchStamp()
+        val pdfHit = hit?.target == com.xnotes.core.search.SearchTarget.Pdf
+        searchReplaceBusy = true
+        autosaveScope.launch {
+            try {
+                val pdf = if (hasPdf && (all || pdfHit)) replacePdfSearchMatches(query, text, if (all) null else hit) else null
+                if (state.document !== doc) return@launch
+
+                val noteChanged = searchStamp() != noteStamp
+                val note = if ((all || !pdfHit) && !noteChanged && !readOnly) {
+                    com.xnotes.core.search.NoteReplace.apply(doc, query, text, if (all) null else hit)
+                } else {
+                    null
+                }
+                val commands = listOfNotNull(pdf?.command, note?.command)
+                if (commands.isNotEmpty()) {
+                    state.invalidateAllCaches()
+                    flowText.endSession()
+                    flowText.commitEdit(CompositeCommand(commands), null)
+                    runSearch(now = true, keep = if (all) null else hit)
+                }
+                val reasons = pdf?.report?.reasons.orEmpty() + if (noteChanged) {
+                    listOf(appContext.getString(R.string.find_replace_note_changed))
+                } else {
+                    emptyList()
+                }
+                onResult(com.xnotes.platform.PdfSearchReplaceReport(
+                    (note?.replaced ?: 0) + (pdf?.report?.replaced ?: 0),
+                    (note?.skipped ?: 0) + (pdf?.report?.skipped ?: 0),
+                    reasons,
+                ))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                val reason = (failure as? com.xnotes.platform.PdfKitException)?.message
+                    ?: appContext.getString(R.string.find_replace_failed)
+                onResult(com.xnotes.platform.PdfSearchReplaceReport(0, 0, listOf(reason)))
+            } finally {
+                searchReplaceBusy = false
+            }
         }
-        return edit
     }
 
     /** Steps to the next match, or back to the one before, round the ends. */

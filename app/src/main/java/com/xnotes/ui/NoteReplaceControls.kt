@@ -19,18 +19,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.xnotes.R
 import com.xnotes.core.search.SearchResults
-import com.xnotes.core.search.SearchTarget
+import com.xnotes.platform.PdfSearchReplaceReport
 
 /** Replace tools in the existing Find in note panel. */
 @Composable
 internal fun NoteReplaceControls(editor: Editor, results: SearchResults?) {
     var expanded by remember(editor) { mutableStateOf(false) }
     var replacement by remember(editor) { mutableStateOf("") }
-    var outcome by remember(editor, editor.searchQuery) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var outcome by remember(editor, editor.searchQuery) { mutableStateOf<PdfSearchReplaceReport?>(null) }
     val matches = results?.takeIf { it.query.text == editor.searchQuery }
-    val editable = matches?.let { result ->
-        result.pagesWithHits.any { page -> result.hitsOn(page).any { it.target != SearchTarget.Pdf } }
-    } == true
     val current = editor.searchCurrent
 
     Column(Modifier.padding(horizontal = 8.dp)) {
@@ -47,23 +44,24 @@ internal fun NoteReplaceControls(editor: Editor, results: SearchResults?) {
             )
             Row {
                 TextButton(
-                    enabled = current != null && current.target != SearchTarget.Pdf &&
+                    enabled = !editor.searchReplaceBusy && current != null &&
                         (matches?.indexOf(current) ?: -1) >= 0,
                     onClick = {
-                        val edit = editor.replaceNoteSearchMatches(replacement, all = false)
-                        outcome = edit.replaced to edit.skipped
+                        editor.replaceSearchMatches(replacement, all = false) { outcome = it }
                     },
                 ) { Text(stringResource(R.string.replace)) }
                 TextButton(
-                    enabled = editable && matches?.done == true,
+                    enabled = !editor.searchReplaceBusy && matches?.done == true && matches.count > 0,
                     onClick = {
-                        val edit = editor.replaceNoteSearchMatches(replacement, all = true)
-                        outcome = edit.replaced to edit.skipped
+                        editor.replaceSearchMatches(replacement, all = true) { outcome = it }
                     },
                 ) { Text(stringResource(R.string.find_replace_all)) }
             }
-            outcome?.let { (replaced, skipped) ->
-                Text(stringResource(R.string.find_replace_result, replaced, skipped))
+            if (editor.searchReplaceBusy) {
+                Text(stringResource(R.string.find_replace_busy))
+            } else outcome?.let { result ->
+                Text(stringResource(R.string.find_replace_result, result.replaced, result.skipped))
+                result.reasons.forEach { Text(it) }
             }
         }
     }
