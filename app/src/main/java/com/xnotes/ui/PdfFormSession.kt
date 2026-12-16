@@ -87,6 +87,14 @@ internal class PdfFormSession(private val editor: Editor) {
     var busy by mutableStateOf(false)
         private set
 
+    /** How many engine runs are under way: a detect ending must not clear [busy] while a write still runs. Main thread. */
+    private var runs = 0
+
+    private fun working(change: Int) {
+        runs = (runs + change).coerceAtLeast(0)
+        busy = runs > 0
+    }
+
     /** The saved details offered as one-tap values. */
     var profile by mutableStateOf(FormProfile())
         private set
@@ -342,7 +350,7 @@ internal class PdfFormSession(private val editor: Editor) {
     private fun write(name: String, v: PdfFormValue, then: () -> Unit = {}) {
         val file = editor.state.document.pdfFile ?: return
         val known = listing ?: return
-        busy = true
+        working(+1)
         scope.launch {
             val result = withContext(engine) {
                 runCatching {
@@ -352,7 +360,7 @@ internal class PdfFormSession(private val editor: Editor) {
                     after to save(file, known.stamp)
                 }
             }
-            busy = false
+            working(-1)
             result.onSuccess { (after, step) -> landed(file, after, step); then() }
                 .onFailure { editor.message = it.message ?: string(R.string.pdf_forms_failed) }
         }
@@ -398,7 +406,7 @@ internal class PdfFormSession(private val editor: Editor) {
         if (!enabled()) return
         val file = editor.state.document.pdfFile ?: return
         if (open != null) close()
-        busy = true
+        working(+1)
         scope.launch {
             val result = withContext(engine) {
                 runCatching {
@@ -409,7 +417,7 @@ internal class PdfFormSession(private val editor: Editor) {
                     Triple(answer, forms.fields(), step)
                 }
             }
-            busy = false
+            working(-1)
             result.onSuccess { (answer, after, step) ->
                 landed(file, after, step)
                 geometries.clear()
@@ -422,10 +430,10 @@ internal class PdfFormSession(private val editor: Editor) {
     /** The blanks of printed PDF page [pdfPage]; [done] gets them, empty when there are none or it failed. */
     fun detect(pdfPage: Int, done: (List<PdfFormBlank>) -> Unit) {
         val file = editor.state.document.pdfFile ?: return done(emptyList())
-        busy = true
+        working(+1)
         scope.launch {
             val found = withContext(engine) { runCatching { ensureForms(file); checkNotNull(forms).detect(pdfPage) }.getOrDefault(emptyList()) }
-            busy = false
+            working(-1)
             done(found)
         }
     }
