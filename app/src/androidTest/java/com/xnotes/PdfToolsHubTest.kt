@@ -84,7 +84,6 @@ class PdfToolsHubTest {
     @Test fun compressDoesNotStageTheStoredCopyAfterAnUnsavedRedaction() {
         val editor = openFixture()
         val original = ui.runOnIdle {
-            editor.autosaveUri = null
             requireNotNull(editor.state.document.pdfFile)
         }
         tapTool(R.string.pdf_tools_redact)
