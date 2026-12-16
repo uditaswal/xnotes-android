@@ -38,8 +38,8 @@ class StickyDeviceTest {
     @Test fun stickyOnAPdfCollapsesToAnEdgeTabListsInBookmarksAndExports() {
         val editor = openFixture()
         insertFromToolbar()
-        ui.onNodeWithTag("sticky-title").performTextInput("Review")
-        ui.onNodeWithTag("sticky-text").performTextInput("Check clause 4")
+        ui.onNodeWithTag("sticky-title").performClick().performTextInput("Review")
+        ui.onNodeWithTag("sticky-text").performClick().performTextInput("Check clause 4")
 
         // Collapse: the card goes and the page's edge tab stays, in the same colour.
         ui.onNodeWithContentDescription(ui.activity.getString(R.string.sticky_collapse)).performClick()
@@ -62,7 +62,7 @@ class StickyDeviceTest {
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-card").fetchSemanticsNodes().isNotEmpty() }
 
         assertTrue(ui.runOnIdle { editor.sidebarVisible && editor.sidePanelTab == SidePanelTab.BOOKMARKS })
-        ui.onNodeWithTag("sticky-title").performTextReplacement("Reviewed")
+        ui.onNodeWithTag("sticky-title").performClick().performTextReplacement("Reviewed")
         ui.onNodeWithContentDescription(ui.activity.getString(R.string.sticky_collapse)).performClick()
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-card").fetchSemanticsNodes().isEmpty() }
         ui.onNodeWithText("Reviewed").fetchSemanticsNode()
@@ -84,8 +84,8 @@ class StickyDeviceTest {
         val editor = openFixture()
         ui.runOnIdle { editor.newNote() }
         insertFromToolbar()
-        ui.onNodeWithTag("sticky-title").performTextInput("Meeting")
-        ui.onNodeWithTag("sticky-text").performTextInput("Bring notes")
+        ui.onNodeWithTag("sticky-title").performClick().performTextInput("Meeting")
+        ui.onNodeWithTag("sticky-text").performClick().performTextInput("Bring notes")
         ui.onNodeWithContentDescription(ui.activity.getString(R.string.sticky_collapse)).performClick()
         ui.onNodeWithContentDescription(ui.activity.getString(R.string.bookmarks)).performScrollTo().performClick()
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-row").fetchSemanticsNodes().isNotEmpty() }
