@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pdf_undo_not_applied">This change could not be undone or redone, because the PDF was changed another way since.</string>
+</resources>

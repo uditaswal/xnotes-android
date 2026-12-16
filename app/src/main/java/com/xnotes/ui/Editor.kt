@@ -409,6 +409,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private val saveTmpDir = tempDir("savetmp")
     private val pdfPasswordDir = tempDir("pdf-password", appContext.noBackupFilesDir)
 
+    /** Private scratch for the copies a whole-PDF undo step keeps; emptied at the next start. */
+    internal val pdfStepDir: java.io.File get() = pdfPasswordDir
+
     /** Where a batch export renders each document before it joins the zip; one file at a time. */
     private val batchDir = tempDir("batchpdf")
 

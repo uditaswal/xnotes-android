@@ -28,7 +28,6 @@ import com.xnotes.platform.PdfKit
 import com.xnotes.platform.PdfKitException
 import com.xnotes.platform.PdfSource
 import java.io.File
-import java.io.RandomAccessFile
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -328,17 +327,19 @@ internal class PdfInlineEditSession(private val editor: Editor) {
         // From here the engine holds the edit, so it reads afresh next time whatever happens.
         kitStamp = null
         val bytes = kit.saveRebased()
-        val before = file.length()
-        val step: Command = if (bytes.size > before && startsTheSame(file, bytes)) {
-            PdfInlineEditCommand(before, bytes.copyOfRange(before.toInt(), bytes.size), Revisions(file))
-        } else {
-            // A damaged PDF is written whole: the step keeps both versions on disk instead.
-            val cache = editor.appContext.cacheDir
-            val was = File.createTempFile("inline-before-", ".pdf", cache).also { file.copyTo(it, overwrite = true) }
-            val now = File.createTempFile("inline-after-", ".pdf", cache).also { it.writeBytes(bytes) }
-            Rewrite(file, was, now)
+        // Under the lock an undo also holds, so the file cannot change between the check and the write.
+        val step: Command = synchronized(PdfFileWrites.lock) {
+            if (PdfFileStamp.of(file) != o.stamp) throw PdfKitException(string(R.string.pdf_inline_changed))
+            val before = file.length()
+            val made: Command = if (bytes.size > before && PdfFileWrites.startsTheSame(file, bytes)) {
+                PdfInlineEditCommand(before, bytes.copyOfRange(before.toInt(), bytes.size), Revisions(file))
+            } else {
+                // A damaged PDF is written whole: the step keeps both versions on disk instead.
+                PdfFileWrites.rewriteStep(editor, file, bytes, this::swap)
+            }
+            if (!PdfFileWrites.replace(file, bytes)) throw PdfKitException(string(R.string.pdf_inline_failed))
+            made
         }
-        if (!replace(file, bytes)) throw PdfKitException(string(R.string.pdf_inline_failed))
         kitStamp = PdfFileStamp.of(file)
         return step to substituted
     }
@@ -397,75 +398,23 @@ internal class PdfInlineEditSession(private val editor: Editor) {
 
     // --- the PDF on disk ---
 
-    /** Whether [bytes] begin with [file]'s bytes, checked at its start and its end. */
-    private fun startsTheSame(file: File, bytes: ByteArray): Boolean = RandomAccessFile(file, "r").use { f ->
-        val length = f.length()
-        val window = minOf(length, CHECK_WINDOW.toLong()).toInt()
-        val buf = ByteArray(window)
-        f.seek(0)
-        f.readFully(buf)
-        if (!(0 until window).all { buf[it] == bytes[it] }) return@use false
-        val from = length - window
-        f.seek(from)
-        f.readFully(buf)
-        (0 until window).all { buf[it] == bytes[(from + it).toInt()] }
-    }
-
-    /** Puts [bytes] in place of [file] through a staged copy, as the editor's own PDF edits do. */
-    private fun replace(file: File, bytes: ByteArray): Boolean {
-        val staged = File(file.parentFile, file.name + ".edit")
-        return runCatching { staged.writeBytes(bytes) }.isSuccess && (staged.renameTo(file) || run { staged.delete(); false })
-    }
-
-    /** Swaps the PDF for what [next] makes of it (null: leave it), then has the editor read it again. */
-    private fun swap(file: File, next: () -> ByteArray?) {
+    /** Swaps the PDF by [op] (true when it changed it) on the shared write thread, then reads it again. */
+    private fun swap(file: File, op: () -> Boolean) {
         // An undo or redo while a paragraph is open ends it: its text is from before.
         if (open != null) cancel()
-        scope.launch {
-            val done = withContext(engine) { runCatching { next()?.let { replace(file, it) } ?: false }.getOrDefault(false) }
-            if (done && editor.state.document.pdfFile == file) editor.pdfReplaced()
-            prefetch(editor.pageIndex)
-        }
+        PdfFileWrites.step(editor, file, { prefetch(editor.pageIndex) }, op)
     }
 
     /** An appended revision cut off or put back. */
     private inner class Revisions(private val file: File) : PdfRevisionFile {
-        override fun cut(length: Long, expected: Long) = swap(file) {
-            if (file.length() != expected) {
-                null
-            } else {
-                RandomAccessFile(file, "r").use { f -> ByteArray(length.toInt()).also { f.readFully(it) } }
-            }
-        }
+        override fun cut(length: Long, expected: Long) = swap(file) { PdfFileWrites.cut(file, length, expected) }
 
-        override fun append(revision: ByteArray, expected: Long) = swap(file) {
-            if (file.length() != expected) null else file.readBytes() + revision
-        }
-    }
-
-    /** An edit that rewrote the whole PDF, undone and redone from copies of both versions. */
-    private inner class Rewrite(private val file: File, private val was: File, private val now: File) : Command {
-        private var applied = true
-
-        override fun undo() {
-            if (!applied) return
-            applied = false
-            swap(file) { if (file.length() == now.length()) was.readBytes() else null }
-        }
-
-        override fun redo() {
-            if (applied) return
-            applied = true
-            swap(file) { if (file.length() == was.length()) now.readBytes() else null }
-        }
+        override fun append(revision: ByteArray, expected: Long) = swap(file) { PdfFileWrites.append(file, revision, expected) }
     }
 
     companion object {
         /** How far beside a paragraph a tap still opens it, in dp. */
         const val TAP_SLOP_DP = 6.0
-
-        /** How much of the start and the end of the PDF is compared before an edit is stored as an appended revision. */
-        const val CHECK_WINDOW = 64 * 1024
     }
 }
 
