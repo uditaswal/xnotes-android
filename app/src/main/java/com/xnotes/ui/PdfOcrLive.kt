@@ -85,12 +85,16 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, allPages: Boolean, on
                         progress = 0 to 0
                         phase = OcrPhase.BUSY
                         val source = editor.ocrSource
+                        val doc = editor.state.document
+                        val protected = PdfPasswordSessions[doc]?.protection != null
                         scope.launch {
                             val pages = withContext(Dispatchers.IO) {
                                 val job = currentCoroutineContext()
                                 runCatching {
+                                    // The words of a protected PDF or a locked note are not kept in plain text.
+                                    val keep = !protected && doc.path?.let { com.xnotes.platform.VaultFiles.isLocked(context, it) } != true
                                     ocr.run(file, PdfPageOps.contentHash(file), if (all) null else setOf(pdfPage),
-                                        isCancelled = { stop.get() || !job.isActive },
+                                        isCancelled = { stop.get() || !job.isActive }, keep = keep,
                                     ) { done, count -> progress = done to count }
                                 }.getOrNull()
                             }
@@ -155,7 +159,7 @@ internal object OcrProbe {
     /** IO. Looks for words kept from an earlier run, else judges whether the PDF is scanned. */
     fun look(context: android.content.Context, file: File, src: com.xnotes.platform.PdfSource): OcrFound? {
         val ocr = PdfOcr(context)
-        val kept = !File(context.filesDir, "ocr").list().isNullOrEmpty()
+        val kept = !PdfOcr.dir(context).list().isNullOrEmpty()
         val key by lazy { PdfPageOps.contentHash(file) }
         if (kept) ocr.cached(key)?.takeIf { p -> p.any { it.isNotEmpty() } }?.let { return OcrFound(it, false) }
         if (!ocr.available()) return null

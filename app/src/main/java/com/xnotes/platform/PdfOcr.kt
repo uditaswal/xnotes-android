@@ -25,7 +25,7 @@ data class OcrWord(val text: String, val left: Float, val top: Float, val right:
  * stays byte-for-byte as the user had it and nothing is read twice.
  */
 class PdfOcr(private val context: Context) {
-    private val dir = File(context.filesDir, "ocr").apply { mkdirs() }
+    private val dir = dir(context).apply { mkdirs() }
 
     /** True when the engine is built in and the models were packed into the app. */
     fun available(): Boolean = PdfKit.available && modelsPacked()
@@ -61,13 +61,15 @@ class PdfOcr(private val context: Context) {
      * Read the pages of [pdf] named by [only] (every page when null) that are not read yet,
      * reporting progress as pages done of pages to do. Runs on the caller's thread, so call it from
      * a background dispatcher. Stops after the current page once [isCancelled] says so; what was
-     * read is kept. Returns the words of every page, empty for those not read.
+     * read is kept, unless [keep] is false: the words of a password-protected or locked source stay
+     * in memory only. Returns the words of every page, empty for those not read.
      */
     fun run(
         pdf: File,
         key: String,
         only: Set<Int>? = null,
         isCancelled: () -> Boolean = { false },
+        keep: Boolean = true,
         progress: (Int, Int) -> Unit = { _, _ -> },
     ): List<List<OcrWord>> {
         // Scan and the PDF editor use the same native engine. Keep model load, recognition and
@@ -75,7 +77,7 @@ class PdfOcr(private val context: Context) {
         while (!isCancelled()) {
             if (!engineLock.tryLock(100, TimeUnit.MILLISECONDS)) continue
             try {
-                return runLocked(pdf, key, only, isCancelled, progress)
+                return runLocked(pdf, key, only, isCancelled, keep, progress)
             } finally {
                 engineLock.unlock()
             }
@@ -88,6 +90,7 @@ class PdfOcr(private val context: Context) {
         key: String,
         only: Set<Int>?,
         isCancelled: () -> Boolean,
+        keep: Boolean,
         progress: (Int, Int) -> Unit,
     ): List<List<OcrWord>> {
         val before = load(key)
@@ -114,12 +117,15 @@ class PdfOcr(private val context: Context) {
                     if (!isCancelled()) progress(completed, todo.size)
                 } finally {
                     PdfKitNative.nativeOcrUnload()
-                    if (completed > 0) writeCache(key, pages)
+                    if (completed > 0 && keep) writeCache(key, pages)
                 }
                 return pages.map { it.orEmpty() }
             }
         }
     }
+
+    /** Drops the words kept for [key]: the PDF they were read from is gone, or was redacted. */
+    fun forget(key: String) = synchronized(cacheLock) { cacheFile(key).delete() }
 
     private fun cacheFile(key: String) = AtomicFile(File(dir, "$key.json"))
 
@@ -172,10 +178,13 @@ class PdfOcr(private val context: Context) {
     /** The plain text of every page, one string per page, for the search index. */
     fun pageText(pages: List<List<OcrWord>>): List<String> = pages.map { p -> p.joinToString(" ") { it.text } }
 
-    private companion object {
-        val engineLock = ReentrantLock()
-        val cacheLock = Any()
-        const val DPI = 200f
-        const val MAX_SIDE = 4000f
+    companion object {
+        /** Where the words are kept: private, and left out of backups, since they are a document's text. */
+        fun dir(context: Context): File = File(context.noBackupFilesDir, "ocr")
+
+        private val engineLock = ReentrantLock()
+        private val cacheLock = Any()
+        private const val DPI = 200f
+        private const val MAX_SIDE = 4000f
     }
 }
