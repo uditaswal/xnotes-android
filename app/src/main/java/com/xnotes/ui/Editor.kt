@@ -1208,6 +1208,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
         ctrl.onCaretChanged = {
             flowSelTick++
+            revealFoldAtCaret()
             flowContextMenu = null
             deadKeys.clear()
             // A dismissal only covers the slash it was made against: stepping back onto
@@ -6159,11 +6160,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Renames a document (file or folder) to [newName]; follows the open note. IO, call off-thread. */
     fun renameDocument(docUri: String, newName: String): Boolean {
+        val commentsName = if (DocumentKind.ofName(newName) == DocumentKind.MARKDOWN) queryDisplayName(android.net.Uri.parse(docUri)) else null
         val result = runCatching {
             android.provider.DocumentsContract.renameDocument(appContext.contentResolver, android.net.Uri.parse(docUri), newName)
         }
         if (result.isFailure) return false
         val resultUri = result.getOrNull()?.toString() ?: docUri
+        commentsName?.let { renameComments(resultUri, it) }
         if (state.document.path == docUri) {
             state.document.path = resultUri
             state.document.displayName = newName
@@ -6556,6 +6559,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         } else {
             name
         }
+        val comments = if (isDir) null else commentsOf(sourceUri)
         if (free != name) uri = android.provider.DocumentsContract.renameDocument(resolver, uri, free) ?: return@folderWrite null
         val movedUri = runCatching { android.provider.DocumentsContract.moveDocument(resolver, uri, sourceParent, target) }.getOrNull()
         if (movedUri == null) {
@@ -6578,6 +6582,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (autosaveUri == sourceUri) autosaveUri = newUri.toString()
             if (landed != name) { state.document.displayName = landed; title = state.document.title }
         }
+        carryComments(comments, newUri.toString())
         onDocumentMoved(sourceUri, newUri.toString(), landed.takeIf { it != name })
         onMoved(newUri.toString(), landed)
         landed
@@ -7860,6 +7865,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }.getOrNull()
 
     private var markdownPins by mutableStateOf<Set<String>>(emptySet())
+    @Volatile private var markdownPinWalk: Pair<String, List<Pair<String, com.xnotes.platform.MarkdownNoteStore.Entry>>>? = null
 
     fun isNotePinned(uri: String): Boolean =
         documentKey(uri) in markdownPins || browseRoot?.let { pinPath(it, uri) }?.let { it in notePins } == true
@@ -7871,6 +7877,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (!updateMarkdownSetting(uri, "pinned", pin.toString())) return false
             val key = documentKey(uri)
             markdownPins = if (pin) markdownPins + key else markdownPins - key
+            markdownPinWalk = null
             return true
         }
         val path = pinPath(root, uri) ?: return false
@@ -7932,7 +7939,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             out += entry
         }
         if (kept.size < pins.size) writeNotePins(root, kept)
-        val pinned = markdownNotes.pinned(tree)
+        // The walk reads every typed note's header, so it is reused until the tree or a pin changes, not redone per save.
+        val walkKey = "$root#$treeVersion"
+        val pinned = markdownPinWalk?.takeIf { it.first == walkKey }?.second
+            ?: markdownNotes.pinned(tree).also { markdownPinWalk = walkKey to it }
         markdownPins = pinned.mapTo(mutableSetOf()) { documentKey(it.second.uri.toString()) }
         for ((parent, entry) in pinned) {
             val uri = entry.uri.toString()
@@ -8201,6 +8211,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     .put("path", org.json.JSONArray(path))
                     .put("deleted", java.time.Instant.ofEpochMilli(now).toString())
                     .apply { e.color?.let { put("colour", Rgba.toHex(it)) } }
+                val comments = if (e.isDir) null else commentsOf(e.documentUri)
                 val moved = if (writeSidecarJson(tree, wrapperId, TRASH_INFO, info)) {
                     runCatching {
                         android.provider.DocumentsContract.moveDocument(
@@ -8213,6 +8224,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     runCatching { android.provider.DocumentsContract.deleteDocument(resolver, wrapper) }
                     return@runCatching null
                 }
+                carryComments(comments, moved.toString())
                 // The open note stops writing to where it was; what's keyed by its identity follows it in.
                 detachIfOpen(e.documentUri)
                 onDocumentMoved(e.documentUri, moved.toString())
@@ -8246,7 +8258,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                         ?.use { org.json.JSONObject(it.readBytes().toString(Charsets.UTF_8)) }
                 }.getOrNull()
             }
-            val (itemId, itemName, itemIsDir) = children.firstOrNull { it.third || it.second != TRASH_INFO } ?: run {
+            val (itemId, itemName, itemIsDir) = children.firstOrNull {
+                it.third || (it.second != TRASH_INFO && !com.xnotes.format.CommentSidecar.isSidecar(it.second))
+            } ?: run {
                 runCatching { android.provider.DocumentsContract.deleteDocument(appContext.contentResolver, android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, wrapperId)) }
                 continue
             }
@@ -8284,6 +8298,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val dest = item.path.fold<String, String?>(rootId) { at, name -> at?.let { findChildDocId(tree, it, name, dir = true) } } ?: rootId
         var uri = android.net.Uri.parse(item.entry.documentUri)
         var name = item.entry.name
+        val comments = if (item.entry.isDir) null else commentsOf(item.entry.documentUri)
         val taken = childRows(tree, dest).mapTo(HashSet()) { it.second.lowercase() }
         if (name.lowercase() in taken) {
             name = freeName(name, taken, splitExtension = !item.entry.isDir)
@@ -8293,6 +8308,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             resolver, uri, android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, item.wrapperDocId),
             android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, dest),
         ) ?: return@runCatching false
+        carryComments(comments, moved.toString())
         onDocumentMoved(item.entry.documentUri, moved.toString(), name.takeIf { it != item.entry.name })
         item.entry.color?.let { setItemColor(treeUri, dest, name, it) }
         runCatching { android.provider.DocumentsContract.deleteDocument(resolver, android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, item.wrapperDocId)) }

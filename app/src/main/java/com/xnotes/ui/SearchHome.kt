@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -100,12 +101,16 @@ internal fun LibrarySearch(
             whenEmpty()
         } else {
             if (!indexer.supportsHandwriting) LibraryHint(stringResource(R.string.note_search_handwriting_full))
-            if (shownQuery == query) {
+            // The last results stay while the next query runs, dimmed, so the list does not flicker per key.
+            val settled = shownQuery == query
+            if (settled) {
                 when {
                     root == null -> LibraryHint(stringResource(R.string.note_search_no_folder))
                     indexing && hits.isEmpty() -> LibraryHint(stringResource(R.string.note_search_indexing))
                     hits.isEmpty() -> LibraryHint(stringResource(R.string.note_search_none))
                 }
+            }
+            androidx.compose.foundation.layout.Box(Modifier.alpha(if (settled) 1f else 0.55f)) {
                 LibrarySearchResults(hits) { hit ->
                     focus.clearFocus()
                     onQuery("")

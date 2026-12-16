@@ -182,7 +182,13 @@ internal fun Editor.deleteComment(id: String) {
     if (readOnly) return
     comments.open = null
     if (openIsMarkdown) {
+        // The comment file is outside the note's undo history, so the message offers the way back.
+        val uri = state.document.path
+        val removed = comments.sidecar.firstOrNull { it.id == id } ?: return
         saveSidecar(comments.sidecar.filterNot { it.id == id })
+        say(string(R.string.comment_deleted), string(R.string.undo) to {
+            if (state.document.path == uri && comments.sidecar.none { it.id == id }) saveSidecar(comments.sidecar + removed)
+        })
         return
     }
     val found = pageComments().firstOrNull { it.item.id == id } ?: return
@@ -195,8 +201,10 @@ internal fun Editor.openComment(row: CommentRow) {
     sidebarVisible = false
     comments.open = row.id
     if (openIsMarkdown) {
-        val at = CommentAnchoring.locate(comments.sidecarText, comments.sidecar.firstOrNull { it.id == row.id }?.anchor ?: return)
-        at?.let { jumpToMarkdownParagraph(liveFlow.posAtGlobal(it).para) }
+        // Found in the text as it is now: the last load or save may be several edits old.
+        val flow = liveFlow
+        val at = CommentAnchoring.locate(flow.plainText(), comments.sidecar.firstOrNull { it.id == row.id }?.anchor ?: return)
+        at?.let { jumpToMarkdownParagraph(flow.posAtGlobal(it).para) }
         return
     }
     val found = pageComments().firstOrNull { it.item.id == row.id } ?: return
@@ -234,6 +242,31 @@ internal suspend fun Editor.loadSidecar() {
     val moved = CommentSidecar.reanchor(text, threads).map { it.first }
     comments.sidecarText = text
     comments.setSidecar(uri, moved)
+}
+
+/**
+ * The note at [noteUri] was just renamed from [oldName]: its comment file takes the new name too, off the
+ * main thread, and the open note's comments are read again once it has. Main thread.
+ */
+internal fun Editor.renameComments(noteUri: String, oldName: String) {
+    autosaveScope.launch {
+        val ok = commentWrites.withLock {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CommentSidecarStore(appContext, markdownNotes).renamed(noteUri, oldName)
+            }
+        }
+        if (ok && state.document.path == noteUri) loadSidecar()
+    }
+}
+
+/** Re-finds the open typed note's threads in its text as it is now, in memory only, after an edit. Main thread. */
+internal fun Editor.reanchorSidecar() {
+    val uri = state.document.path ?: return
+    if (!openIsMarkdown || comments.sidecarFor != uri) return
+    val text = liveFlow.plainText()
+    if (text == comments.sidecarText) return
+    comments.sidecarText = text
+    comments.setSidecar(uri, CommentSidecar.reanchor(text, comments.sidecar).map { it.first })
 }
 
 private fun Editor.saveSidecar(threads: List<SidecarThread>) {

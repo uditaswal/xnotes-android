@@ -39,6 +39,9 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
     private fun checkOwner() {
         if (owner == editor.shownUri) return
         owner = editor.shownUri
+        // The pictures read for the note that was shown are no longer drawn; their files go with them.
+        val spent = workDir()
+        editor.autosaveScope.launch(Dispatchers.IO) { spent.deleteRecursively() }
         generation++
         cache.clear()
         sources.clear()
@@ -52,7 +55,7 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
         val embeds = layout.embeds
         embeds.resolver = this
         embeds.enabled = { editor.openIsMarkdown }
-        embeds.trail = { listOf(editor.shownTitle.lowercase(java.util.Locale.ROOT)) }
+        embeds.trail = { listOf(hostKey()) }
         embeds.revealed = { para -> caretPara() >= 0 && editor.flowText.surface.flow.paragraphs.getOrNull(caretPara()) === para }
         val words = EmbedNotice.entries.associateWith {
             editor.appContext.getString(
@@ -109,7 +112,8 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
         val shown = editor.flowText.surface.flow.paragraphs.mapNotNull { Embeds.parse(it.plainText()) }.associateBy { it.key }
         val removed = cache.keys.retainAll(shown.keys)
         sources.keys.retainAll(shown.keys)
-        for ((key, ref) in shown) if (key in cache && loading.add(key)) read(ref)
+        // Pictures and PDF pages are not read again: each read writes a new file, and they rarely change.
+        for ((key, ref) in shown) if (ref.kind == Embeds.Kind.NOTE && key in cache && loading.add(key)) read(ref)
         if (removed && editor.openIsMarkdown) editor.republishFlow(invalidate = true)
     }
 
@@ -149,7 +153,10 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
         }
     }
 
-    private fun workDir(): File = File(editor.appContext.cacheDir, "embeds").also { it.mkdirs() }
+    // One folder per host and note shown, so leaving a note can delete what was read for it.
+    private val folder = "embeds/${System.identityHashCode(this)}"
+
+    private fun workDir(): File = File(editor.appContext.cacheDir, "$folder/$generation").also { it.mkdirs() }
 
     private fun imageBody(uri: String): EmbedContent.Body? {
         val resolver = editor.appContext.contentResolver
@@ -203,12 +210,31 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
         // Images are absent from the explorer's document list. Resolve real sibling names and
         // attachment paths through SAF, whose document IDs need not contain the filename.
         return withContext(Dispatchers.IO) {
-            val uri = editor.markdownNotes.relativeUri(origin, file, ignoreCase = true)
-                ?: editor.markdownNotes.relativeUri(origin, Uri.encode(file, "/"), ignoreCase = true)
+            val uri = editor.markdownNotes.relativeUri(origin, file, ignoreCase = true)?.toString()
+                ?: editor.markdownNotes.relativeUri(origin, Uri.encode(file, "/"), ignoreCase = true)?.toString()
+                ?: libraryNote(origin, ref)
                 ?: return@withContext null
-            WikiNote(ref.name, uri.toString())
+            WikiNote(ref.name, uri)
         }
     }
+
+    /**
+     * A note named anywhere in the library, the way wikilinks and Obsidian find it (the shortest path wins),
+     * for an embed whose note is not beside this one. IO.
+     */
+    private fun libraryNote(origin: String, ref: Embeds.Ref): String? {
+        if (ref.kind != Embeds.Kind.NOTE) return null
+        val tree = editor.markdownNotes.treeOf(Uri.parse(origin)) ?: return null
+        return runCatching { editor.markdownNotes.index(tree) { true }.resolve(origin, ref.target)?.uri }.getOrNull()
+    }
+
+    /**
+     * The open note as an embed names it: its file name without `.md`, which is what a link writes, not
+     * the title its frontmatter may give it. Keys the cycle check.
+     */
+    private fun hostKey(): String =
+        com.xnotes.core.util.DocumentKind.stripSuffix(editor.state.document.displayName ?: editor.shownTitle)
+            .lowercase(java.util.Locale.ROOT)
 
     /** The headings of the note called [name], for a picker; empty when it cannot be read. */
     suspend fun headingsOf(name: String): List<Pair<String, Int>> = withContext(Dispatchers.IO) {
@@ -227,14 +253,14 @@ internal class EmbedHost(private val editor: Editor) : EmbedResolver {
 
     /** [markdown] with its embeds written out as their text, for Word and other exports. */
     fun expandForExport(markdown: String): String =
-        Embeds.expand(markdown, listOf(editor.shownTitle.lowercase(java.util.Locale.ROOT)), ::bodyBlocking)
+        Embeds.expand(markdown, listOf(hostKey()), ::bodyBlocking)
 
     /**
      * Replaces each embed paragraph of [flow], a private copy made for an export, with the text it
      * shows, set as a quote. Blocks, so not on the main thread.
      */
     fun expandFlow(flow: com.xnotes.core.text.TextFlow) {
-        val host = listOf(editor.shownTitle.lowercase(java.util.Locale.ROOT))
+        val host = listOf(hostKey())
         var i = flow.paragraphs.size - 1
         while (i >= 0) {
             val ref = Embeds.parse(flow.paragraphs[i].plainText())

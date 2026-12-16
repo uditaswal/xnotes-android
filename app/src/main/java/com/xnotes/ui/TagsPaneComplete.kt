@@ -60,11 +60,10 @@ internal fun Editor.pickTag(query: TagCompletion.Query, tag: String) {
  */
 @Composable
 fun TagMenu(editor: Editor) {
-    editor.flowSelTick
-    editor.contentVersion
-    val query = editor.tagQuery() ?: return
+    if (!editor.openIsMarkdown) return
     val context = LocalContext.current
     val root = editor.browseRoot ?: return
+    // The tag list stays composed while the user types, so `#` reads it once per index change, not per menu.
     val indexer = remember(context) { NoteSearchIndexer.get(context) }
     val updates by indexer.updates.collectAsState()
     val known by produceState(emptyList<Pair<String, Int>>(), root, updates) {
@@ -73,6 +72,9 @@ fun TagMenu(editor: Editor) {
                 .getOrDefault(emptyList())
         }
     }
+    editor.flowSelTick
+    editor.contentVersion
+    val query = editor.tagQuery() ?: return
     val matches = TagCompletion.suggest(known, query.text)
     if (matches.isEmpty()) return
     val anchor = editor.slashAnchor() ?: return

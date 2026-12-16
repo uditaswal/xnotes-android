@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import com.xnotes.R
 import com.xnotes.core.text.CharStyle
 import com.xnotes.core.text.FlowRange
@@ -42,7 +43,11 @@ internal fun TypedNoteFormatBar(editor: Editor, focused: Boolean) {
     var table by remember { mutableStateOf(false) }
     var link by remember { mutableStateOf<FlowRange?>(null) }
     val doc = editor.state.document
-    if (focused && !editor.readOnly && editor.flowEditingActive && WindowInsets.isImeVisible) {
+    // A hardware keyboard (tablet, DeX, Chromebook) shows no soft keyboard, but the bar is just as needed there.
+    val config = LocalConfiguration.current
+    val hardKeyboard = config.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY &&
+        config.hardKeyboardHidden == android.content.res.Configuration.HARDKEYBOARDHIDDEN_NO
+    if (focused && !editor.readOnly && editor.flowEditingActive && (WindowInsets.isImeVisible || hardKeyboard)) {
         val paragraph = editor.flowCaretParagraph()
         val style = editor.flowCaretStyle()
         val inCell = paragraph?.table != null

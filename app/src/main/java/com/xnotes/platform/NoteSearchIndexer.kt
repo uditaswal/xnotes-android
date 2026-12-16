@@ -110,12 +110,15 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
     }
 
     /** Every indexed note's address and file name under [tree], for the quick switcher. */
+    // These two trust the index: opening every file in the library on each save would be thousands of
+    // provider calls (and downloads on a cloud folder). Sealing purges a note's rows, and the scan and
+    // saves purge deleted ones; a stale name at worst fails to open.
     fun names(tree: String): List<Pair<String, String>> =
-        visible(tree, key = { it.first }, name = { it.second }) { index.names(tree) }
+        if (tree != root) emptyList() else index.names(tree).takeIf { tree == root }.orEmpty()
 
     /** Every (tag, note address) pair in the library, for the drawer's tags. */
     fun tags(tree: String): List<Pair<String, String>> =
-        visible(tree, key = { it.second }) { index.tagPairs(tree) }
+        if (tree != root) emptyList() else index.tagPairs(tree).takeIf { tree == root }.orEmpty()
 
     /** The notes that carry [tag] or a tag nested under it, each with an excerpt. */
     fun tagNotes(tree: String, tag: String): List<TagNoteHit> =

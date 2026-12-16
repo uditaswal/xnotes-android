@@ -91,9 +91,10 @@ object Embeds {
     /**
      * Whether an embed of [key] may be shown inside the notes of [trail] (the host note first). The note
      * is cut when it is already in the trail, or when following it would go more than [MAX_DEPTH] deep.
+     * Notes are compared by file name, so `sub/note` and `note` count as the same note.
      */
     fun cut(trail: List<String>, key: String): Cut? = when {
-        key in trail -> Cut.CYCLE
+        trail.any { it.substringAfterLast('/') == key.substringAfterLast('/') } -> Cut.CYCLE
         trail.size > MAX_DEPTH -> Cut.DEPTH
         else -> null
     }
@@ -113,11 +114,20 @@ object Embeds {
         var fence: String? = null
         for ((i, line) in lines.withIndex()) {
             val f = FENCE.find(line)?.groupValues?.get(1)
-            if (f != null) {
-                if (fence == null) fence = f.take(1) else if (f.startsWith(fence)) fence = null
+            val open = fence
+            if (open != null) {
+                // Only a bare run of the same mark, at least as long as the opening one, closes the fence.
+                val rest = f?.let { line.substring(line.indexOf(it) + it.length) }
+                if (f != null && f[0] == open[0] && f.length >= open.length && rest.isNullOrBlank()) fence = null
                 continue
             }
-            if (fence != null) continue
+            if (f != null) {
+                // A backtick fence's info string holds no backtick; "```x```" on one line is inline code.
+                val info = line.substring(line.indexOf(f) + f.length)
+                if (f[0] == '`' && '`' in info) continue
+                fence = f
+                continue
+            }
             HEADING.matchEntire(line)?.let { add(Head(i, it.groupValues[1].length, it.groupValues[2])) }
         }
     }

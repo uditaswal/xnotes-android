@@ -69,6 +69,8 @@ internal fun TypedNoteContents(editor: Editor) {
 
 /** Scrolls the open typed note to [paragraph], the way following a link to a heading does. */
 internal fun Editor.jumpToMarkdownParagraph(paragraph: Int) {
+    // A paragraph inside a fold has no place on screen until the fold opens.
+    if (com.xnotes.core.text.Folding.reveal(state.document.flow.paragraphs, folds, paragraph)) republishFlow(true)
     flowText.surface.frame?.caretRect(FlowPos(paragraph, 0))?.let { (page, rect) ->
         state.goToPage(page)
         flowText.surface.toContent(page, rect)?.let { state.scrollIntoView(it, 16.0 * state.devicePxPerDp) }

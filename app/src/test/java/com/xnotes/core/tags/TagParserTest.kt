@@ -13,6 +13,18 @@ class TagParserTest {
         assertEquals(listOf("client-a", "court/high"), tags("Call #client-a about #court/high today."))
     }
 
+    @Test fun skipsIndentedCodeBlocks() {
+        assertEquals(listOf("real"), tags("Intro #real\n\n    #include <stdio.h>\n\tx = 1 #define\n"))
+    }
+
+    @Test fun indentedListContinuationsStillHoldTags() {
+        assertEquals(listOf("a", "b"), tags("- item #a\n\n    more about #b\n"))
+    }
+
+    @Test fun anIndentedLineInsideAParagraphIsNotCode() {
+        assertEquals(listOf("x", "y"), tags("first line #x\n    still the paragraph #y\n"))
+    }
+
     @Test fun tagsAreLowerCasedAndComposed() {
         assertEquals(listOf("caf\u00e9"), tags("see #Cafe\u0301 now"))
     }

@@ -22,4 +22,5 @@
     <string name="comment_replies">%d replies</string>
     <string name="comment_save_failed">Could not save the comments file</string>
     <string name="comment_read_failed">Could not read existing comments. Check the note and folder access.</string>
+    <string name="comment_deleted">Comment deleted</string>
 </resources>

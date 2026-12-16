@@ -24,7 +24,8 @@ object TagRename {
         val old = TagParser.normalize(from) ?: return null
         val new = TagParser.normalize(to) ?: return null
         if (old == new) return null
-        val hits = spans.filter { TagTree.isWithin(it.name, old) && it.range.last + 1 - it.range.first >= old.length }
+        val hits = spans.filter { TagTree.isWithin(it.name, old) }
+        val depth = old.count { it == '/' }
         if (hits.isEmpty()) return null
         val out = StringBuilder(text.length + 16)
         var cursor = 0
@@ -33,10 +34,22 @@ object TagRename {
             out.append(text, cursor, span.range.first)
             out.append(new)
             // Keep the tail of a nested tag as it was written, so only the renamed part changes.
-            out.append(text, span.range.first + old.length, span.range.last + 1)
+            // The end is found in the written text: its canonical form (NFC, lower case) can differ in length.
+            out.append(text, prefixEnd(text, span.range, depth), span.range.last + 1)
             cursor = span.range.last + 1
         }
         out.append(text, cursor, text.length)
         return Result(out.toString(), hits.size)
+    }
+
+    /** Where the first [depth] + 1 levels of the tag written at [span] end: at its next `/`, or its end. */
+    private fun prefixEnd(text: String, span: IntRange, depth: Int): Int {
+        var seen = 0
+        for (i in span) {
+            if (text[i] != '/') continue
+            if (seen == depth) return i
+            seen++
+        }
+        return span.last + 1
     }
 }

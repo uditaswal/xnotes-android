@@ -39,20 +39,56 @@ object TagParser {
         val found = ArrayList<TagSpan>()
         var fence: Pair<Char, Int>? = null
         var lineStart = from
+        // Indented code: four spaces (or a tab) after a blank line, outside a list item, until a line that is not.
+        var prevBlank = true
+        var inList = false
+        var indentedCode = false
         while (lineStart < text.length) {
             var lineEnd = text.indexOf('\n', lineStart)
             val next = if (lineEnd < 0) text.length.also { lineEnd = it } else lineEnd + 1
             val open = fence
-            val mark = fenceMark(text, lineStart, lineEnd)
+            val blank = open == null && text.substring(lineStart, lineEnd).isBlank()
+            val indented = open == null && !blank && indentOf(text, lineStart, lineEnd) >= 4
+            if (open == null && !blank) {
+                indentedCode = indented && (indentedCode || (prevBlank && !inList))
+                if (!indented) inList = isListItem(text, lineStart, lineEnd)
+            }
+            val mark = if (indentedCode) null else fenceMark(text, lineStart, lineEnd)
             when {
                 open != null -> if (mark != null && mark.first == open.first && mark.second >= open.second && fenceIsBare(text, lineStart, lineEnd)) fence = null
+                indentedCode || blank -> Unit
                 mark != null -> fence = mark
                 isHeading(text, lineStart, lineEnd) -> Unit
                 else -> scanLine(text, lineStart, lineEnd, found)
             }
+            if (open == null) prevBlank = blank
             lineStart = next
         }
         return found
+    }
+
+    /** The width of the line's leading spaces, a tab counting as four. */
+    private fun indentOf(text: String, start: Int, end: Int): Int {
+        var width = 0
+        for (i in start until end) {
+            when (text[i]) {
+                ' ' -> width++
+                '\t' -> width += 4 - width % 4
+                else -> return width
+            }
+        }
+        return width
+    }
+
+    /** Whether the line starts a list item: `-`, `*`, `+` or `1.` / `1)` and a space, after at most three spaces. */
+    private fun isListItem(text: String, start: Int, end: Int): Boolean {
+        var i = start
+        while (i < end && i - start < 3 && text[i] == ' ') i++
+        if (i < end && text[i] in "-*+") return i + 1 >= end || text[i + 1] == ' ' || text[i + 1] == '\t'
+        val digits = i
+        while (i < end && i - digits < 9 && text[i].isDigit()) i++
+        if (i == digits || i >= end || text[i] !in ".)") return false
+        return i + 1 >= end || text[i + 1] == ' ' || text[i + 1] == '\t'
     }
 
     /** The distinct canonical tags in a Markdown note. */

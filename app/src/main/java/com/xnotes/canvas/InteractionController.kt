@@ -2876,6 +2876,10 @@ class InteractionController(
         val hit = DiagramSide.entries.firstOrNull { plusHandle(box, it).distanceTo(local) <= DIAGRAM_PLUS_HIT / state.zoom } ?: return false
         val copy = (src.deepCopy(textMeasurer) as ShapeItem).also { it.label = null }
         val link = DiagramGeometry.connectedCopy(src, copy, hit, DIAGRAM_COPY_GAP)
+        // Its own wobble, not the source's, and a link drawn in the bar's hand like the rest of the diagram.
+        copy.roughSeed = ShapeConfig.seedAt(copy.bounds().center)
+        link.sloppiness = diagram.sloppiness.level
+        link.roughSeed = copy.roughSeed * 31 + 17
         Glue.reroute(link, page.items + copy, routeMargin())
         val added = listOf(copy, link)
         page.items.addAll(added)
