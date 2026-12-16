@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.xnotes.R
+import com.xnotes.core.model.Rgba
 import com.xnotes.core.model.Page
 import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
@@ -56,6 +57,7 @@ internal fun SignatureLibraryDialog(editor: Editor, page: Page, onDismiss: () ->
     val dir = remember(context) { File(context.noBackupFilesDir, "signatures") }
     val scope = rememberCoroutineScope()
     var drawing by remember { mutableStateOf(false) }
+    var ink by remember { mutableStateOf(Rgba(0, 0, 0)) }
     var busy by remember { mutableStateOf(false) }
     var revision by remember { mutableStateOf(0) }
     val files by produceState(emptyList<File>(), dir, revision) {
@@ -65,7 +67,7 @@ internal fun SignatureLibraryDialog(editor: Editor, page: Page, onDismiss: () ->
     }
 
     if (drawing) {
-        SignaturePadDialog(busy, { if (!busy) drawing = false }) { strokes ->
+        SignaturePadDialog(ink, busy, { if (!busy) drawing = false }) { strokes ->
             busy = true
             scope.launch {
                 val saved = withContext(Dispatchers.IO) { runCatching { saveSignature(dir, strokes) }.isSuccess }
@@ -88,6 +90,7 @@ internal fun SignatureLibraryDialog(editor: Editor, page: Page, onDismiss: () ->
                 }
             },
         ) {
+            PdfMarkColor(ink) { ink = it }
             for ((index, file) in files.withIndex()) {
                 val preview by produceState<Bitmap?>(null, file) {
                     value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.path) }
@@ -99,7 +102,9 @@ internal fun SignatureLibraryDialog(editor: Editor, page: Page, onDismiss: () ->
                             .clickable(enabled = !busy, onClickLabel = label) {
                                 busy = true
                                 scope.launch {
-                                    val bytes = withContext(Dispatchers.IO) { runCatching { file.readBytes() }.getOrNull() }
+                                    val bytes = withContext(Dispatchers.IO) {
+                                        runCatching { tintSignature(file.readBytes(), ink) }.getOrNull()
+                                    }
                                     busy = false
                                     if (bytes != null) {
                                         editor.placeSignature(page, bytes)
@@ -132,7 +137,7 @@ internal fun SignatureLibraryDialog(editor: Editor, page: Page, onDismiss: () ->
 }
 
 @Composable
-private fun SignaturePadDialog(busy: Boolean, onDismiss: () -> Unit, onSave: (List<List<Offset>>) -> Unit) {
+private fun SignaturePadDialog(ink: Rgba, busy: Boolean, onDismiss: () -> Unit, onSave: (List<List<Offset>>) -> Unit) {
     val strokes = remember { mutableStateListOf<List<Offset>>() }
     val active = remember { mutableStateListOf<Offset>() }
     val padLabel = stringResource(R.string.pdf_signature_draw)
@@ -179,9 +184,9 @@ private fun SignaturePadDialog(busy: Boolean, onDismiss: () -> Unit, onSave: (Li
         ) {
             fun display(point: Offset) = Offset(point.x * size.width, point.y * size.height)
             for (stroke in strokes + listOf(active)) {
-                if (stroke.size == 1) drawCircle(Color.Black, size.height * 0.01f, display(stroke[0]))
+                if (stroke.size == 1) drawCircle(ink.toComposeColor(), size.height * 0.01f, display(stroke[0]))
                 for (i in 1 until stroke.size) {
-                    drawLine(Color.Black, display(stroke[i - 1]), display(stroke[i]), size.height * 0.02f, StrokeCap.Round)
+                    drawLine(ink.toComposeColor(), display(stroke[i - 1]), display(stroke[i]), size.height * 0.02f, StrokeCap.Round)
                 }
             }
         }
@@ -228,5 +233,23 @@ private fun saveSignature(dir: File, strokes: List<List<Offset>>) {
         }
     } finally {
         bitmap.recycle()
+    }
+}
+
+/** Recolour the original alpha mask without changing its dimensions or stroke edges. */
+internal fun tintSignature(bytes: ByteArray, ink: Rgba): ByteArray? {
+    val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+    val result = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888)
+    return try {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = android.graphics.PorterDuffColorFilter(ink.copy(a = 255).toArgb(), android.graphics.PorterDuff.Mode.SRC_IN)
+        }
+        AndroidCanvas(result).drawBitmap(source, 0f, 0f, paint)
+        java.io.ByteArrayOutputStream().use { out ->
+            if (!result.compress(Bitmap.CompressFormat.PNG, 100, out)) null else out.toByteArray()
+        }
+    } finally {
+        source.recycle()
+        result.recycle()
     }
 }
