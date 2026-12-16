@@ -45,6 +45,7 @@ fun CanvasItem.deepCopy(measurer: TextMeasurer): CanvasItem = when (this) {
     it.locked = locked
     it.sync = sync
     it.group = group
+    it.pdfMark = pdfMark
 }
 
 /**

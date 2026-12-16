@@ -4502,6 +4502,7 @@ class InteractionController(
         val page = state.document.pages.getOrNull(pageIndex) ?: return
         val existing = state.document.pages.flatMap { it.items }
         com.xnotes.core.model.Groups.refresh(clones, existing)
+        if (!moves) com.xnotes.core.legal.PdfMarkBatches.copyIds(clones)
         com.xnotes.core.audio.RecordingIds.adopt(clones, existing, moves = moves)
         val ruling = page.flowRuling(state.document)
         clones.filterIsInstance<TextItem>().forEach { it.ruling = ruling }

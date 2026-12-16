@@ -97,6 +97,7 @@ class TextItem(
     override var locked = false
     override var group: Int? = null
     override var sync: SyncMark? = null
+    override var pdfMark: com.xnotes.core.legal.PdfMarkTag? = null
 
     private val host = measurer as? BoxTextHost
     private val layout = FlowLayout(measurer, host?.math).also { l -> l.autoColor = { host?.autoColor() } }

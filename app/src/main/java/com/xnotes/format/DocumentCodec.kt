@@ -484,6 +484,7 @@ class DocumentCodec(
         item.sync?.let { writeSync(j, it) }
         if (item.locked) j.name("locked").value(true)
         item.group?.let { j.name("group").value(it) }
+        item.pdfMark?.let { j.name("pdf_mark").value(PdfMarkCodec.encode(it)) }
         j.endObject()
     }
 
@@ -542,6 +543,7 @@ class DocumentCodec(
         t.sync?.let { writeSync(j, it) }
         if (t.locked) j.name("locked").value(true)
         t.group?.let { j.name("group").value(it) }
+        t.pdfMark?.let { j.name("pdf_mark").value(PdfMarkCodec.encode(it)) }
         j.endObject()
     }
 
@@ -992,6 +994,7 @@ class DocumentCodec(
         val sync: SyncMark?,
         val group: Int? = null,
         val part: Rect? = null,
+        val pdfMark: String? = null,
     ) : Pending(index, asset)
 
     private class PendingAudio(
@@ -1188,6 +1191,7 @@ class DocumentCodec(
     private class ItemScratch {
         var locked = false
         var group: Int? = null
+        var pdfMark: String? = null
         var kind: String? = null
         var sticky: StickyItem? = null
         var comment: CommentThread? = null
@@ -1353,6 +1357,7 @@ class DocumentCodec(
                 "dash_gap" -> s.dashGap = doubleOr(p, 8.0)
                 "locked" -> s.locked = boolOr(p, false)
                 "group" -> s.group = intOrNull(p)
+                "pdf_mark" -> s.pdfMark = stringOrNull(p)
                 "rid" -> s.rid = intOr(p, 0)
                 "name" -> s.name = stringOr(p, "")
                 "duration_ms" -> s.durationMs = intOr(p, 0)
@@ -1378,7 +1383,7 @@ class DocumentCodec(
                     pending.add(
                         PendingImage(
                             items.size + pending.size, asset, s.rect, s.srcW, s.srcH,
-                            s.orientation, s.angle, Flip.fromId(s.flip), s.locked, s.id, sync, s.group, s.part,
+                            s.orientation, s.angle, Flip.fromId(s.flip), s.locked, s.id, sync, s.group, s.part, s.pdfMark,
                         ),
                     )
                 }
@@ -1811,6 +1816,7 @@ class DocumentCodec(
                 it.locked = spec.locked
                 it.sync = spec.sync
                 it.group = spec.group
+                it.pdfMark = PdfMarkCodec.decode(spec.pdfMark)
             }
     }
 
@@ -1879,6 +1885,7 @@ class DocumentCodec(
                 s.boxBorderWidth.coerceIn(0.0, BoxStyle.MAX_BORDER), s.boxCorner.coerceIn(0.0, BoxStyle.MAX_CORNER),
             )
         }
+        item.pdfMark = PdfMarkCodec.decode(s.pdfMark)
         return item
     }
 

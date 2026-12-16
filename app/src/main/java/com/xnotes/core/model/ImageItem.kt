@@ -37,6 +37,7 @@ class ImageItem(
     override var locked = false
     override var group: Int? = null
     override var sync: SyncMark? = null
+    override var pdfMark: com.xnotes.core.legal.PdfMarkTag? = null
 
     override fun paint(r: Renderer) = r.drawImage(image, rect, orientation, angle, flip, part)
 

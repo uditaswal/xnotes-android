@@ -9755,6 +9755,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             com.xnotes.core.model.Groups.refresh(clone.items, taken)
             taken = taken + clone.items
         }
+        com.xnotes.core.legal.PdfMarkBatches.copyIds(clones.flatMap { it.items })
         // Adopted together, so ink tied to a recording on another copied page follows that copy.
         com.xnotes.core.audio.RecordingIds.adopt(clones.flatMap { it.items }, pages.flatMap { it.items }, moves = true)
         val firstAt = picked.last() + 1

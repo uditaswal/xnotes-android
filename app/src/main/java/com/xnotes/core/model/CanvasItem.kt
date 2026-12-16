@@ -42,6 +42,11 @@ interface CanvasItem {
         get() = null
         set(_) {}
 
+    /** Optional PDF mark information, shared by members of a batch across pages. */
+    var pdfMark: com.xnotes.core.legal.PdfMarkTag?
+        get() = null
+        set(_) {}
+
     /** Whether exports draw it: PDFs, page images and captures. Recordings and tape never print. */
     val exported: Boolean get() = true
 
