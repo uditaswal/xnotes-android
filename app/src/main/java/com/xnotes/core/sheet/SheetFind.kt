@@ -43,7 +43,10 @@ object SheetFind {
                     val end = text.sourceEnd(found[i + 1])
                     // A compatibility character can expand into several search characters.
                     if (start < previousEnd) continue
-                    add(SheetMatch(index, address, start, end, cell.value !is CellValue.Formula && cell.value !is CellValue.Error))
+                    // Replacing part of an expanded character would also remove its other letters.
+                    val complete = SearchText.of(input.substring(start, end)).text == text.text.substring(found[i], found[i + 1])
+                    val editable = cell.value !is CellValue.Formula && cell.value !is CellValue.Error
+                    add(SheetMatch(index, address, start, end, editable && complete))
                     previousEnd = end
                 }
             }
@@ -71,8 +74,8 @@ object SheetFind {
             val result = next.toString()
             if (result == input) continue
             // Text stays literal even when the replacement starts with '=' or looks numeric.
-            val value = if (cell.value is CellValue.Text) CellValue.Text(result)
-                else if (result.isEmpty()) null else CellValue.infer(result)
+            val value = if (result.isEmpty()) null
+                else if (cell.value is CellValue.Text) CellValue.Text(result) else CellValue.infer(result)
             changes.getOrPut(index) { mutableMapOf() }[address] = cell.copy(value = value)
             replaced += matches.size
         }

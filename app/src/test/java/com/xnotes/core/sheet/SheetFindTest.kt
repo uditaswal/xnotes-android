@@ -71,9 +71,23 @@ class SheetFindTest {
         val accent = SheetFind.replacement(book, SearchQuery("cafe"), 0, "tea")
         SheetReplaceCommand(book, accent).redo()
         assertEquals(CellValue.Text("tea ﬀ"), book.sheets[0][a1]?.value)
-        val ligature = SheetFind.replacement(book, SearchQuery("f"), 0, "x")
+        val partial = SheetFind.replacement(book, SearchQuery("f"), 0, "x")
+        assertEquals(0, partial.replaced)
+        assertEquals(1, partial.skipped)
+        assertFalse(SheetFind.matches(book, SearchQuery("f"), 0).single().replaceable)
+        val ligature = SheetFind.replacement(book, SearchQuery("ff"), 0, "x")
         assertEquals(1, ligature.replaced)
         SheetReplaceCommand(book, ligature).redo()
         assertEquals(CellValue.Text("tea x"), book.sheets[0][a1]?.value)
+    }
+
+    @Test fun clearingACellKeepsItsFormatAndReopensAsBlank() {
+        val book = SheetBook().also { it.sheets[0][a1] = SheetCell(CellValue.Text("clear"), format) }
+        val plan = SheetFind.replacement(book, SearchQuery("clear"), 0, "")
+        SheetReplaceCommand(book, plan).redo()
+        val reopened = SheetJson.read(SheetJson.write(book)).sheets[0][a1]!!
+        assertEquals(null, reopened.value)
+        assertEquals("", reopened.inputText())
+        assertEquals(format, reopened.format)
     }
 }

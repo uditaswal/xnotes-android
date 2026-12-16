@@ -12,9 +12,9 @@
     <string name="sheet_find_next">Next</string>
     <string name="sheet_find_replace">Replace</string>
     <string name="sheet_find_all">Replace all</string>
-    <string name="sheet_find_formula_hint">Formula and error cells can be found but are skipped during replacement. Edit formulas in the formula bar.</string>
+    <string name="sheet_find_formula_hint">Formula and error cells and partial ligatures are skipped during replacement. Edit formulas in the formula bar.</string>
     <string name="sheet_find_position">%1$d of %2$d matches · %3$s</string>
-    <string name="sheet_find_skipped_cell">This cell cannot be replaced.</string>
+    <string name="sheet_find_skipped_cell">This match cannot be replaced.</string>
     <string name="sheet_find_none">No matches</string>
     <string name="sheet_find_summary">%1$d replaced, %2$d skipped</string>
     <string name="sheet_find_loading">Searching…</string>
