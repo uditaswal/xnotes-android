@@ -117,7 +117,7 @@ internal fun TypedNotePane(
                                 editor.flowText.endSession()
                                 editor.toggleSearch()
                             }
-                            ToolbarIcon(XnotesIcons.more, stringResource(R.string.markdown_note_info)) { info = true }
+                            ToolbarIcon(XnotesIcons.info, stringResource(R.string.markdown_note_info)) { info = true }
                             if (!editor.readOnly) {
                                 MarkdownInsertMenu(editor, onTakePhoto)
                                 Row(

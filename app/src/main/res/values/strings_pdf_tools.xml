@@ -20,7 +20,7 @@
     <string name="pdf_tools_bates">Bates numbers</string>
     <string name="pdf_tools_password">Password</string>
     <string name="pdf_tools_range">Page range (e.g. 2–5)</string>
-    <string name="pdf_tools_source_page">Go to an original PDF page to use this tool.</string>
+    <string name="pdf_tools_source_page">Go to an original PDF page (not an inserted sheet) to use this tool.</string>
     <string name="pdf_tools_engine_missing">PDF text editing and redaction are unavailable in this build.</string>
     <string name="pdf_tools_ocr_missing">Text recognition isn\'t included in this version of the app.</string>
     <string name="pdf_tools_ocr_help">Recognise text from the source PDF, then select and copy text from this page.</string>
