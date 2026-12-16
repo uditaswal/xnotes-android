@@ -38,6 +38,8 @@ internal object PdfPassword {
             pdf.error ?: PdfOpenError.UNKNOWN
         }
         if (rawError != PdfOpenError.PASSWORD || password.all { it in ' '..'~' }) return rawError
+        // Reading [available] loads the Rust library; without it the native call would throw.
+        if (!available) return rawError
         val prepared = PdfPasswordNative.preparedPassword(password) ?: return rawError
         if (prepared.isEmpty() || 0.toByte() in prepared) {
             prepared.fill(0)
