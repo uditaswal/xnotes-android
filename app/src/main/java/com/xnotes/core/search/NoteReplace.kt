@@ -26,22 +26,24 @@ object NoteReplace {
             if (current != null && target != current.target) return emptyList()
             val searchable = SearchText.of(source)
             val offsets = searchable.find(query)
-            val ranges = (offsets.size - 2 downTo 0 step 2).mapNotNull { i ->
-                val start = searchable.sourceStart(offsets[i])
-                val end = searchable.sourceEnd(offsets[i + 1])
-                if (current == null || start == current.sourceStart && end == current.sourceEnd) start until end else null
-            }.distinct()
-            if (locked) {
-                skipped += ranges.size
-                return emptyList()
-            }
-            // Multiple normalized matches can trace to one source character (a ligature).
+            // Find can match part of one expanded source character (fi in a ligature,
+            // or part of a fraction). Replacing that part would remove the rest too.
             var before = source.length
-            return ranges.filter { range ->
-                if (range.last >= before) false else {
-                    before = range.first
-                    source.substring(range) != text
+            return (offsets.size - 2 downTo 0 step 2).mapNotNull { i ->
+                val from = offsets[i]
+                val to = offsets[i + 1]
+                val start = searchable.sourceStart(from)
+                val end = searchable.sourceEnd(to)
+                if (current != null && (start != current.sourceStart || end != current.sourceEnd ||
+                        from != current.start || to != current.end)
+                ) return@mapNotNull null
+                val original = source.substring(start, end)
+                if (locked || end > before || SearchText.of(original).text != searchable.text.substring(from, to)) {
+                    skipped++
+                    return@mapNotNull null
                 }
+                before = start
+                if (original == text) null else start until end
             }
         }
 

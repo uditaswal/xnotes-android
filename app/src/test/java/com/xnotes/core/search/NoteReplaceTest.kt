@@ -37,6 +37,22 @@ class NoteReplaceTest {
     }
 
     @Test
+    fun partialCompatibilityMatchesDoNotDeleteOtherCharacters() {
+        val document = Document()
+        document.flow.paragraphs.add(Paragraph(mutableListOf(Run("ﬁnd f"))))
+
+        val result = NoteReplace.apply(document, SearchQuery("f"), "z", null)
+
+        assertEquals(1, result.replaced)
+        assertEquals(1, result.skipped)
+        assertEquals("ﬁnd z", document.flow.plainText())
+        requireNotNull(result.command).undo()
+        val whole = NoteReplace.apply(document, SearchQuery("fi"), "wi", null)
+        assertEquals(1, whole.replaced)
+        assertEquals("wind f", document.flow.plainText())
+    }
+
+    @Test
     fun replacingTheCurrentHitAllowsDeletionAndSkipsLockedContent() {
         val box = TextItem(Pt(0.0, 0.0), text = "one one", measurer = FakeTextMeasurer())
         val document = Document(mutableListOf(Page(100.0, 100.0, mutableListOf(box))))
