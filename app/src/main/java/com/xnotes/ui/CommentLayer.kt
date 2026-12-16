@@ -189,7 +189,13 @@ private fun Message(m: CommentMessage) {
 internal fun CommentsPanel(editor: Editor) {
     val session = editor.comments
     val typed = editor.openIsMarkdown
-    if (typed) androidx.compose.runtime.LaunchedEffect(editor.state.document, editor.contentVersion) { editor.loadSidecar() }
+    // The file is read when the note (or its name) changes; an edit only re-finds the quotes in memory, after a pause.
+    val uri = editor.state.document.path
+    if (typed) androidx.compose.runtime.LaunchedEffect(editor.state.document, uri) { editor.loadSidecar() }
+    if (typed) androidx.compose.runtime.LaunchedEffect(editor.state.document, editor.contentVersion) {
+        kotlinx.coroutines.delay(500)
+        editor.reanchorSidecar()
+    }
     val rows = remember(editor.state.document, session.version, session.sidecar, editor.contentVersion) { editor.commentRows() }
     if (rows.isEmpty()) {
         EmptyHint(stringResource(R.string.comment_empty))

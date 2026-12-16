@@ -195,8 +195,10 @@ internal fun Editor.openComment(row: CommentRow) {
     sidebarVisible = false
     comments.open = row.id
     if (openIsMarkdown) {
-        val at = CommentAnchoring.locate(comments.sidecarText, comments.sidecar.firstOrNull { it.id == row.id }?.anchor ?: return)
-        at?.let { jumpToMarkdownParagraph(liveFlow.posAtGlobal(it).para) }
+        // Found in the text as it is now: the last load or save may be several edits old.
+        val flow = liveFlow
+        val at = CommentAnchoring.locate(flow.plainText(), comments.sidecar.firstOrNull { it.id == row.id }?.anchor ?: return)
+        at?.let { jumpToMarkdownParagraph(flow.posAtGlobal(it).para) }
         return
     }
     val found = pageComments().firstOrNull { it.item.id == row.id } ?: return
@@ -249,6 +251,16 @@ internal fun Editor.renameComments(noteUri: String, oldName: String) {
         }
         if (ok && state.document.path == noteUri) loadSidecar()
     }
+}
+
+/** Re-finds the open typed note's threads in its text as it is now, in memory only, after an edit. Main thread. */
+internal fun Editor.reanchorSidecar() {
+    val uri = state.document.path ?: return
+    if (!openIsMarkdown || comments.sidecarFor != uri) return
+    val text = liveFlow.plainText()
+    if (text == comments.sidecarText) return
+    comments.sidecarText = text
+    comments.setSidecar(uri, CommentSidecar.reanchor(text, comments.sidecar).map { it.first })
 }
 
 private fun Editor.saveSidecar(threads: List<SidecarThread>) {
