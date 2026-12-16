@@ -1074,6 +1074,7 @@ private fun EditorScreen(
                             dir.deleteRecursively()
                             editor.message = context.getString(R.string.err_share_note)
                         }
+                        else -> Unit
                     }
                 }
             }
