@@ -29,7 +29,7 @@ internal data class PdfSearchApplied(val report: PdfSearchReplaceReport, val com
  */
 internal suspend fun Editor.replacePdfSearchMatches(query: SearchQuery, replacement: String, current: SearchHit? = null): PdfSearchApplied {
     val empty = PdfSearchApplied(PdfSearchReplaceReport(0, 0, emptyList()))
-    if (query.isEmpty || readOnly || current != null && current.target != SearchTarget.Pdf) return empty
+    if (query.isEmpty || current != null && current.target != SearchTarget.Pdf) return empty
     val doc = state.document
     val file = doc.pdfFile ?: return empty
     val stamp = PdfFileStamp.of(file)
@@ -40,6 +40,13 @@ internal suspend fun Editor.replacePdfSearchMatches(query: SearchQuery, replacem
     }
     val corpus = librarySearchCorpus()
     val context = appContext
+    if (readOnly) {
+        val count = withContext(Dispatchers.IO) {
+            if (current != null) 1 else keys.sumOf { corpus.pdfText(it)?.find(query)?.size?.div(2) ?: 0 }
+        }
+        val reasons = if (count > 0) listOf(context.getString(R.string.pdf_search_read_only)) else emptyList()
+        return PdfSearchApplied(PdfSearchReplaceReport(0, count, reasons))
+    }
     val prepared = withContext(Dispatchers.IO) {
         PdfKit.open(PdfKitLimits.read(file, context)).use { kit ->
             val edits = ArrayList<PdfSearchEdit>()
