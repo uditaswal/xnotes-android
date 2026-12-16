@@ -435,6 +435,7 @@ private fun SectionCaret() {
 private fun itemIcon(item: ToolbarItem): ImageVector = when (item) {
     ToolbarItem.HOME -> XnotesIcons.home
     ToolbarItem.SIDEBAR -> XnotesIcons.sidebar
+    ToolbarItem.BOOKMARKS -> XnotesIcons.bookmark
     ToolbarItem.PEN -> ImageVector.vectorResource(R.drawable.ic_stroke_regular)
     ToolbarItem.DASHED -> ImageVector.vectorResource(R.drawable.ic_stroke_dashed)
     ToolbarItem.CALLIGRAPHY -> ImageVector.vectorResource(R.drawable.ic_stroke_calligraphy)

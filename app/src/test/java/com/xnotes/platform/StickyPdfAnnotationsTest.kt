@@ -16,7 +16,7 @@ import org.junit.Test
 class StickyPdfAnnotationsTest {
     private val note = StickyItem(
         Pt(100.0, 200.0), "Udit", 1_789_720_071_000L, "id-7",
-        StickyContent("Check clause 4", StickyColor.MINT),
+        StickyContent("Check clause 4", StickyColor.MINT, "Review"),
     )
 
     @Test fun writesATextAnnotationWithTheStickyColour() {
@@ -30,6 +30,7 @@ class StickyPdfAnnotationsTest {
             val text = pdf.getPage(0).annotations.filterIsInstance<PDAnnotationText>().single()
             assertEquals("Check clause 4", text.contents)
             assertEquals("Udit", text.titlePopup)
+            assertEquals("Review", text.cosObject.getString(com.tom_roush.pdfbox.cos.COSName.getPDFName("Subj")))
             assertEquals("id-7", text.annotationName)
             val rgb = text.color.components
             assertEquals(StickyColor.MINT.paper.r / 255f, rgb[0], 1e-3f)

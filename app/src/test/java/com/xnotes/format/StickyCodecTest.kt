@@ -23,7 +23,7 @@ import org.junit.Test
 class StickyCodecTest {
     private fun sample() = StickyItem(
         Pt(120.5, 340.25), "Udit", 1_789_720_071_123L, "note-1",
-        StickyContent("Call the client\nbefore Friday", StickyColor.LILAC),
+        StickyContent("Call the client\nbefore Friday", StickyColor.LILAC, "Follow up"),
     )
 
     @Test fun itemRoundTripsThroughItsOwnCodec() {
@@ -41,7 +41,16 @@ class StickyCodecTest {
         assertEquals(1_789_720_071_123L, back.created)
         assertEquals(StickyColor.LILAC, back.content.color)
         assertEquals("Call the client\nbefore Friday", back.content.text)
-        assertEquals("Call the client", back.preview)
+        assertEquals("Follow up", back.content.title)
+        assertEquals("Follow up", back.preview)
+    }
+
+    @Test fun legacyNotesKeepTheirBodyAndUseItForThePreview() {
+        val p = JsonPull(StringReader("""{"id":"old","x":12,"y":34,"text":"\n First line\nSecond line","color":"blue"}"""))
+        val note = StickyCodec.read(p)!!
+        assertEquals("", note.content.title)
+        assertEquals("\n First line\nSecond line", note.content.text)
+        assertEquals("First line", note.preview)
     }
 
     @Test fun unknownColourFallsBackToYellowAndBadAnchorIsDropped() {
@@ -65,6 +74,7 @@ class StickyCodecTest {
         val note = back.pages[0].items.filterIsInstance<StickyItem>().single()
         assertEquals("note-1", note.id)
         assertEquals(StickyColor.LILAC, note.content.color)
+        assertEquals("Follow up", note.content.title)
         assertEquals(Pt(120.5, 340.25), note.anchor)
     }
 
@@ -77,6 +87,7 @@ class StickyCodecTest {
         assertNotNull(note)
         assertEquals("Udit", note.author)
         assertEquals("Call the client\nbefore Friday", note.content.text)
+        assertEquals("Follow up", note.content.title)
         assertTrue(note.created > 0)
     }
 

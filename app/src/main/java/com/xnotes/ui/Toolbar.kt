@@ -171,6 +171,11 @@ private fun ToolbarItemView(
 ) {
     when (item) {
         ToolbarItem.HOME -> ToolbarIcon(XnotesIcons.prev, stringResource(R.string.toolbar_home)) { onOpenBackstage() }
+        ToolbarItem.BOOKMARKS ->
+            ToolbarIcon(XnotesIcons.bookmark, stringResource(R.string.bookmarks), active = editor.sidebarVisible && editor.sidePanelTab == SidePanelTab.BOOKMARKS) {
+                editor.sidePanelTab = SidePanelTab.BOOKMARKS
+                editor.sidebarVisible = true
+            }
         ToolbarItem.SIDEBAR ->
             ToolbarIcon(XnotesIcons.sidebar, stringResource(R.string.side_panel), active = editor.sidebarVisible, shortcut = Keys.SIDEBAR) { editor.toggleSidebar() }
 

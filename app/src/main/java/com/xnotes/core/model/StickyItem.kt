@@ -20,7 +20,11 @@ enum class StickyColor(val id: String, val paper: Rgba) {
     }
 }
 
-data class StickyContent(val text: String = "", val color: StickyColor = StickyColor.YELLOW)
+data class StickyContent(
+    val text: String = "",
+    val color: StickyColor = StickyColor.YELLOW,
+    val title: String = "",
+)
 
 /** A note at a page-local or world anchor. The editor draws its flag outside the paper. */
 class StickyItem(
@@ -37,7 +41,9 @@ class StickyItem(
     @Volatile var anchor = anchor
     @Volatile var content = content
 
-    val preview: String get() = content.text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
+    val preview: String get() = content.title.trim().ifBlank {
+        content.text.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()
+    }
 
     // PDF export writes a native annotation. The canvas, thumbnails and image exports have no ink to draw.
     override fun paint(r: Renderer) {}
@@ -55,6 +61,7 @@ class StickyItem(
     companion object {
         const val KIND = "sticky"
         const val MAX_TEXT = 16_384
+        const val MAX_TITLE = 160
     }
 }
 

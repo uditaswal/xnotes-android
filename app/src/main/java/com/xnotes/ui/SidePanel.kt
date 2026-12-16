@@ -115,7 +115,7 @@ enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, COMMENTS, TAS
 
 /** The tabs along the panel's top. */
 private fun shownTabs(editor: Editor): List<SidePanelTab> =
-    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
+    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
     else listOfNotNull(
         SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS,
         SidePanelTab.ANNOTATIONS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME,
@@ -1189,6 +1189,13 @@ private fun BookmarksTab(editor: Editor) {
 
     Column(Modifier.fillMaxWidth()) {
         Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.bookmarks), Modifier.weight(1f), color = palette.text.toComposeColor(), fontSize = 17.sp, fontWeight = FontWeight.Medium)
+            RoundButton(XnotesIcons.close, stringResource(R.string.close), 40.dp) { editor.sidebarVisible = false }
+        }
+        Row(
             Modifier
                 .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp)
                 .fillMaxWidth()
@@ -1212,7 +1219,9 @@ private fun BookmarksTab(editor: Editor) {
                         BookmarkRow(editor, bm, here = bm.page == editor.pageIndex) { renaming = bm }
                     }
                     itemsIndexed(stickiesByPage[page].orEmpty()) { _, sticky ->
-                        StickyPanelRow(sticky.item, page) { editor.openStickyFromPanel(sticky) }
+                        key(editor.contentVersion) {
+                            StickyPanelRow(sticky.item, page) { editor.openStickyFromPanel(sticky) }
+                        }
                     }
                 }
             }
@@ -1260,7 +1269,9 @@ private fun AnnotationsTab(editor: Editor) {
     LazyColumn(Modifier.fillMaxWidth()) {
         item { AnnotationSummaryButton(editor) }
         itemsIndexed(stickies) { _, sticky ->
-            StickyPanelRow(sticky.item, sticky.page) { editor.openStickyFromPanel(sticky) }
+            key(editor.contentVersion) {
+                StickyPanelRow(sticky.item, sticky.page) { editor.openStickyFromPanel(sticky) }
+            }
         }
         // Keyed by place: a copied page carries its markups with their ids, so an id can show twice.
         itemsIndexed(marks) { i, (page, mark) ->

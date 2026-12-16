@@ -99,7 +99,7 @@ internal fun MarkdownTemplates(selected: MarkdownNoteTemplate, showCaption: Bool
     TemplateGallery(selected, showCaption, onSelect)
 
 internal val markdownToolbarItems = setOf(
-    ToolbarItem.HOME, ToolbarItem.SIDEBAR, ToolbarItem.PAN, ToolbarItem.TEXT,
+    ToolbarItem.HOME, ToolbarItem.SIDEBAR, ToolbarItem.BOOKMARKS, ToolbarItem.PAN, ToolbarItem.TEXT,
     ToolbarItem.IMAGE, ToolbarItem.UNDO, ToolbarItem.REDO, ToolbarItem.SEARCH,
 )
 

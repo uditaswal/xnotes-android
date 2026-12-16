@@ -29,6 +29,7 @@ internal class StickyEditorState {
     var canvasPanel by mutableStateOf(false)
 
     private var typing: StickyEdit? = null
+    private var typingTitle = false
 
     fun show(note: StickyItem, focus: Boolean = false) {
         typing = null
@@ -44,13 +45,22 @@ internal class StickyEditorState {
     fun viewChanged() { viewportVersion++ }
     fun canvasChanged() { canvasVersion++ }
 
-    fun type(item: StickyItem, text: String, apply: (Command?) -> Unit) {
-        if (item.locked || current !== item || text.length > StickyItem.MAX_TEXT || text == item.content.text) return
-        val next = item.content.copy(text = text)
-        val burst = typing
+    fun type(item: StickyItem, text: String, apply: (Command?) -> Unit) =
+        changeText(item, text, title = false, apply = apply)
+
+    fun rename(item: StickyItem, title: String, apply: (Command?) -> Unit) =
+        changeText(item, title, title = true, apply = apply)
+
+    private fun changeText(item: StickyItem, value: String, title: Boolean, apply: (Command?) -> Unit) {
+        val content = item.content
+        if (item.locked || current !== item || value.length > (if (title) StickyItem.MAX_TITLE else StickyItem.MAX_TEXT)) return
+        if (value == (if (title) content.title else content.text)) return
+        val next = if (title) content.copy(title = value) else content.copy(text = value)
+        val burst = typing.takeIf { typingTitle == title }
         if (burst == null) {
-            val edit = StickyEdit(item, item.content, next)
+            val edit = StickyEdit(item, content, next)
             typing = edit
+            typingTitle = title
             apply(edit)
         } else {
             burst.after = next

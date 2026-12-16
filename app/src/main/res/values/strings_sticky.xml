@@ -5,6 +5,7 @@
     <string name="sticky_byline">%1$s · %2$s</string>
     <string name="sticky_flag_description">Open sticky note: %1$s</string>
     <string name="sticky_more_flags">%d more sticky notes</string>
+    <string name="sticky_title_hint">Title</string>
     <string name="sticky_text_hint">Write a note…</string>
     <string name="sticky_collapse">Collapse sticky note</string>
     <string name="sticky_move">Move sticky note</string>

@@ -35,6 +35,14 @@ class ToolbarLayoutTest {
         assertEquals(listOf(ToolbarItem.SEARCH), d.sections[8].entries.map { it.item })
     }
 
+    @Test fun bookmarksJoinTheSidebarInNewAndStoredBars() {
+        val default = ToolbarLayout.DEFAULT.sections[1].entries.map { it.item }
+        assertEquals(listOf(ToolbarItem.SIDEBAR, ToolbarItem.BOOKMARKS), default)
+        val old = ToolbarLayout.DEFAULT.toRaw().map { section -> section.filterNot { it.first == ToolbarItem.BOOKMARKS.id } }
+        val migrated = ToolbarLayout.fromRaw(old).sections[1].entries.map { it.item }
+        assertEquals(default, migrated)
+    }
+
     @Test fun defaultContainsEveryItemOnce() {
         val items = ToolbarLayout.DEFAULT.items()
         assertEquals(ToolbarLayout.NOTE_ITEMS, items.toSet())

@@ -1,5 +1,6 @@
 package com.xnotes.platform
 
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
 import com.tom_roush.pdfbox.pdmodel.graphics.color.PDColor
@@ -34,6 +35,7 @@ internal object StickyPdfAnnotations {
                 annotationName = note.id
                 contents = content.text
                 titlePopup = note.author
+                if (content.title.isNotBlank()) cosObject.setString(COSName.getPDFName("Subj"), content.title)
                 creationDate = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = note.created }
                 color = PDColor(floatArrayOf(paper.r / 255f, paper.g / 255f, paper.b / 255f), PDDeviceRGB.INSTANCE)
                 setNoZoom(true)

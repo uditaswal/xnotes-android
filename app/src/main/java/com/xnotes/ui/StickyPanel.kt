@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,11 +69,10 @@ internal fun CanvasStickyPanel(editor: InfiniteEditor, modifier: Modifier = Modi
             Text(stringResource(R.string.no_annotations), Modifier.padding(14.dp), color = LocalPalette.current.textDim.toComposeColor(), fontSize = 13.sp)
         } else LazyColumn {
             items(notes) { note ->
-                // Read the content version in each lazy row so typing and colour edits refresh it.
-                editor.stickies.canvasVersion
-                StickyPanelRow(note) {
-                    editor.stickies.canvasPanel = false
-                    editor.openCanvasSticky(note)
+                key(editor.stickies.canvasVersion) {
+                    StickyPanelRow(note) {
+                        editor.openCanvasSticky(note)
+                    }
                 }
             }
         }
@@ -80,6 +80,5 @@ internal fun CanvasStickyPanel(editor: InfiniteEditor, modifier: Modifier = Modi
 }
 
 internal fun Editor.openStickyFromPanel(sticky: PageSticky) {
-    sidebarVisible = false
     openPageSticky(sticky)
 }

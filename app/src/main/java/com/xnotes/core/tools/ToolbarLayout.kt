@@ -12,6 +12,7 @@ package com.xnotes.core.tools
 enum class ToolbarItem(val id: String) {
     HOME("home"),
     SIDEBAR("sidebar"),
+    BOOKMARKS("bookmarks"),
     PEN("pen"),
     DASHED("dashed"),
     CALLIGRAPHY("calligraphy"),
@@ -144,6 +145,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
     companion object {
         /** Later-added items that belong beside an existing one in stored layouts. */
         private val INSERT_AFTER = mapOf(
+            ToolbarItem.BOOKMARKS to ToolbarItem.SIDEBAR,
             ToolbarItem.TEXT_BOX to ToolbarItem.TEXT,
             ToolbarItem.WAND to ToolbarItem.LASSO,
             ToolbarItem.TAPE to ToolbarItem.WAND,
@@ -175,7 +177,7 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         /** The note bar as it ships; the gear after it is always on the bar, not part of the layout. */
         val DEFAULT: ToolbarLayout = of(
             listOf(ToolbarItem.HOME),
-            listOf(ToolbarItem.SIDEBAR),
+            listOf(ToolbarItem.SIDEBAR, ToolbarItem.BOOKMARKS),
             listOf(
                 ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
                 ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,

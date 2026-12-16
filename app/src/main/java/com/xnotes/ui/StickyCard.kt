@@ -89,6 +89,7 @@ internal fun StickyCard(
     readOnly: Boolean,
     onDismiss: () -> Unit,
     onText: (String) -> Unit,
+    onTitle: (String) -> Unit,
     onColor: (StickyColor) -> Unit,
     onMove: (Pt) -> Unit,
     onDelete: () -> Unit,
@@ -137,6 +138,23 @@ internal fun StickyCard(
                     }
                     StickyCardAction(XnotesIcons.close, stringResource(R.string.sticky_collapse), onDismiss)
                 }
+                BasicTextField(
+                    value = content.title,
+                    onValueChange = onTitle,
+                    readOnly = readOnly,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("sticky-title"),
+                    textStyle = TextStyle(color = StickyInk, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold),
+                    cursorBrush = SolidColor(StickyInk),
+                    decorationBox = { field ->
+                        Box(Modifier.padding(horizontal = 4.dp, vertical = 5.dp)) {
+                            if (content.title.isEmpty() && !readOnly) {
+                                Text(stringResource(R.string.sticky_title_hint), color = StickyInk.copy(alpha = 0.70f), fontSize = 17.sp)
+                            }
+                            field()
+                        }
+                    },
+                )
                 BasicTextField(
                     value = content.text,
                     onValueChange = onText,

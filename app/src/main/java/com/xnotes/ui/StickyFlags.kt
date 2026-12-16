@@ -266,6 +266,7 @@ private fun StickyFlags(
                 readOnly = readOnly || open.item.locked,
                 onDismiss = session::close,
                 onText = { session.type(open.item, it, apply) },
+                onTitle = { session.rename(open.item, it, apply) },
                 onColor = { session.recolor(open.item, it, apply) },
                 onMove = { onMove(open, it, false) },
                 onDelete = { onDelete(open) },

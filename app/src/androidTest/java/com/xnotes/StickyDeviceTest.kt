@@ -2,11 +2,14 @@ package com.xnotes
 
 import android.net.Uri
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -34,8 +37,8 @@ class StickyDeviceTest {
 
     @Test fun stickyOnAPdfCollapsesToAnEdgeTabListsInBookmarksAndExports() {
         val editor = openFixture()
-        ui.runOnIdle { editor.addStickyNoteAt(editor.state.viewportToContent(editor.state.clearCenter())) }
-        ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-card").fetchSemanticsNodes().isNotEmpty() }
+        insertFromToolbar()
+        ui.onNodeWithTag("sticky-title").performTextInput("Review")
         ui.onNodeWithTag("sticky-text").performTextInput("Check clause 4")
 
         // Collapse: the card goes and the page's edge tab stays, in the same colour.
@@ -53,10 +56,19 @@ class StickyDeviceTest {
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-flag").fetchSemanticsNodes().isNotEmpty() }
 
         // Side panel, Bookmarks lists it; tapping opens its card.
-        ui.runOnIdle { editor.sidePanelTab = SidePanelTab.BOOKMARKS; editor.sidebarVisible = true }
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.bookmarks)).performScrollTo().performClick()
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-row").fetchSemanticsNodes().isNotEmpty() }
         ui.onAllNodesWithTag("sticky-row")[0].performClick()
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-card").fetchSemanticsNodes().isNotEmpty() }
+
+        assertTrue(ui.runOnIdle { editor.sidebarVisible && editor.sidePanelTab == SidePanelTab.BOOKMARKS })
+        ui.onNodeWithTag("sticky-title").performTextReplacement("Reviewed")
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.sticky_collapse)).performClick()
+        ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-card").fetchSemanticsNodes().isEmpty() }
+        ui.onNodeWithText("Reviewed").fetchSemanticsNode()
+        assertTrue(ui.runOnIdle { editor.sidebarVisible && editor.state.document.pages.flatMap { it.items }.filterIsInstance<StickyItem>().single().content.title == "Reviewed" })
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.close)).performClick()
+        assertTrue(ui.runOnIdle { !editor.sidebarVisible })
 
         // The exported PDF carries a /Text annotation with the words.
         val pdf = File(ui.activity.cacheDir, "sticky-export.pdf").also { it.delete() }
@@ -66,6 +78,26 @@ class StickyDeviceTest {
             val notes = (0 until doc.numberOfPages).flatMap { doc.getPage(it).annotations }.filterIsInstance<PDAnnotationText>()
             assertTrue(notes.any { it.contents == "Check clause 4" })
         }
+    }
+
+    @Test fun handwrittenNoteCanCreateAndFindATitledSticky() {
+        val editor = openFixture()
+        ui.runOnIdle { editor.newNote() }
+        insertFromToolbar()
+        ui.onNodeWithTag("sticky-title").performTextInput("Meeting")
+        ui.onNodeWithTag("sticky-text").performTextInput("Bring notes")
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.sticky_collapse)).performClick()
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.bookmarks)).performScrollTo().performClick()
+        ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-row").fetchSemanticsNodes().isNotEmpty() }
+        ui.onAllNodesWithTag("sticky-row")[0].performClick()
+        ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-card").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(ui.runOnIdle { editor.sidebarVisible })
+    }
+
+    private fun insertFromToolbar() {
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.insert)).performScrollTo().performClick()
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.sticky_note_add)).performClick()
+        ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-card").fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun openFixture(): Editor {

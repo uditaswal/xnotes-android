@@ -19,6 +19,7 @@ internal object StickyCodec {
         j.name("x").value(anchor.x)
         j.name("y").value(anchor.y)
         j.name("text").value(content.text)
+        if (content.title.isNotEmpty()) j.name("title").value(content.title)
         j.name("color").value(content.color.id)
         j.name("author").value(item.author)
         j.name("created").value(item.created.toString())
@@ -35,6 +36,7 @@ internal object StickyCodec {
         var x = Double.NaN
         var y = Double.NaN
         var text = ""
+        var title = ""
         var color = StickyColor.YELLOW
         var author = ""
         var created = 0L
@@ -45,6 +47,7 @@ internal object StickyCodec {
                 JsonPull.Token.STRING -> when (name) {
                     "id" -> id = p.nextString()
                     "text" -> text = p.nextString().take(StickyItem.MAX_TEXT)
+                    "title" -> title = p.nextString().take(StickyItem.MAX_TITLE)
                     "color" -> color = StickyColor.fromId(p.nextString())
                     "author" -> author = p.nextString()
                     "created" -> created = p.nextString().toLongOrNull() ?: 0L
@@ -60,6 +63,6 @@ internal object StickyCodec {
         }
         p.endObject()
         if (!x.isFinite() || !y.isFinite()) return null
-        return StickyItem(Pt(x, y), author, created, id.ifBlank { UUID.randomUUID().toString() }, StickyContent(text, color))
+        return StickyItem(Pt(x, y), author, created, id.ifBlank { UUID.randomUUID().toString() }, StickyContent(text, color, title))
     }
 }
