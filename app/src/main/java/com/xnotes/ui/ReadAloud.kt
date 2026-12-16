@@ -223,6 +223,7 @@ internal object ReadAloud {
 
     /** Ends the reading and lets the view go back to what it showed. */
     fun stop() {
+        pickedVoice = null
         loader?.cancel()
         loader = null
         vaultWatch?.cancel()

@@ -179,7 +179,7 @@ private fun DraftSheet(editor: Editor, quote: String) {
             onDismiss = { confirmDiscard = false },
             foot = {
                 DialogButtons {
-                    DialogButton(stringResource(R.string.scan_keep_editing)) { confirmDiscard = false }
+                    DialogButton(stringResource(R.string.sheet_keep_editing)) { confirmDiscard = false }
                     DialogButton(stringResource(R.string.discard), ButtonKind.DESTROY) {
                         confirmDiscard = false
                         editor.comments.draft = null
