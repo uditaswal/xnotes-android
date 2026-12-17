@@ -293,9 +293,9 @@ fn search_replaces_multiple_paragraphs_as_one_revision() {
         if b.text == "Hello world" { search_edit(0, b, "", 1) }
         else { search_edit(0, b, "Kept now", 1) }
     }).collect();
-    let report = s.search_replace(edits).unwrap();
-    assert_eq!(report.replaced, 2);
-    assert_eq!(report.skipped, 0);
+    let report = serde_json::to_value(s.search_replace(edits).unwrap()).unwrap();
+    assert_eq!(report["replaced"], 2);
+    assert_eq!(report["skipped"], 0);
     let saved = s.save().unwrap();
     assert!(saved.starts_with(&original));
     let reopened = Session::open(saved).unwrap();
@@ -315,10 +315,10 @@ fn search_rejects_stale_paragraphs_without_changing_them() {
         "page": 0, "block": blocks[0].index, "grouped": false,
         "text": "different", "rect": blocks[0].rect, "replacement": "Goodbye", "count": 2
     })).unwrap();
-    let report = s.search_replace(vec![wrong]).unwrap();
-    assert_eq!(report.replaced, 0);
-    assert_eq!(report.skipped, 2);
-    assert!(!report.reasons.is_empty());
+    let report = serde_json::to_value(s.search_replace(vec![wrong]).unwrap()).unwrap();
+    assert_eq!(report["replaced"], 0);
+    assert_eq!(report["skipped"], 2);
+    assert_eq!(report["reasons"], serde_json::json!(["changed"]));
     assert_eq!(s.blocks(0).unwrap()[0].text, "Hello world");
     assert!(!s.undo());
 }
