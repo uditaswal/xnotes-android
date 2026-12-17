@@ -8,14 +8,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.assertExists
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.xnotes.core.template.TemplateKind
-import com.xnotes.core.template.TemplateStarter
 import com.xnotes.platform.AppStorageDocumentsProvider
 import com.xnotes.platform.TemplateLibrary
 import com.xnotes.settings.LiveSettings
@@ -50,17 +50,17 @@ class CustomTemplateDeviceTest {
                 compose.onNodeWithText(label(R.string.new_note_menu)).performClick()
                 compose.onNodeWithContentDescription(label(R.string.add_template)).performClick()
                 compose.onNodeWithText(label(R.string.template_create_custom)).performClick()
-                compose.onNodeWithText(label(R.string.template_choose_starter)).performClick()
-                compose.onNodeWithText(label(R.string.template_pattern_grid)).performClick()
-                val json = TemplateStarter.json(TemplateKind.PAGE, TemplateStarter.Pattern.GRID).replace("My template", name)
-                compose.onNodeWithTag("custom-template-source").performTextReplacement(json)
-                compose.onNodeWithText(label(R.string.save)).performClick()
+                compose.onNodeWithText(label(R.string.template_pattern_grid)).performScrollTo().performClick()
+                compose.onNode(hasSetTextAction()).performTextReplacement(name)
+                compose.onNodeWithText(label(R.string.template_visual_cream)).performScrollTo().performClick()
+                compose.onNodeWithText(label(R.string.save)).performScrollTo().performClick()
                 compose.waitUntil(15_000) { TemplateLibrary.all().any { it.template.name == name } }
                 compose.waitUntil(10_000) { compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText(name).performTouchInput { longClick() }
                 compose.onNodeWithText(label(R.string.template_edit_copy)).performClick()
+                compose.onNodeWithText(label(R.string.template_show_source)).performScrollTo().performClick()
                 compose.onNodeWithTag("custom-template-source").assertExists()
-                compose.onNodeWithText(label(R.string.cancel)).performClick()
+                compose.onNodeWithText(label(R.string.cancel)).performScrollTo().performClick()
             }
         } finally {
             TemplateLibrary.all().filter { it.template.name == name }.forEach { TemplateLibrary.remove(it.key) }
