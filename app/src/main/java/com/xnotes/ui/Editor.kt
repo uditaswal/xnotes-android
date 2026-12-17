@@ -11435,6 +11435,21 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }
 
+    /** Save a custom template as a new library entry. Notes using the original keep their copy. */
+    fun saveCustomTemplate(text: String, source: TemplateLibrary.Entry?, onResult: (String?) -> Unit) {
+        autosaveScope.launch {
+            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { TemplateLibrary.saveEdited(text, source) }
+            }
+            result.onSuccess {
+                TemplateLibraryUi.version++
+                adoptedTemplate = it.key
+                message = appContext.getString(R.string.template_imported, it.template.name)
+                onResult(null)
+            }.onFailure { onResult(it.message ?: appContext.getString(R.string.err_import_template, "")) }
+        }
+    }
+
     /** Forget an imported template. Notes that use it keep drawing it from their own copy. */
     fun removeTemplate(key: String) {
         autosaveScope.launch {

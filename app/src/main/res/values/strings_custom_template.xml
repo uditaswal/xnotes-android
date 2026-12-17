@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="template_create_custom">Create custom template</string>
+    <string name="template_edit_copy">Edit template copy</string>
+    <string name="template_editor_help">Edit the template JSON and its name. Saving adds a library copy. Existing notes keep their original template.</string>
+    <string name="template_choose_starter">Choose a starter</string>
+    <string name="template_starter_help">Choosing a starter replaces the source below.</string>
+    <string name="template_pattern_blank">Blank</string>
+    <string name="template_pattern_ruled">Ruled</string>
+    <string name="template_pattern_grid">Grid</string>
+    <string name="template_pattern_dots">Dots</string>
+    <string name="template_source">Template source</string>
+    <string name="template_valid_name">Ready to save · %1$s</string>
+    <string name="template_invalid_source">Enter valid template JSON with a version and items.</string>
+</resources>

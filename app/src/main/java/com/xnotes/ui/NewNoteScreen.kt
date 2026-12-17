@@ -242,6 +242,20 @@ internal fun NewNoteScreen(
         var face by remember { mutableStateOf(if (coverOnly) Face.COVER else Face.PAGES) }
         // Generate using AI takes the gallery's place; the note keeps showing the face it styles.
         var aiOpen by remember { mutableStateOf(false) }
+        var templateEditorOpen by remember { mutableStateOf(false) }
+        var templateSource by remember { mutableStateOf<TemplateLibrary.Entry?>(null) }
+        fun editTemplate(source: TemplateLibrary.Entry?) {
+            templateSource = source
+            templateEditorOpen = true
+        }
+        if (templateEditorOpen) {
+            CustomTemplateEditor(
+                kind = templateSource?.template?.kind ?: if (face == Face.COVER) TemplateKind.COVER else TemplateKind.PAGE,
+                source = templateSource,
+                onDismiss = { templateEditorOpen = false },
+                onSave = editor::saveCustomTemplate,
+            )
+        }
         var customOpen by remember { mutableStateOf(false) }
         var tag by remember { mutableStateOf<String?>(null) }
 
@@ -620,6 +634,7 @@ internal fun NewNoteScreen(
                     RoundButton(XnotesIcons.plus, stringResource(R.string.add_template), 40.dp) { open = true }
                     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                         val kind = if (face == Face.COVER) TemplateKind.COVER else TemplateKind.PAGE
+                        MenuItem(stringResource(R.string.template_create_custom), XnotesIcons.edit) { open = false; editTemplate(null) }
                         MenuItem(stringResource(R.string.import_template_file), XnotesIcons.importDoc) { open = false; onImportTemplate() }
                         MenuItem(stringResource(if (kind == TemplateKind.COVER) R.string.cover_from_image else R.string.page_from_image), XnotesIcons.image) {
                             open = false
@@ -640,14 +655,14 @@ internal fun NewNoteScreen(
         }
 
         @Composable
-        fun Tile(label: String, selected: Boolean, onClick: () -> Unit, onRemove: (() -> Unit)?, framed: Boolean = true, thumb: @Composable (Dp, Dp) -> Unit) {
+        fun Tile(label: String, selected: Boolean, onClick: () -> Unit, onRemove: (() -> Unit)?, framed: Boolean = true, onEdit: (() -> Unit)? = null, thumb: @Composable (Dp, Dp) -> Unit) {
             var menu by remember { mutableStateOf(false) }
             Column(
                 Modifier
                     .fillMaxWidth()
                     .clip(MaterialTheme.shapes.extraSmall)
                     .semantics { this.selected = selected }
-                    .combinedClickable(onClick = onClick, onLongClick = onRemove?.let { { menu = true } }),
+                    .combinedClickable(onClick = onClick, onLongClick = if (onRemove != null || onEdit != null) ({ menu = true }) else null),
             ) {
                 // The ring sits outside the picture, so the picture keeps one size and is never drawn again for a pick.
                 Box(Modifier.fillMaxWidth().border(2.dp, if (selected) accent else Color.Transparent, RoundedCornerShape(7.dp)).padding(5.dp)) {
@@ -671,7 +686,8 @@ internal fun NewNoteScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    MenuItem(stringResource(R.string.remove_template), XnotesIcons.trash, danger = true, onClick = { menu = false; onRemove?.invoke() })
+                    if (onEdit != null) MenuItem(stringResource(R.string.template_edit_copy), XnotesIcons.edit, onClick = { menu = false; onEdit() })
+                    if (onRemove != null) MenuItem(stringResource(R.string.remove_template), XnotesIcons.trash, danger = true, onClick = { menu = false; onRemove() })
                 }
             }
         }
@@ -700,7 +716,7 @@ internal fun NewNoteScreen(
                 if (tag == null && recentPages.isNotEmpty()) {
                     heading(sRecent)
                     items(recentPages, key = { "recent-" + it.key }) { e ->
-                        Tile(e.template.name, pageKey == e.key, { pickPage(e.key) }, null) { w, h -> PageThumb(e, w, h) }
+                        Tile(e.template.name, pageKey == e.key, { pickPage(e.key) }, null, onEdit = { editTemplate(e) }) { w, h -> PageThumb(e, w, h) }
                     }
                     heading(sAllTemplates)
                 }
@@ -708,7 +724,7 @@ internal fun NewNoteScreen(
                     Tile(sNone, pageKey == PageTemplates.NONE, { pickPage(PageTemplates.NONE) }, null) { w, h -> Thumb(null, PageTemplates.NONE, TemplateSettings(), look.paper, w, h, keep = true) }
                 }
                 items(listed, key = { it.key }) { e ->
-                    Tile(e.template.name, pageKey == e.key, { pickPage(e.key) }, null) { w, h -> PageThumb(e, w, h) }
+                    Tile(e.template.name, pageKey == e.key, { pickPage(e.key) }, null, onEdit = { editTemplate(e) }) { w, h -> PageThumb(e, w, h) }
                 }
                 if (imported.isNotEmpty()) {
                     heading(sImported)
@@ -716,7 +732,7 @@ internal fun NewNoteScreen(
                         Tile(e.template.name, pageKey == e.key, { pickPage(e.key) }, {
                             editor.removeTemplate(e.key)
                             if (pageKey == e.key) pickPage(PageTemplates.NONE)
-                        }) { w, h -> PageThumb(e, w, h) }
+                        }, onEdit = { editTemplate(e) }) { w, h -> PageThumb(e, w, h) }
                     }
                 }
             } else {
@@ -728,7 +744,7 @@ internal fun NewNoteScreen(
                     Tile(sNone, !hasCover, { coverOn = false; face = Face.COVER }, null, framed = false) { w, h -> Dashed(w, h) {} }
                 }
                 items(bundled, key = { it.key }) { e ->
-                    Tile(e.template.name, hasCover && coverKey == e.key, { pickCover(e.key) }, null) { w, h -> CoverThumb(e, w, h) }
+                    Tile(e.template.name, hasCover && coverKey == e.key, { pickCover(e.key) }, null, onEdit = { editTemplate(e) }) { w, h -> CoverThumb(e, w, h) }
                 }
                 if (imported.isNotEmpty()) {
                     heading(sImported)
@@ -736,7 +752,7 @@ internal fun NewNoteScreen(
                         Tile(e.template.name, hasCover && coverKey == e.key, { pickCover(e.key) }, {
                             editor.removeTemplate(e.key)
                             if (coverKey == e.key) coverOn = false
-                        }) { w, h -> CoverThumb(e, w, h) }
+                        }, onEdit = { editTemplate(e) }) { w, h -> CoverThumb(e, w, h) }
                     }
                 }
             }

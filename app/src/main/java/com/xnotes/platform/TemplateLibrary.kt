@@ -233,6 +233,20 @@ object TemplateLibrary {
         }
     }
 
+    /** Save an edited copy, retaining pictures when the source is a package. IO. */
+    fun saveEdited(text: String, source: Entry?): Entry {
+        TemplateReader.read(text)
+        val packageFile = source?.file ?: return importText(text)
+        val dir = cacheDir ?: throw TemplateFormatException("template storage is unavailable")
+        val tmp = File.createTempFile("edit", EXT, dir)
+        try {
+            TemplatePackage.replaceJson(packageFile, tmp, text)
+            return import(tmp, null)
+        } finally {
+            tmp.delete()
+        }
+    }
+
     fun remove(key: String) {
         synchronized(lock) {
             val e = imported[key] ?: return

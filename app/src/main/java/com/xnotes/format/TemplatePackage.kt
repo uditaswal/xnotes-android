@@ -93,6 +93,42 @@ object TemplatePackage {
         }
     }
 
+    /** Copy a package with new JSON while retaining its pictures. The output must be a different file. */
+    fun replaceJson(source: File, out: File, json: String) {
+        if (source.canonicalFile == out.canonicalFile) throw TemplateFormatException("choose a different output file")
+        val bytes = json.toByteArray(Charsets.UTF_8)
+        if (bytes.size > TemplateReader.MAX_BYTES) throw TemplateFormatException("template is larger than 1 MiB")
+        if (source.length() > MAX_BYTES) throw TemplateFormatException("template package is larger than 16 MiB")
+        ZipFile(source).use { zip ->
+            ZipOutputStream(FileOutputStream(out)).use { output ->
+                output.putNextEntry(ZipEntry(JSON_ENTRY))
+                output.write(bytes)
+                output.closeEntry()
+                var total = bytes.size.toLong()
+                val entries = zip.entries()
+                val buffer = ByteArray(64 * 1024)
+                var count = 0
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (++count > 1000) throw TemplateFormatException("too many package entries")
+                    if (entry.isDirectory || entry.name == JSON_ENTRY) continue
+                    if (!validSrc(entry.name)) throw TemplateFormatException("invalid package path")
+                    output.putNextEntry(ZipEntry(entry.name))
+                    zip.getInputStream(entry).use { input ->
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_BYTES) throw TemplateFormatException("template package is larger than 16 MiB")
+                            output.write(buffer, 0, n)
+                        }
+                    }
+                    output.closeEntry()
+                }
+            }
+        }
+    }
+
     private fun readAtMost(input: InputStream, limit: Int): ByteArray? {
         val out = java.io.ByteArrayOutputStream()
         val buf = ByteArray(16 * 1024)

@@ -7,6 +7,7 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,41 +117,57 @@ internal fun AiTemplateTab(coversOnly: Boolean, wide: Boolean, onImport: () -> U
         Text(stringResource(R.string.ai_intro), color = dim, fontSize = 14.sp, lineHeight = 20.sp)
 
         Step(1, stringResource(R.string.ai_step_copy)) {
-            Row(
-                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(card).padding(start = 16.dp, top = 14.dp, end = 10.dp, bottom = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Icon(XnotesIcons.file, null, tint = accent, modifier = Modifier.size(28.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.ai_guide_name), color = text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        guide?.let { Text(stringResource(R.string.ai_guide_size, (it.size + 512) / 1024), color = dim, fontSize = 12.sp) }
+            BoxWithConstraints(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(card).padding(14.dp)) {
+                val compact = maxWidth < 420.dp
+                @Composable
+                fun GuideInfo() {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(XnotesIcons.file, null, tint = accent, modifier = Modifier.size(28.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(stringResource(R.string.ai_guide_name), color = text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            guide?.let { Text(stringResource(R.string.ai_guide_size, (it.size + 512) / 1024), color = dim, fontSize = 12.sp) }
+                            Text(stringResource(R.string.ai_guide_about), color = dim, fontSize = 12.sp, lineHeight = 17.sp)
+                        }
                     }
-                    Text(stringResource(R.string.ai_guide_about), color = dim, fontSize = 12.sp, lineHeight = 17.sp)
                 }
-                val shareLabel = stringResource(R.string.share)
-                IconButton(
-                    onClick = {
-                        val g = guide ?: return@IconButton
-                        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, String(g, Charsets.UTF_8))
-                        runCatching { context.startActivity(Intent.createChooser(send, null)) }
-                    },
-                    enabled = guide != null,
-                ) { Icon(XnotesIcons.share, shareLabel, tint = dim) }
-                val done = copied == GUIDE
-                FilledTonalButton(
-                    onClick = { guide?.let { copy(GUIDE, String(it, Charsets.UTF_8)) } },
-                    shape = MaterialTheme.shapes.medium,
-                    enabled = guide != null,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = palette.selectionBackground.toComposeColor(),
-                        contentColor = palette.selectionForeground.toComposeColor(),
-                    ),
-                ) {
-                    Icon(if (done) XnotesIcons.check else XnotesIcons.copy, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(stringResource(if (done) R.string.copied else R.string.copy), fontWeight = FontWeight.Medium)
+                @Composable
+                fun GuideActions() {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val shareLabel = stringResource(R.string.share)
+                        IconButton(
+                            onClick = {
+                                val g = guide ?: return@IconButton
+                                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, String(g, Charsets.UTF_8))
+                                runCatching { context.startActivity(Intent.createChooser(send, null)) }
+                            },
+                            enabled = guide != null,
+                        ) { Icon(XnotesIcons.share, shareLabel, tint = dim) }
+                        val done = copied == GUIDE
+                        FilledTonalButton(
+                            onClick = { guide?.let { copy(GUIDE, String(it, Charsets.UTF_8)) } },
+                            shape = MaterialTheme.shapes.medium,
+                            enabled = guide != null,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = palette.selectionBackground.toComposeColor(),
+                                contentColor = palette.selectionForeground.toComposeColor(),
+                            ),
+                        ) {
+                            Icon(if (done) XnotesIcons.check else XnotesIcons.copy, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.size(8.dp))
+                            Text(stringResource(if (done) R.string.copied else R.string.copy), fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+                if (compact) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GuideInfo()
+                        GuideActions()
+                    }
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.weight(1f)) { GuideInfo() }
+                        GuideActions()
+                    }
                 }
             }
         }
