@@ -19,6 +19,8 @@ class ToolbarNavigationReachabilityTest {
             assertTrue(Reachability.mentions("TrayBar.kt", control))
         }
         assertTrue(Reachability.mentions("TrayBar.kt", "onClick = { onAction(item) }"))
+        assertTrue(Reachability.mentions("TrayBar.kt", "activate(it, acknowledgeFinished = false)"))
+        assertTrue(Reachability.mentions("TrayBar.kt", "Text(overflowTrayLabel(tray, item))"))
     }
 
     @Test fun allToolbarSurfacesUseTheMarkerIcon() {

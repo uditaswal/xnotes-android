@@ -20,6 +20,7 @@ import com.xnotes.core.readaloud.SpeechVoice
 import com.xnotes.platform.AppStorageDocumentsProvider
 import com.xnotes.settings.LiveSettings
 import com.xnotes.settings.SettingsRepository
+import com.xnotes.ui.Editor
 import com.xnotes.ui.ReadAloud
 import java.io.File
 import java.util.UUID
@@ -74,7 +75,7 @@ class ReadAloudDeviceTest {
         val oldFactory = ReadAloud.engineFactory
         ReadAloud.engineFactory = { engine }
         try {
-            ActivityScenario.launch(EditorActivity::class.java).use {
+            ActivityScenario.launch(EditorActivity::class.java).use { scenario ->
                 compose.waitUntil(10_000) { compose.onAllNodesWithText("read-aloud").fetchSemanticsNodes().isNotEmpty() }
                 compose.onNodeWithText("read-aloud").performClick()
                 // Timer controls stay available while its top-bar cell is unpinned.
@@ -92,6 +93,19 @@ class ReadAloudDeviceTest {
                 compose.onNodeWithTag("tray-more").performClick()
                 compose.onNodeWithText(context.getString(R.string.tray_timer)).performScrollTo().performClick()
                 compose.onNodeWithText(context.getString(R.string.tray_pause)).assertExists()
+                compose.onNodeWithContentDescription(context.getString(R.string.reset)).performClick()
+
+                // Settle an unpinned timer without waiting several minutes. More reports that it
+                // finished and opens its controls so the user can reset it explicitly.
+                scenario.onActivity { activity ->
+                    val field = EditorActivity::class.java.getDeclaredField("editor").apply { isAccessible = true }
+                    val tray = (field.get(activity) as Editor).tray
+                    tray.startTimer()
+                    tray.tick(tray.timer.span.endsAt)
+                }
+                compose.onNodeWithTag("tray-more").performClick()
+                val finishedTimer = context.getString(R.string.tray_went_off, context.getString(R.string.tray_timer))
+                compose.onNodeWithText(finishedTimer).performScrollTo().performClick()
                 compose.onNodeWithContentDescription(context.getString(R.string.reset)).performClick()
 
                 compose.onNodeWithTag("tray-more").performClick()

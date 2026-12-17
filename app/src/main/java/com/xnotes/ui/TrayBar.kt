@@ -107,13 +107,13 @@ internal fun TrayCells(editor: Editor) {
     var more by remember { mutableStateOf(false) }
     var customize by remember { mutableStateOf(false) }
 
-    fun activate(item: TrayItem) {
+    fun activate(item: TrayItem, acknowledgeFinished: Boolean = true) {
         more = false
         customize = false
         open = null
         when (item) {
-            TrayItem.TIMER -> if (tray.timer.run == Run.DONE) tray.resetTimer() else open = item
-            TrayItem.POMODORO -> if (tray.pomodoro.run == Run.DONE) tray.acknowledgePomodoro() else open = item
+            TrayItem.TIMER -> if (acknowledgeFinished && tray.timer.run == Run.DONE) tray.resetTimer() else open = item
+            TrayItem.POMODORO -> if (acknowledgeFinished && tray.pomodoro.run == Run.DONE) tray.acknowledgePomodoro() else open = item
             TrayItem.STOPWATCH, TrayItem.CLOCK -> open = item
             TrayItem.HIDE_TOOLBAR -> tray.toggleToolbar()
             TrayItem.FILES -> if (editor.browseRoot == null) editor.say(noFolder) else tray.filesOpen = !tray.filesOpen
@@ -148,7 +148,7 @@ internal fun TrayCells(editor: Editor) {
             onDismiss = { more = false; customize = false },
             onCustomize = { customize = true },
             onCustomizeBack = { customize = false },
-            onAction = ::activate,
+            onAction = { activate(it, acknowledgeFinished = false) },
             onCloseAction = { open = null },
         )
     }
@@ -427,7 +427,7 @@ private fun MoreCell(
             } else {
                 for (item in TrayItem.unpinned(tray.items)) {
                     DropdownMenuItem(
-                        text = { Text(trayLabel(item)) },
+                        text = { Text(overflowTrayLabel(tray, item)) },
                         onClick = { onAction(item) },
                         leadingIcon = { Icon(trayIcon(item), contentDescription = null, modifier = Modifier.size(18.dp)) },
                     )
@@ -454,6 +454,17 @@ private fun MoreCell(
     }) {
         Icon(XnotesIcons.more, contentDescription = null, tint = (if (more) palette.text else palette.textDim).toComposeColor(), modifier = Modifier.size(16.dp))
     }
+}
+
+@Composable
+private fun overflowTrayLabel(tray: Tray, item: TrayItem): String {
+    val label = trayLabel(item)
+    val finished = when (item) {
+        TrayItem.TIMER -> tray.timer.run == Run.DONE
+        TrayItem.POMODORO -> tray.pomodoro.run == Run.DONE
+        else -> false
+    }
+    return if (finished) stringResource(R.string.tray_went_off, label) else label
 }
 
 @Composable
@@ -636,7 +647,9 @@ private fun PomodoroPopover(tray: Tray) {
             Run.DONE -> R.string.tray_skip
         }
         TallButton(stringResource(main), Modifier.weight(1f), main = true) { tray.togglePomodoro() }
-        TallButton(stringResource(R.string.tray_skip), enabled = p.run != Run.IDLE) { tray.skipPomodoro() }
+        if (p.run != Run.DONE) {
+            TallButton(stringResource(R.string.tray_skip), enabled = p.run != Run.IDLE) { tray.skipPomodoro() }
+        }
         ResetButton { tray.resetPomodoro() }
     }
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(panelColors().card).padding(vertical = 4.dp)) {
