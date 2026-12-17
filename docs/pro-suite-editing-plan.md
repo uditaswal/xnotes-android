@@ -15,6 +15,23 @@ Use local topic branches from `feat/pro-suite`. Commit each reviewed change. Lan
 
 Before delivery, audit each tap path and check local commits, resource references, and workflow syntax. A later authorized build should run both flavor unit suites and assemble the Full APK before device verification.
 
+## Verification before the next APK
+
+The integrated changes are on the local `feat/pro-suite-next` branch. Use that
+revision or a later `feat/pro-suite` revision that includes it for the next
+authorized build. The branch name and commit are shown on the GitHub Actions run.
+
+- The standalone Kotlin/JVM runner passed 174 source reachability tests. The OCR
+  model-file check was skipped because its optional files are absent locally.
+  The run covers production entry points for the new controls.
+- A local simulation verified the CI staging script for consecutive runs and a
+  rerun. It also verified that staging rejects a Full APK missing Internet
+  permission and a Foss APK with that permission. A real run must still inspect
+  the actual APKs.
+- The workflow builds both variants and uploads the app separately from its UI
+  test APK. Use the `xnotes-full` artifact for the handwriting checks below.
+  The older Foss APK cannot verify the download or offline conversion.
+
 ## Device checks for the next authorized build
 
 - **Handwriting model** — install the Full APK, open Preferences → Input → Google handwriting recognition, download the English (US) model over Wi-Fi, then disconnect and use Lasso → Convert to text on a handwritten note.
