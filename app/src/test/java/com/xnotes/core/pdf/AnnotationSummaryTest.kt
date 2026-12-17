@@ -196,6 +196,17 @@ class AnnotationSummaryTest {
         assertEquals(updated, AnnotationSummary.write(updated, listOf(entry), "Case.pdf", "T"))
     }
 
+    @Test fun aNewSummarySectionGoesBeforeAnUnfinishedCodeBlock() {
+        val entry = Entry("a", Kind.UNDERLINE, 2, "Underline", "new extract")
+        val unfinished = "~~~markdown\n## Colour: Underline\nPersonal example in progress\n"
+        val options = Options(Group.COLOUR)
+        val updated = AnnotationSummary.write("# My note\n\n$unfinished", listOf(entry), "Case.pdf", "T", options)
+
+        assertTrue(updated.endsWith(unfinished))
+        assertTrue(updated.indexOf("> new extract") in 0 until updated.indexOf(unfinished))
+        assertEquals(updated, AnnotationSummary.write(updated, listOf(entry), "Case.pdf", "T", options))
+    }
+
     @Test fun textCannotBecomeALinkOfItsOwn() {
         val e = listOf(Entry("a", Kind.HIGHLIGHT, 1, "Yellow", "see [[Other]] now"))
         val text = AnnotationSummary.write(null, e, "Case.pdf", "T")

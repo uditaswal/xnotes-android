@@ -88,9 +88,11 @@ class AnnotationSummaryDeviceTest {
 
             // Changing the selection updates generated blocks and retains personal writing.
             val example = "````markdown\n## Page 1\n```\nMy own code example.\n````"
-            note.writeText(text.replace("## Page 1", "$example\n\n## Page 1") + "\nMy own analysis.\n")
+            val unfinished = "~~~markdown\n## Colour: Underline\nMy unfinished code example.\n"
+            note.writeText(text.replace("## Page 1", "$example\n\n## Page 1") + "\nMy own analysis.\n\n$unfinished")
             ui.onNodeWithContentDescription(ui.activity.getString(R.string.pdf_tools_title)).performClick()
             ui.onNodeWithText(ui.activity.getString(R.string.annotation_summary_tile)).performScrollTo().performClick()
+            ui.onNodeWithText(ui.activity.getString(R.string.annotation_summary_by_colour)).performScrollTo().performClick()
             ui.onNodeWithTag("summary-kind-HIGHLIGHT").performScrollTo().performClick()
             ui.onNodeWithTag("summary-marked-text").performScrollTo().performClick()
             ui.onNodeWithText(ui.activity.getString(R.string.annotation_summary_action)).performClick()
@@ -100,7 +102,8 @@ class AnnotationSummaryDeviceTest {
             }
             val filtered = note.readText()
             assertTrue(filtered, example in filtered)
-            assertTrue(filtered, "My annotation" in filtered)
+            assertTrue(filtered, filtered.endsWith(unfinished))
+            assertTrue(filtered, filtered.indexOf("My annotation") in 0 until filtered.indexOf(unfinished))
             assertTrue(filtered, "Underlined passage" !in filtered)
             assertTrue(filtered, "[[text3.pdf#page=1&mark=underlined|p. 1]]" in filtered)
 

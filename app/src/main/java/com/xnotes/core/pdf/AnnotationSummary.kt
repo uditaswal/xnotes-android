@@ -237,26 +237,34 @@ object AnnotationSummary {
 
     private val CODE_FENCE = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
 
+    private data class FenceScan(val visible: List<String?>, val openAt: Int?)
+
     /** Fences can be longer than three characters so their contents can include shorter fences. */
-    private fun outsideFences(lines: List<String>): List<String?> {
+    private fun scanFences(lines: List<String>): FenceScan {
         var fence: String? = null
-        return lines.map { line ->
+        var openAt: Int? = null
+        val visible = lines.mapIndexed { index, line ->
             val match = CODE_FENCE.matchEntire(line)
             val marker = match?.groupValues?.get(1)
             val tail = match?.groupValues?.get(2).orEmpty()
             val open = fence
             when {
                 open != null -> {
-                    if (marker != null && marker[0] == open[0] && marker.length >= open.length && tail.isBlank()) fence = null
+                    if (marker != null && marker[0] == open[0] && marker.length >= open.length && tail.isBlank()) {
+                        fence = null
+                        openAt = null
+                    }
                     null
                 }
                 marker != null && (marker[0] == '~' || '`' !in tail) -> {
                     fence = marker
+                    openAt = index
                     null
                 }
                 else -> line
             }
         }
+        return FenceScan(visible, openAt)
     }
 
     private fun spans(lines: List<String>, pdfName: String): List<Span> {
@@ -264,7 +272,7 @@ object AnnotationSummary {
         val found = mutableListOf<Span>()
         var heading: String? = null
         var start = 0
-        for ((index, line) in outsideFences(lines).withIndex()) {
+        for ((index, line) in scanFences(lines).visible.withIndex()) {
             if (line == null) {
                 start = index + 1
                 continue
@@ -314,16 +322,18 @@ object AnnotationSummary {
 
     private fun insert(lines: MutableList<String>, e: Entry, block: List<String>, group: Group, pdfName: String): MutableList<String> {
         val h = heading(e, group)
-        val visible = outsideFences(lines)
+        val (visible, openFence) = scanFences(lines)
         val at = visible.indexOfFirst { it?.trimEnd() == h }
         if (at < 0) {
             // A new section: before the first page after it when going by page, else at the end.
-            val before = if (group == Group.PAGE) {
+            val nextPage = if (group == Group.PAGE) {
                 visible.indices.firstOrNull { i ->
                     val number = visible[i]?.let(PAGE_HEADING::matchEntire)?.groupValues?.get(1)?.toIntOrNull()
                     number != null && number > e.page
                 }
             } else null
+            // An unfinished code block takes the rest of the note, including anything appended.
+            val before = nextPage ?: openFence
             val section = listOf(h, "") + block + ""
             if (before == null) {
                 while (lines.isNotEmpty() && lines.last().isBlank()) lines.removeAt(lines.lastIndex)
@@ -346,7 +356,7 @@ object AnnotationSummary {
     }
 
     private fun dropEmptySections(lines: MutableList<String>, previous: Set<String>): MutableList<String> {
-        val headings = outsideFences(lines).mapIndexedNotNull { i, line -> i.takeIf { line?.startsWith("#") == true } }
+        val headings = scanFences(lines).visible.mapIndexedNotNull { i, line -> i.takeIf { line?.startsWith("#") == true } }
         for ((index, start) in headings.withIndex().reversed()) {
             val heading = lines[start]
             if (heading !in previous || !MANAGED_HEADING.matches(heading)) continue
