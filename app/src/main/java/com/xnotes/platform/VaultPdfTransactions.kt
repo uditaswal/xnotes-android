@@ -1,0 +1,83 @@
+package com.xnotes.platform
+
+import android.content.Context
+import android.net.Uri
+import com.xnotes.core.crypt.DocumentFingerprint
+import com.xnotes.core.crypt.Vault
+import com.xnotes.core.crypt.VaultDocumentFormat
+import com.xnotes.core.crypt.VaultDocumentTransaction
+import com.xnotes.core.crypt.VaultTransactionContents
+import com.xnotes.core.crypt.VaultTransactionChoice
+import com.xnotes.core.crypt.VaultTransactionDocument
+import com.xnotes.core.crypt.VaultTransactionRecord
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+
+/**
+ * Private PDF recovery storage and SAF access. This service is not an entry point
+ * for locking PDFs until the editor and other consumers enforce vault policy.
+ */
+object VaultPdfTransactions {
+    private fun store(context: Context) = VaultDocumentTransaction(
+        File(context.applicationContext.noBackupFilesDir, "vault-pdf-transactions"),
+    )
+
+    private fun document(context: Context, uri: String): VaultTransactionDocument =
+        object : VaultTransactionDocument {
+            override val uri = uri
+            override val identity = PdfExports.keyOf(uri)
+            override fun read() = context.contentResolver.openInputStream(Uri.parse(uri))
+                ?: throw IOException("Cannot read the PDF.")
+            override fun replace() = context.contentResolver.openOutputStream(Uri.parse(uri), "wt")
+                ?: throw IOException("Cannot replace the PDF.")
+        }
+
+    /** Lists interrupted operations. An unreadable journal must block normal writes. */
+    fun pending(context: Context, uri: String): List<VaultTransactionRecord> =
+        PdfExports.locked(uri) {
+            store(context).pending().filter { it.identity == PdfExports.keyOf(uri) }
+        }
+
+    /** Fingerprints the complete source when opening it for editing. */
+    fun fingerprint(context: Context, uri: String, vault: Vault, format: VaultDocumentFormat): DocumentFingerprint =
+        PdfExports.locked(uri) { store(context).fingerprint(document(context, uri), vault, format) }
+
+    /** Replaces a PDF from plaintext using the fingerprint captured when it was opened. */
+    fun replace(
+        context: Context,
+        uri: String,
+        vault: Vault,
+        expectedOriginal: DocumentFingerprint,
+        originalFormat: VaultDocumentFormat,
+        replacementFormat: VaultDocumentFormat,
+        replacement: () -> InputStream,
+    ) = PdfExports.locked(uri) {
+        store(context).replace(
+            document(context, uri), vault, expectedOriginal, originalFormat, replacementFormat, replacement,
+        )
+    }
+
+    /** Classifies the current bytes without changing the provider. */
+    fun inspect(context: Context, record: VaultTransactionRecord): VaultTransactionContents =
+        PdfExports.locked(record.uri) { store(context).inspect(record, document(context, record.uri)) }
+
+    /** Reads the current bytes even if a failed write left an invalid vault envelope. */
+    fun currentFingerprint(context: Context, uri: String): DocumentFingerprint =
+        PdfExports.locked(uri) { store(context).currentFingerprint(document(context, uri)) }
+
+    /** Finishes a write that already reached the provider in full. */
+    fun finishIfWritten(context: Context, record: VaultTransactionRecord, vault: Vault): Boolean =
+        PdfExports.locked(record.uri) { store(context).finishIfWritten(record, document(context, record.uri), vault) }
+
+    /** Applies a user's recovery choice after checking the displayed provider fingerprint. */
+    fun recover(
+        context: Context,
+        record: VaultTransactionRecord,
+        vault: Vault,
+        choice: VaultTransactionChoice,
+        expectedCurrent: DocumentFingerprint,
+    ) = PdfExports.locked(record.uri) {
+        store(context).recover(record, document(context, record.uri), vault, choice, expectedCurrent)
+    }
+}
