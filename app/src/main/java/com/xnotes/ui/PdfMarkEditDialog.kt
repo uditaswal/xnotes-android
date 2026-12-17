@@ -36,7 +36,7 @@ internal fun PdfMarkEditDialog(editor: Editor, item: CanvasItem, deleting: Boole
     var format by remember(item) { mutableStateOf(original.format) }
     var opacity by remember(item) { mutableStateOf((original.opacity * 100).toInt().toString()) }
     var failed by remember(item) { mutableStateOf(false) }
-    val maxSize = if (original.kind == PdfBatchKind.TEXT_WATERMARK) 300.0 else 72.0
+    val maxSize = if (original.kind == PdfBatchKind.TEXT_WATERMARK) 120.0 else 72.0
     val points = size.toDoubleOrNull()?.takeIf { it in 6.0..maxSize }
     val start = first.toLongOrNull()?.takeIf { it in 0..(Long.MAX_VALUE - Int.MAX_VALUE) }
     val padding = digits.toIntOrNull()?.takeIf { it in 1..18 }
@@ -90,7 +90,9 @@ internal fun PdfMarkEditDialog(editor: Editor, item: CanvasItem, deleting: Boole
                 }
                 else -> DialogField(text, { text = it.take(160) }, label = stringResource(R.string.pdf_marks_custom_text))
             }
-            DialogField(size, { size = it }, label = stringResource(R.string.pdf_marks_size))
+            DialogField(size, { size = it }, label = stringResource(
+                if (original.kind == PdfBatchKind.TEXT_WATERMARK) R.string.pdf_marks_watermark_size else R.string.pdf_marks_size,
+            ))
             PdfMarkColor(colour) { colour = it }
             PdfPagesChoice(stringResource(R.string.underline), underline) { underline = !underline }
             if (original.kind == PdfBatchKind.TEXT_WATERMARK) {

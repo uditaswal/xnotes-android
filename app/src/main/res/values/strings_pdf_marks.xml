@@ -11,6 +11,7 @@
     <string name="pdf_marks_flat">Flat</string>
     <string name="pdf_marks_opacity">Opacity in percent (5–100)</string>
     <string name="pdf_marks_size">Font size in points (6–72)</string>
+    <string name="pdf_marks_watermark_size">Watermark size in percent (6–120, 100 fits most of the page)</string>
     <string name="pdf_marks_custom_text">Watermark text</string>
     <string name="pdf_marks_tokens_hint">Use {page}, {pages}, {date}, {file} and {bates}.</string>
     <string name="pdf_marks_format">Number format</string>

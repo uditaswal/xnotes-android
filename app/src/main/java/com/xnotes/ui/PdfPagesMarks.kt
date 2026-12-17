@@ -141,7 +141,7 @@ internal fun PdfPagesMarksDialog(editor: Editor, page: Page, kind: PdfMarkKind, 
     }
     val targets = selection.pages(pages.size)
     val valid = rangeValid && targets.isNotEmpty() && when (kind) {
-        PdfMarkKind.WATERMARK -> watermark != null && (useImage || watermarkSize.toDoubleOrNull()?.let { it in 6.0..300.0 } == true)
+        PdfMarkKind.WATERMARK -> watermark != null && (useImage || watermarkSize.toDoubleOrNull()?.let { it in 6.0..120.0 } == true)
         PdfMarkKind.HEADER_FOOTER -> pointSize != null && planned.isNotEmpty()
         PdfMarkKind.PAGE_NUMBERS -> pointSize != null && firstNumber != null
     }
@@ -248,7 +248,7 @@ internal fun PdfPagesMarksDialog(editor: Editor, page: Page, kind: PdfMarkKind, 
             PdfMarkColor(ink) { ink = it }
             PdfPagesChoice(stringResource(R.string.underline), underline) { underline = !underline }
             if (kind == PdfMarkKind.WATERMARK) {
-                DialogField(watermarkSize, { watermarkSize = it }, label = stringResource(R.string.pdf_marks_size))
+                DialogField(watermarkSize, { watermarkSize = it }, label = stringResource(R.string.pdf_marks_watermark_size))
             }
         }
         DialogField(range, { range = it }, label = stringResource(R.string.pdf_marks_range))
