@@ -10,9 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -33,8 +31,8 @@ import com.xnotes.R
 import com.xnotes.core.template.TemplateKind
 import com.xnotes.core.template.TemplateStarter
 import com.xnotes.format.TemplateReader
+import com.xnotes.format.TemplateVisualSource
 import com.xnotes.platform.TemplateLibrary
-import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 
@@ -49,13 +47,14 @@ internal fun CustomTemplateEditor(
     var json by remember(source?.key, kind) {
         mutableStateOf(source?.text ?: TemplateStarter.json(kind, TemplateStarter.Pattern.BLANK))
     }
-    var starterMenu by remember { mutableStateOf(false) }
+    var showSource by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var saveError by remember { mutableStateOf<String?>(null) }
     val parsed = remember(json) {
         if (json.toByteArray(Charsets.UTF_8).size > TemplateReader.MAX_BYTES) null
         else runCatching { TemplateReader.read(json) }.getOrNull()
     }
+    val visual = remember(json) { runCatching { TemplateVisualSource.read(json) }.getOrNull() }
     val palette = LocalPalette.current
     Dialog(
         onDismissRequest = { if (!busy) onDismiss() },
@@ -73,30 +72,19 @@ internal fun CustomTemplateEditor(
                 Text(stringResource(if (source == null) R.string.template_create_custom else R.string.template_edit_copy),
                     style = MaterialTheme.typography.titleLarge, color = palette.text.toComposeColor())
                 Text(stringResource(R.string.template_editor_help), color = palette.textDim.toComposeColor())
-                if (source == null) {
-                    androidx.compose.foundation.layout.Box {
-                        OutlinedButton(onClick = { starterMenu = true }, enabled = !busy) {
-                            Text(stringResource(R.string.template_choose_starter))
-                        }
-                        DropdownMenu(expanded = starterMenu, onDismissRequest = { starterMenu = false }) {
-                            for ((pattern, label) in listOf(
-                                TemplateStarter.Pattern.BLANK to R.string.template_pattern_blank,
-                                TemplateStarter.Pattern.RULED to R.string.template_pattern_ruled,
-                                TemplateStarter.Pattern.GRID to R.string.template_pattern_grid,
-                                TemplateStarter.Pattern.DOTS to R.string.template_pattern_dots,
-                            )) {
-                                MenuItem(stringResource(label), XnotesIcons.file) {
-                                    json = TemplateStarter.json(kind, pattern)
-                                    saveError = null
-                                    starterMenu = false
-                                }
-                            }
+                if (visual != null) {
+                    TemplateVisualControls(visual) { next ->
+                        if (!busy) {
+                            json = TemplateVisualSource.update(json, next)
+                            saveError = null
                         }
                     }
-                    Text(stringResource(R.string.template_starter_help), color = palette.textDim.toComposeColor(),
-                        style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedTextField(
+                SheetButton(
+                    stringResource(if (showSource) R.string.template_hide_source else R.string.template_show_source),
+                    Modifier.fillMaxWidth(),
+                ) { showSource = !showSource }
+                if (showSource || visual == null) OutlinedTextField(
                     value = json,
                     onValueChange = { if (it.length <= TemplateReader.MAX_BYTES) { json = it; saveError = null } },
                     modifier = Modifier.fillMaxWidth().testTag("custom-template-source"),
@@ -115,7 +103,7 @@ internal fun CustomTemplateEditor(
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss, enabled = !busy) { Text(stringResource(R.string.cancel)) }
-                    Button(enabled = parsed != null && !busy, onClick = {
+                    Button(enabled = parsed != null && visual?.name?.isNotBlank() == true && !busy, onClick = {
                         busy = true
                         onSave(json, source) { error ->
                             busy = false

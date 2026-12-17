@@ -2,7 +2,7 @@
 <resources>
     <string name="template_create_custom">Create custom template</string>
     <string name="template_edit_copy">Edit template copy</string>
-    <string name="template_editor_help">Edit the template JSON and its name. Saving adds a library copy. Existing notes keep their original template.</string>
+    <string name="template_editor_help">Choose paper settings or edit the source. Saving adds a library copy. Existing notes keep their original template.</string>
     <string name="template_choose_starter">Choose a starter</string>
     <string name="template_starter_help">Choosing a starter replaces the source below.</string>
     <string name="template_pattern_blank">Blank</string>
@@ -12,4 +12,24 @@
     <string name="template_source">Template source</string>
     <string name="template_valid_name">Ready to save · %1$s</string>
     <string name="template_invalid_source">Enter valid template JSON with a version and items.</string>
+    <string name="template_visual_name">Template name</string>
+    <string name="template_visual_kind">Use for</string>
+    <string name="template_visual_page">Pages</string>
+    <string name="template_visual_cover">Covers</string>
+    <string name="template_visual_paper">Paper colour</string>
+    <string name="template_visual_inherit">Use note colour</string>
+    <string name="template_visual_white">White</string>
+    <string name="template_visual_cream">Cream</string>
+    <string name="template_visual_blue">Blue</string>
+    <string name="template_visual_green">Green</string>
+    <string name="template_visual_pattern">Paper pattern</string>
+    <string name="template_visual_spacing">Spacing · %1$d mm</string>
+    <string name="template_visual_less">Decrease spacing</string>
+    <string name="template_visual_more">Increase spacing</string>
+    <string name="template_visual_ink">Ink</string>
+    <string name="template_visual_accent">Accent</string>
+    <string name="template_visual_preview">Paper preview</string>
+    <string name="template_visual_help">Paper and pattern appear beneath existing artwork.</string>
+    <string name="template_show_source">Show advanced source</string>
+    <string name="template_hide_source">Hide advanced source</string>
 </resources>
