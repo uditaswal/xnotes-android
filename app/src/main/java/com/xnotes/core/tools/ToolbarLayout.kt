@@ -204,6 +204,21 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
             listOf(ToolbarItem.UNDO, ToolbarItem.REDO),
         )
 
+        /**
+         * The app used to save even untouched defaults. Move the Highlighter on those saved bars
+         * while leaving custom orders and visibility alone. Missing items have already been added.
+         */
+        fun migratePreviousDefault(layout: ToolbarLayout, default: ToolbarLayout): ToolbarLayout {
+            val previousPens = ToolbarSection(listOf(
+                ToolbarItem.PEN, ToolbarItem.DASHED, ToolbarItem.CALLIGRAPHY, ToolbarItem.SPEED,
+                ToolbarItem.TAPER, ToolbarItem.HIGHLIGHTER, ToolbarItem.ERASER,
+            ).map { ToolbarEntry(it) })
+            val previous = default.sections.map { section ->
+                if (section.entries.firstOrNull()?.item == ToolbarItem.PEN) previousPens else section
+            }
+            return if (layout.sections == previous) default else layout
+        }
+
         private fun of(vararg groups: List<ToolbarItem>): ToolbarLayout =
             ToolbarLayout(groups.map { g -> ToolbarSection(g.map { ToolbarEntry(it) }) })
 

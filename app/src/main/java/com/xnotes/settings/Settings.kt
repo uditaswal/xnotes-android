@@ -551,7 +551,7 @@ data class Settings(
                 }
                 secArr.put(entryArr)
             }
-            return JSONObject().put("sections", secArr)
+            return JSONObject().put("version", 1).put("sections", secArr)
         }
 
         private fun toolbarLayout(
@@ -571,7 +571,8 @@ data class Settings(
                 }
                 raw.add(entries)
             }
-            return ToolbarLayout.fromRaw(raw, among, fallback)
+            val layout = ToolbarLayout.fromRaw(raw, among, fallback)
+            return if (o.optInt("version") == 0) ToolbarLayout.migratePreviousDefault(layout, fallback) else layout
         }
     }
 }

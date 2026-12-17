@@ -456,6 +456,27 @@ class SettingsTest {
         assertEquals(custom, back.toolbarLayout)
     }
 
+    @Test fun upgradeMovesHighlighterOnSavedDefaultsOnly() {
+        val oldNote = ToolbarLayout.DEFAULT.moveItem(2, 1, 2, 6)
+        val oldCanvas = ToolbarLayout.CANVAS_DEFAULT.moveItem(1, 1, 1, 6)
+        fun previous(note: ToolbarLayout) = Settings(toolbarLayout = note, canvasToolbarLayout = oldCanvas)
+            .toJson().apply {
+                val noteBar = getJSONObject("toolbar_layout")
+                noteBar.remove("version")
+                noteBar.getJSONArray("sections").getJSONArray(1).remove(1) // no Bookmarks entry
+                getJSONObject("canvas_toolbar_layout").remove("version")
+            }
+
+        val upgraded = Settings.fromJson(previous(oldNote))
+        assertEquals(ToolbarLayout.DEFAULT, upgraded.toolbarLayout)
+        assertEquals(ToolbarLayout.CANVAS_DEFAULT, upgraded.canvasToolbarLayout)
+
+        val custom = oldNote.toggleVisible(2, 0)
+        assertEquals(custom, Settings.fromJson(previous(custom)).toolbarLayout)
+        // The old order is still a valid choice in the customizer after the upgrade.
+        assertEquals(oldNote, Settings.fromJson(Settings(toolbarLayout = oldNote).toJson()).toolbarLayout)
+    }
+
     @Test fun tapGesturesDefaultToNone() {
         val p = Preferences.fromJson(JSONObject())
         assertEquals("none", p.twoFingerTap)

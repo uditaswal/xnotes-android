@@ -23,6 +23,10 @@ class ToolbarNavigationReachabilityTest {
         assertTrue(Reachability.mentions("TrayBar.kt", "Text(overflowTrayLabel(tray, item))"))
     }
 
+    @Test fun restoredToolbarSettingsRunTheDefaultMigration() {
+        assertTrue(Reachability.mentions("com/xnotes/settings/Settings.kt", "ToolbarLayout.migratePreviousDefault(layout, fallback)"))
+    }
+
     @Test fun allToolbarSurfacesUseTheMarkerIcon() {
         for (file in listOf("Toolbar.kt", "InfiniteToolbar.kt", "ToolbarCustomizer.kt")) {
             assertTrue(Reachability.mentions(file, "R.drawable.ic_stroke_highlighter"))
