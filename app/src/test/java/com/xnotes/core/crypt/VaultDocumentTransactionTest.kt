@@ -99,6 +99,17 @@ class VaultDocumentTransactionTest {
         assertTrue(File(temporary.root, "transactions").listFiles()!!.isEmpty())
     }
 
+    @Test fun completedReplacementReturnsTheExactProviderRevision() {
+        val store = store()
+        val document = Document(vault.lock("original".toByteArray()))
+        val original = store.fingerprint(document, vault, sealed)
+        val revision = store.replace(document, vault, original, sealed, sealed) { "updated".byteInputStream() }
+        assertEquals(store.fingerprint(document, vault, sealed), revision)
+        assertArrayEquals("updated".toByteArray(), vault.unlock(document.bytes))
+        val next = store.replace(document, vault, revision, sealed, sealed) { "next".byteInputStream() }
+        assertEquals(store.fingerprint(document, vault, sealed), next)
+    }
+
     @Test fun failedWriteKeepsEncryptedStagesAndRequiresExplicitRecovery() {
         val store = store()
         val original = "confidential original content".toByteArray()

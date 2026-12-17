@@ -1,0 +1,62 @@
+package com.xnotes
+
+import android.provider.DocumentsContract
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.xnotes.core.crypt.Vault
+import com.xnotes.platform.AppStorageDocumentsProvider
+import com.xnotes.platform.VaultPdfDocument
+import com.xnotes.platform.VaultSession
+import java.io.File
+import java.util.UUID
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class VaultPdfDocumentDeviceTest {
+    @Test fun scopedSourceSavesSealedAndRejectsRevokedGeneration() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tree = AppStorageDocumentsProvider.treeUri(context)
+        val folder = File(AppStorageDocumentsProvider.rootDir(context), "pdf-session-${UUID.randomUUID()}").apply { mkdir() }
+        val original = TestDocs.fixture("text3.pdf").readBytes()
+        val updated = original + "\n% updated\n".toByteArray()
+        val key = ByteArray(32) { it.toByte() }
+        val target = File(folder, "Private.pdf").apply {
+            writeBytes(Vault.fromKey(key).use { it.lock(original) })
+        }
+        val uri = DocumentsContract.buildDocumentUriUsingTree(
+            tree, "${DocumentsContract.getTreeDocumentId(tree)}/${folder.name}/${target.name}",
+        ).toString()
+        try {
+            VaultSession.lock()
+            assertTrue(VaultSession.unlocked(tree.toString(), Vault.fromKey(key), VaultSession.ticket()))
+            VaultPdfDocument.open(context, uri).use { document ->
+                document.retainSource().use { source ->
+                    assertArrayEquals(original, source.source.readBytes())
+                    document.save { updated.inputStream() }
+                    assertArrayEquals(updated, Vault.fromKey(key).use { it.unlock(target.readBytes()) })
+                    assertFalse(target.readBytes().contentEquals(updated))
+                    VaultSession.lock()
+                    try {
+                        document.save { original.inputStream() }
+                        fail("A revoked session saved a PDF")
+                    } catch (_: IllegalStateException) {
+                    }
+                    try {
+                        source.source
+                        fail("A revoked lease exposed its source")
+                    } catch (_: IllegalStateException) {
+                    }
+                }
+            }
+        } finally {
+            VaultSession.lock()
+            folder.deleteRecursively()
+            key.fill(0)
+        }
+    }
+}

@@ -107,6 +107,7 @@ class VaultDocumentTransaction(private val directory: File) {
             save(record)
             writeStage(document, vault, record, VaultTransactionChoice.REPLACEMENT, original)
             complete(document, vault, record)
+            record.replacement
         } catch (e: Exception) {
             // A journal may already have been renamed even if syncing its directory failed.
             if (!journal(id).exists()) {
