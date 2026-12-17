@@ -116,7 +116,7 @@ fun Toolbar(
     ToolbarFrame(
         trailing = {
             if (!editor.openIsMarkdown) ActiveToolStatus(editor.tool) { editor.selectTool(Tool.PAN) }
-            if (editor.hasPdf) PdfToolsButton(editor)
+            if (editor.hasPdf || editor.canUseHandwrittenTools) PdfToolsButton(editor)
             onClosePane?.let {
                 ClosePaneButton(it)
                 BarEndGap()

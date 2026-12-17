@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="handwritten_tools_title">Document tools</string>
+    <string name="handwritten_tools_help">Marks are added to the editable note. PDF export creates a separate copy.</string>
+    <string name="handwritten_save_as">Save editable note as</string>
+    <string name="handwritten_compress_copy">Compress PDF copy</string>
+    <string name="handwritten_copy_help">Create a PDF copy of this note and choose its image quality. The editable note stays unchanged.</string>
+</resources>

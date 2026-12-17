@@ -3722,7 +3722,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     override fun selectedTextBox(): TextItem? = if (hasSelection) controller.selectedItems().singleOrNull() as? TextItem else null
 
     override fun selectedPdfMarkItem(): com.xnotes.core.model.CanvasItem? =
-        if (hasPdf && !readOnly && hasSelection) controller.selectedItems().singleOrNull()?.takeIf { !it.locked && it.pdfMark != null } else null
+        if (canUsePageMarks && !readOnly && hasSelection) controller.selectedItems().singleOrNull()?.takeIf { !it.locked && it.pdfMark != null } else null
 
     override fun editSelectedTextBox() {
         selectionMenu = null
@@ -9318,7 +9318,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         source: com.xnotes.core.legal.PdfMarkSource? = null,
     ): Boolean {
         val doc = state.document
-        if (!hasPdf || readOnly || labels.isEmpty()) return false
+        if (!canUsePageMarks || readOnly || labels.isEmpty()) return false
         val batchId = source?.let { java.util.UUID.randomUUID().toString() }
         val commands = labels.mapIndexed { sequence, (page, text) ->
             if (pageIndexOf(page) < 0) return false
@@ -9354,7 +9354,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         source: com.xnotes.core.legal.PdfMarkSource?,
     ): Boolean {
         val selectedTag = selected.pdfMark ?: return false
-        if (!hasPdf || readOnly || selected.locked) return false
+        if (!canUsePageMarks || readOnly || selected.locked) return false
         if (source != null && source.kind != selectedTag.source.kind) return false
         val pages = state.document.pages
         if (pages.none { page -> page.items.any { it === selected } }) return false
@@ -9446,7 +9446,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     internal fun placePdfMarkItems(
         build: (com.xnotes.core.pal.TextMeasurer, java.io.File) -> List<Pair<Page, com.xnotes.core.model.CanvasItem>>?,
     ): Boolean {
-        if (!hasPdf || readOnly) return false
+        if (!canUsePageMarks || readOnly) return false
         val items = build(textMeasurer, imageDir)?.takeIf { it.isNotEmpty() } ?: return false
         val command = CompositeCommand(items.map { (page, item) -> AddItem(page, item) })
         command.redo()

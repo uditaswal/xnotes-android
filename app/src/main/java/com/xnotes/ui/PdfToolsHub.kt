@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xnotes.R
 import com.xnotes.core.model.Page
+import com.xnotes.core.pdf.PdfCompressPreset
+import com.xnotes.platform.PdfProtection
 import com.xnotes.platform.PdfKit
 import com.xnotes.platform.PdfOcr
 import com.xnotes.ui.glass.glassHere
@@ -94,6 +96,11 @@ private enum class PdfTool(@StringRes val label: Int, val icon: ImageVector) {
     NOTE_BESIDE(R.string.source_split_tile, XnotesIcons.columns),
 }
 
+private val handwrittenTools = setOf(
+    PdfTool.SIGNATURE, PdfTool.STAMP, PdfTool.WATERMARK, PdfTool.PAGE_NUMBERS,
+    PdfTool.PASSWORD, PdfTool.COMPRESS, PdfTool.SAVE_AS, PdfTool.EXPORT,
+)
+
 private val pdfToolGroups = listOf(
     R.string.pdf_tools_edit_group to listOf(PdfTool.EDIT, PdfTool.REDACT, PdfTool.OCR, PdfTool.FORMS, PdfTool.READ),
     R.string.pdf_tools_pages_group to listOf(
@@ -119,7 +126,7 @@ internal fun Editor.openPdfToolsEditor(index: Int, redact: Boolean) {
 internal fun PdfToolsButton(editor: Editor) {
     ToolbarIcon(
         XnotesIcons.pdfTools,
-        stringResource(R.string.pdf_tools_title),
+        stringResource(if (editor.canUseHandwrittenTools) R.string.handwritten_tools_title else R.string.pdf_tools_title),
         active = editor.pdfToolsDocument === editor.state.document,
         enabled = !editor.readOnly,
     ) {
@@ -129,7 +136,10 @@ internal fun PdfToolsButton(editor: Editor) {
 
 @Composable
 internal fun PdfToolsOverlay(
-    editor: Editor, onSaveAs: (Editor) -> Unit, onExport: (Editor) -> Unit, onInsertPdf: (Int) -> Unit,
+    editor: Editor, onSaveAs: (Editor) -> Unit, onExport: (Editor) -> Unit,
+    onSaveEditable: (Editor) -> Unit,
+    onExportCopy: (Editor, PdfProtection?, PdfCompressPreset?) -> Unit,
+    onInsertPdf: (Int) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -166,7 +176,11 @@ internal fun PdfToolsOverlay(
         // Compress and Note beside work on a PDF file; a note with PDF pages offers them greyed.
         // Text recognition needs models this build may not carry; a tile that can only say no is left out.
         val canOcr = remember(context) { PdfOcr(context.applicationContext).available() }
-        PdfToolsSheet(canSplit = editor.pageCount > 1, isPdfFile = editor.openIsPdf, canOcr = canOcr, onDismiss = closeHub) { tool ->
+        PdfToolsSheet(
+            canSplit = editor.pageCount > 1, isPdfFile = editor.openIsPdf,
+            handwritten = editor.canUseHandwrittenTools, hasPdf = editor.hasPdf,
+            canOcr = canOcr, onDismiss = closeHub,
+        ) { tool ->
             val page = editor.currentPage ?: return@PdfToolsSheet
             ocrAll = false
             val index = editor.pageIndexOf(page)
@@ -175,7 +189,7 @@ internal fun PdfToolsOverlay(
             when (tool) {
                 PdfTool.IMPORT -> onInsertPdf(index)
                 PdfTool.READ -> ReadAloud.start(editor)
-                PdfTool.SAVE_AS -> onSaveAs(editor)
+                PdfTool.SAVE_AS -> if (editor.canUseHandwrittenTools) onSaveEditable(editor) else onSaveAs(editor)
                 PdfTool.EXPORT -> onExport(editor)
                 PdfTool.REORDER -> {
                     editor.sidePanelTab = SidePanelTab.PAGES
@@ -214,8 +228,12 @@ internal fun PdfToolsOverlay(
         PdfTool.WATERMARK -> PdfPagesMarksDialog(editor, page, PdfMarkKind.WATERMARK, dismiss)
         PdfTool.HEADER_FOOTER -> PdfPagesMarksDialog(editor, page, PdfMarkKind.HEADER_FOOTER, dismiss)
         PdfTool.PAGE_NUMBERS -> PdfPagesMarksDialog(editor, page, PdfMarkKind.PAGE_NUMBERS, dismiss)
-        PdfTool.PASSWORD -> PdfToolsPasswordDialog(editor, dismiss)
-        PdfTool.COMPRESS -> PdfCompressDialog(editor, dismiss)
+        PdfTool.PASSWORD -> if (editor.canUseHandwrittenTools) {
+            HandwrittenProtectDialog(dismiss) { protection -> onExportCopy(editor, protection, null) }
+        } else PdfToolsPasswordDialog(editor, dismiss)
+        PdfTool.COMPRESS -> if (editor.canUseHandwrittenTools) {
+            HandwrittenCompressDialog(dismiss) { preset -> onExportCopy(editor, null, preset) }
+        } else PdfCompressDialog(editor, dismiss)
         PdfTool.SUMMARY -> AnnotationSummaryDialog(editor, dismiss)
         PdfTool.NOTE_BESIDE -> SourceSplitDialog(editor, dismiss)
         PdfTool.IMPORT, PdfTool.REORDER, PdfTool.IMAGE, PdfTool.SAVE_AS, PdfTool.EXPORT, PdfTool.READ -> Unit
@@ -223,10 +241,13 @@ internal fun PdfToolsOverlay(
 }
 
 @Composable
-private fun PdfToolsSheet(canSplit: Boolean, isPdfFile: Boolean, canOcr: Boolean, onDismiss: () -> Unit, onChoose: (PdfTool) -> Unit) {
+private fun PdfToolsSheet(
+    canSplit: Boolean, isPdfFile: Boolean, handwritten: Boolean, hasPdf: Boolean,
+    canOcr: Boolean, onDismiss: () -> Unit, onChoose: (PdfTool) -> Unit,
+) {
     val palette = LocalPalette.current
     val shape = MaterialTheme.shapes.large
-    val title = stringResource(R.string.pdf_tools_title)
+    val title = stringResource(if (handwritten) R.string.handwritten_tools_title else R.string.pdf_tools_title)
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(
             Modifier.fillMaxSize()
@@ -262,11 +283,18 @@ private fun PdfToolsSheet(canSplit: Boolean, isPdfFile: Boolean, canOcr: Boolean
                     Icon(XnotesIcons.close, stringResource(R.string.tab_close), tint = palette.textDim.toComposeColor())
                 }
             }
+            if (handwritten) Text(
+                stringResource(R.string.handwritten_tools_help),
+                Modifier.padding(horizontal = 8.dp),
+                color = palette.textDim.toComposeColor(), fontSize = 13.sp,
+            )
             Column(
                 Modifier.testTag("pdf-tools-tiles").verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                for ((heading, items) in pdfToolGroups) {
+                for ((heading, group) in pdfToolGroups) {
+                    val items = group.filter { (!handwritten || hasPdf || it in handwrittenTools) && (canOcr || it != PdfTool.OCR) }
+                    if (items.isEmpty()) continue
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
                             stringResource(heading),
@@ -275,12 +303,13 @@ private fun PdfToolsSheet(canSplit: Boolean, isPdfFile: Boolean, canOcr: Boolean
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         )
-                        for (row in items.filter { canOcr || it != PdfTool.OCR }.chunked(columns)) {
+                        for (row in items.chunked(columns)) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 for (tool in row) {
                                     val enabled = (canSplit || tool != PdfTool.SPLIT) &&
-                                        (isPdfFile || (tool != PdfTool.COMPRESS && tool != PdfTool.NOTE_BESIDE))
-                                    PdfToolsTile(tool, enabled) { onChoose(tool) }
+                                        (isPdfFile || tool != PdfTool.NOTE_BESIDE) &&
+                                        (isPdfFile || handwritten || tool != PdfTool.COMPRESS)
+                                    PdfToolsTile(tool, enabled, handwritten) { onChoose(tool) }
                                 }
                                 repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                             }
@@ -293,7 +322,7 @@ private fun PdfToolsSheet(canSplit: Boolean, isPdfFile: Boolean, canOcr: Boolean
 }
 
 @Composable
-private fun RowScope.PdfToolsTile(tool: PdfTool, enabled: Boolean, onClick: () -> Unit) {
+private fun RowScope.PdfToolsTile(tool: PdfTool, enabled: Boolean, handwritten: Boolean, onClick: () -> Unit) {
     val palette = LocalPalette.current
     val shape = MaterialTheme.shapes.medium
     val textColor = (if (enabled) palette.text else palette.disabled).toComposeColor()
@@ -306,6 +335,6 @@ private fun RowScope.PdfToolsTile(tool: PdfTool, enabled: Boolean, onClick: () -
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(tool.icon, null, Modifier.size(18.dp), tint = textColor)
-        Text(stringResource(tool.label), color = textColor, fontSize = 13.sp, lineHeight = 17.sp)
+        Text(stringResource(if (handwritten && tool == PdfTool.SAVE_AS) R.string.handwritten_save_as else if (handwritten && tool == PdfTool.COMPRESS) R.string.handwritten_compress_copy else tool.label), color = textColor, fontSize = 13.sp, lineHeight = 17.sp)
     }
 }
