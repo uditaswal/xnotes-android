@@ -80,20 +80,15 @@ class PdfSelectionMenuDeviceTest {
         }
         ui.waitUntil(20_000) { ui.runOnIdle { editor.hasPdf && editor.pageCount == 3 } }
 
-        fun moreActions() {
-            ui.onNode(hasAnyAncestor(hasTestTag("pdf-selection-more")) and
-                hasContentDescription(activity.getString(R.string.more))).performClick()
-        }
-
         holdPdfText(editor)
-        moreActions()
-        ui.onNodeWithText(activity.getString(R.string.sticky_note_add)).performClick()
+        ui.onNodeWithContentDescription(activity.getString(R.string.comment_add)).assertIsDisplayed()
+        ui.onNodeWithContentDescription(activity.getString(R.string.insert_image_ellipsis)).assertIsDisplayed()
+        ui.onNodeWithContentDescription(activity.getString(R.string.sticky_note_add)).performClick()
         ui.waitUntil(20_000) { ui.onAllNodesWithContentDescription(activity.getString(R.string.sticky_collapse)).fetchSemanticsNodes().isNotEmpty() }
         ui.onNode(hasAnyAncestor(hasTestTag("sticky-card")) and
             hasContentDescription(activity.getString(R.string.copy))).performClick()
         holdPdfText(editor)
-        moreActions()
-        ui.onNodeWithText(activity.getString(R.string.paste_here)).performClick()
+        ui.onNodeWithContentDescription(activity.getString(R.string.paste_here)).performClick()
         ui.waitUntil(20_000) {
             ui.runOnIdle { editor.state.document.pages.sumOf { page -> page.items.count { it is StickyItem } } == 2 }
         }

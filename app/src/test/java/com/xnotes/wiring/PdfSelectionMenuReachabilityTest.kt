@@ -16,6 +16,11 @@ class PdfSelectionMenuReachabilityTest {
     }
     @Test fun selectionAndStickyActionsReachTheirEditors() {
         assertTrue(Reachability.mentions("CanvasMenus.kt", "editor.markPdfSelection(type, markColor)"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "for (row in quickRows)"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "PdfSelectionQuickAction.COMMENT ->"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "PdfSelectionQuickAction.PASTE ->"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "PdfSelectionQuickAction.INSERT_IMAGE ->"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "PdfSelectionQuickAction.STICKY ->"))
         assertTrue(Reachability.mentions("CanvasMenus.kt", "insertAtSelection(editor::pasteItemsAt)"))
         assertTrue(Reachability.mentions("CanvasMenus.kt", "insertAtSelection(editor::addStickyNoteAt)"))
         assertTrue(Reachability.mentions("CanvasMenus.kt", "insertAtSelection(onInsertImageAt)"))

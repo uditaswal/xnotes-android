@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import com.xnotes.R
 import com.xnotes.core.model.DrawStyle
+import com.xnotes.core.pdf.PdfSelectionQuickAction
+import com.xnotes.core.pdf.pdfSelectionQuickRows
 import com.xnotes.core.model.Rgba
 import com.xnotes.core.tools.ToolConversions
 import com.xnotes.ui.icons.XnotesIcons
@@ -761,9 +763,9 @@ fun FlowEditMenu(editor: Editor) {
 }
 
 /**
- * The PDF text selection's bar: Copy, the four marks (made in the active ink colour), and behind
- * the overflow the apps that act on selected text ("Translate", "Search" and the like). Never takes
- * focus; a canvas touch hides it until the selection, or the view under it, settles again.
+ * The PDF text selection bar keeps insertion actions beside the text and wraps them on narrow
+ * screens. Its overflow holds secondary actions. A canvas touch hides the bar until the selection
+ * or view settles again.
  */
 @Composable
 fun PdfSelectionMenu(editor: Editor, onInsertImageAt: (com.xnotes.core.geometry.Pt) -> Unit) {
@@ -777,7 +779,6 @@ fun PdfSelectionMenu(editor: Editor, onInsertImageAt: (com.xnotes.core.geometry.
     // A read-only note's text is copied or handed on, never marked.
     val marks = if (editor.readOnly) emptyList() else PDF_MARKS
 
-    val barHeightPx = with(density) { 48.dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     val margin = with(density) { 8.dp.toPx() }
     fun widthPx(icons: Int) = with(density) { (icons * 46 + 8).dp.toPx() }
@@ -785,7 +786,18 @@ fun PdfSelectionMenu(editor: Editor, onInsertImageAt: (com.xnotes.core.geometry.
     val slots = if (viewW > 0f) ((viewW - 2 * margin - widthPx(0)) / (widthPx(1) - widthPx(0))).toInt() else Int.MAX_VALUE
     val writable = !editor.readOnly
     val layout = com.xnotes.core.pdf.PdfSelectionBarLayout.fit(slots, marks.size, writable, actions.isNotEmpty() || writable)
-    val barWidthPx = widthPx(layout.iconCount(writable))
+    val quickRows = pdfSelectionQuickRows(
+        slots, writable, commentInline = layout.detailsInline,
+        hasItems = editor.hasClipboardItems && !editor.openIsMarkdown,
+        hasImage = writable && editor.clipboardHasImage, canAddSticky = editor.canAddSticky,
+    )
+    val barWidthPx = widthPx(maxOf(layout.iconCount(writable), quickRows.maxOfOrNull { it.size } ?: 0))
+    val barHeightPx = with(density) { (48 + 46 * quickRows.size).dp.toPx() }
+    fun insertAtSelection(action: (com.xnotes.core.geometry.Pt) -> Unit) {
+        val point = editor.pdfText.selectionEndContent() ?: return
+        editor.pdfText.clear()
+        action(point)
+    }
     // When pushed below the selection, also clear the teardrop handles hanging there.
     val handleClearance = with(density) { (2 * com.xnotes.canvas.TextHandles.RADIUS_DP).dp.toPx() }
     val centerX = ((rect.left + rect.right) / 2.0).toFloat()
@@ -799,116 +811,111 @@ fun PdfSelectionMenu(editor: Editor, onInsertImageAt: (com.xnotes.core.geometry.
     val barAbove = above > 0f
 
     CompositionLocalProvider(LocalTipSide provides tipSideFor(barAbove)) {
-        Row(
+        Column(
             modifier = Modifier
                 .offset(with(density) { xPx.toDp() }, with(density) { yPx.toDp() })
                 .floatingBar()
                 .padding(horizontal = BAR_END),
         ) {
-            if (layout.copyInline) {
-                ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
-            }
-            val readAloud = { editor.readAloudFromSelection(); editor.pdfText.clear(); editor.dismissPdfTextMenu() }
-            if (layout.detailsInline) {
-                ActionIcon(XnotesIcons.speaker, stringResource(R.string.read_aloud_from_here)) { readAloud() }
-                if (writable) ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) { editor.commentOnPdfSelection() }
-            }
-            if (layout.quoteInline) {
-                ActionIcon(XnotesIcons.quote, stringResource(R.string.source_split_quote)) { editor.quoteSelectionToNote() }
-            }
-            for ((type, icon, label) in marks.take(layout.inlineMarks)) {
-                ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type, markColor) }
-            }
-            if (layout.overflow) {
-                Box(Modifier.testTag("pdf-selection-more")) {
-                    ActionIcon(XnotesIcons.more, stringResource(R.string.more)) { overflowOpen = true }
-                    DropdownMenu(
-                        expanded = overflowOpen,
-                        onDismissRequest = { overflowOpen = false },
-                        properties = PopupProperties(focusable = false),
-                    ) {
-                        if (!layout.copyInline) {
-                            MenuItem(stringResource(R.string.copy), XnotesIcons.copy) {
-                                overflowOpen = false
-                                editor.copyPdfText()
-                            }
-                        }
-                        if (!layout.quoteInline) {
-                            MenuItem(stringResource(R.string.source_split_quote), XnotesIcons.quote) {
-                                overflowOpen = false
-                                editor.quoteSelectionToNote()
-                            }
-                        }
-                        for ((type, icon, label) in marks.drop(layout.inlineMarks)) {
-                            MenuItem(stringResource(label), icon) {
-                                overflowOpen = false
-                                editor.markPdfSelection(type, markColor)
-                            }
-                        }
-                        if (!layout.detailsInline) {
-                            MenuItem(stringResource(R.string.read_aloud_from_here), XnotesIcons.speaker, onClick = {
-                                overflowOpen = false
-                                readAloud()
-                            })
-                            if (!editor.readOnly) MenuItem(stringResource(R.string.comment_add), XnotesIcons.note, onClick = {
-                                overflowOpen = false
-                                editor.commentOnPdfSelection()
-                            })
-                        }
-                        if (writable) {
-                            MenuItem(stringResource(R.string.markup_colour), XnotesIcons.highlight) {
-                                overflowOpen = false
-                                colorsOpen = true
-                            }
-                            fun insertAtSelection(action: (com.xnotes.core.geometry.Pt) -> Unit) {
-                                overflowOpen = false
-                                val point = editor.pdfText.selectionEndContent() ?: return
-                                editor.pdfText.clear()
-                                action(point)
-                            }
-                            if (editor.hasClipboardItems && !editor.openIsMarkdown) {
-                                MenuItem(stringResource(R.string.paste_here), XnotesIcons.paste) {
-                                    insertAtSelection(editor::pasteItemsAt)
+            Row {
+                if (layout.copyInline) {
+                    ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
+                }
+                val readAloud = { editor.readAloudFromSelection(); editor.pdfText.clear(); editor.dismissPdfTextMenu() }
+                if (layout.detailsInline) {
+                    ActionIcon(XnotesIcons.speaker, stringResource(R.string.read_aloud_from_here)) { readAloud() }
+                    if (writable) ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) { editor.commentOnPdfSelection() }
+                }
+                if (layout.quoteInline) {
+                    ActionIcon(XnotesIcons.quote, stringResource(R.string.source_split_quote)) { editor.quoteSelectionToNote() }
+                }
+                for ((type, icon, label) in marks.take(layout.inlineMarks)) {
+                    ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type, markColor) }
+                }
+                if (layout.overflow) {
+                    Box(Modifier.testTag("pdf-selection-more")) {
+                        ActionIcon(XnotesIcons.more, stringResource(R.string.more)) { overflowOpen = true }
+                        DropdownMenu(
+                            expanded = overflowOpen,
+                            onDismissRequest = { overflowOpen = false },
+                            properties = PopupProperties(focusable = false),
+                        ) {
+                            if (!layout.copyInline) {
+                                MenuItem(stringResource(R.string.copy), XnotesIcons.copy) {
+                                    overflowOpen = false
+                                    editor.copyPdfText()
                                 }
                             }
-                            if (editor.clipboardHasImage) {
-                                MenuItem(stringResource(R.string.paste_image), XnotesIcons.image) {
-                                    insertAtSelection(editor::pasteClipboardImageAt)
+                            if (!layout.quoteInline) {
+                                MenuItem(stringResource(R.string.source_split_quote), XnotesIcons.quote) {
+                                    overflowOpen = false
+                                    editor.quoteSelectionToNote()
                                 }
                             }
-                            MenuItem(stringResource(R.string.insert_image_ellipsis), XnotesIcons.plus) {
-                                insertAtSelection(onInsertImageAt)
-                            }
-                            if (editor.canAddSticky) {
-                                MenuItem(stringResource(R.string.sticky_note_add), XnotesIcons.sticker) {
-                                    insertAtSelection(editor::addStickyNoteAt)
+                            for ((type, icon, label) in marks.drop(layout.inlineMarks)) {
+                                MenuItem(stringResource(label), icon) {
+                                    overflowOpen = false
+                                    editor.markPdfSelection(type, markColor)
                                 }
+                            }
+                            if (!layout.detailsInline) {
+                                MenuItem(stringResource(R.string.read_aloud_from_here), XnotesIcons.speaker, onClick = {
+                                    overflowOpen = false
+                                    readAloud()
+                                })
+                            }
+                            if (writable) {
+                                MenuItem(stringResource(R.string.markup_colour), XnotesIcons.highlight) {
+                                    overflowOpen = false
+                                    colorsOpen = true
+                                }
+                            }
+                            for ((label, app) in actions) {
+                                MenuItem(label, onClick = {
+                                    overflowOpen = false
+                                    editor.processPdfText(app)
+                                })
                             }
                         }
-                        for ((label, app) in actions) {
-                            MenuItem(label, onClick = {
-                                overflowOpen = false
-                                editor.processPdfText(app)
-                            })
+                        DropdownMenu(
+                            expanded = colorsOpen,
+                            onDismissRequest = { colorsOpen = false },
+                            properties = PopupProperties(focusable = false),
+                        ) {
+                            MenuItem(stringResource(R.string.selection_markup_ink), XnotesIcons.highlight) {
+                                markColor = null
+                                colorsOpen = false
+                            }
+                            Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                editor.toolbarColors.take(editor.toolbarColorCount).forEachIndexed { index, color ->
+                                    val label = stringResource(R.string.selection_markup_swatch, index + 1)
+                                    MarkupDot(color.toComposeColor(), active = markColor == color, label = label) {
+                                        markColor = color
+                                        colorsOpen = false
+                                    }
+                                }
+                            }
                         }
                     }
-                    DropdownMenu(
-                        expanded = colorsOpen,
-                        onDismissRequest = { colorsOpen = false },
-                        properties = PopupProperties(focusable = false),
-                    ) {
-                        MenuItem(stringResource(R.string.selection_markup_ink), XnotesIcons.highlight) {
-                            markColor = null
-                            colorsOpen = false
+                }
+            }
+            for (row in quickRows) {
+                Row {
+                    for (action in row) when (action) {
+                        PdfSelectionQuickAction.COMMENT -> ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) {
+                            editor.commentOnPdfSelection()
                         }
-                        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            editor.toolbarColors.take(editor.toolbarColorCount).forEachIndexed { index, color ->
-                                val label = stringResource(R.string.selection_markup_swatch, index + 1)
-                                MarkupDot(color.toComposeColor(), active = markColor == color, label = label) {
-                                    markColor = color
-                                    colorsOpen = false
-                                }
-                            }
+                        PdfSelectionQuickAction.PASTE -> ActionIcon(XnotesIcons.paste, stringResource(R.string.paste_here)) {
+                            insertAtSelection(editor::pasteItemsAt)
+                        }
+                        PdfSelectionQuickAction.PASTE_IMAGE -> ActionIcon(XnotesIcons.image, stringResource(R.string.paste_image)) {
+                            insertAtSelection(editor::pasteClipboardImageAt)
+                        }
+                        PdfSelectionQuickAction.INSERT_IMAGE -> ActionIcon(XnotesIcons.plus, stringResource(R.string.insert_image_ellipsis)) {
+                            insertAtSelection(onInsertImageAt)
+                        }
+                        PdfSelectionQuickAction.STICKY -> ActionIcon(XnotesIcons.sticker, stringResource(R.string.sticky_note_add)) {
+                            insertAtSelection(editor::addStickyNoteAt)
                         }
                     }
                 }
