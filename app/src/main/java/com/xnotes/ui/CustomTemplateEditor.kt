@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Modifier
@@ -35,6 +34,7 @@ import com.xnotes.core.template.TemplateKind
 import com.xnotes.core.template.TemplateStarter
 import com.xnotes.format.TemplateReader
 import com.xnotes.platform.TemplateLibrary
+import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 
@@ -46,7 +46,7 @@ internal fun CustomTemplateEditor(
     onDismiss: () -> Unit,
     onSave: (String, TemplateLibrary.Entry?, (String?) -> Unit) -> Unit,
 ) {
-    var json by rememberSaveable(source?.key, kind) {
+    var json by remember(source?.key, kind) {
         mutableStateOf(source?.text ?: TemplateStarter.json(kind, TemplateStarter.Pattern.BLANK))
     }
     var starterMenu by remember { mutableStateOf(false) }

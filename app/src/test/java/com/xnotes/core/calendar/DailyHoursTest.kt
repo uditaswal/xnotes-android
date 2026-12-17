@@ -61,6 +61,25 @@ class DailyHoursTest {
         assertEquals(after, flow.plainText())
     }
 
+    @Test fun repeatedChangesKeepEntriesOutsideTheNewHours() {
+        val template = File("src/main/assets/md_templates/daily-timetable.md").readText()
+            .replace("| 06:00 | |", "| 06:00 | Breakfast |")
+            .replace("| 12:00 | |", "| 12:00 | Meeting |")
+        val flow = MarkdownSource(template).flow()
+        val original = flow.plainText()
+        val first = DailyHoursFlow.change(flow, DailyHours(22, 2))!!
+        val overnight = flow.plainText()
+        assertTrue(overnight.contains("Breakfast"))
+        assertTrue(overnight.contains("Meeting"))
+        val second = DailyHoursFlow.change(flow, DailyHours(8, 18))!!
+        assertTrue(flow.plainText().contains("Breakfast"))
+        assertTrue(flow.plainText().contains("Meeting"))
+        second.undo()
+        assertEquals(overnight, flow.plainText())
+        first.undo()
+        assertEquals(original, flow.plainText())
+    }
+
     @Test fun handwrittenTimetableAcceptsOvernightParameters() {
         val template = TemplateReader.read(File("src/main/assets/templates/examples/daily-timetable.xtemplate").readText())
         assertNotNull(template.param("wakeHour"))

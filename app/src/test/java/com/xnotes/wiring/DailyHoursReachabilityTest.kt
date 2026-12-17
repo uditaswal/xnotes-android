@@ -7,6 +7,7 @@ class DailyHoursReachabilityTest {
     @Test fun preferencesAndDailyNotesExposeHours() {
         assertTrue(Reachability.mentions("DailyPreferences.kt", "DailyHoursPreferences(settings)"))
         assertTrue(Reachability.mentions("DailyNotes.kt", "if (editor.openIsMarkdown) DailyNoteHours(editor)"))
+        assertTrue(Reachability.mentions("TypedNotePane.kt", "DailyNoteHours(editor)"))
         Reachability.assertAllUsed("DailyHoursControls.kt", "DailyHoursPreferences", "DailyNoteHours")
         assertTrue(Reachability.mentions("DailyStore.kt", "settings.hoursPlan().forDate(date)"))
     }

@@ -151,6 +151,7 @@ internal fun DailyNoteHours(editor: Editor) {
     val hours = com.xnotes.core.calendar.DailyHoursFlow.current(doc.flow) ?: return
     var editing by remember(doc) { mutableStateOf(false) }
     ToolbarIcon(com.xnotes.ui.icons.XnotesIcons.clock, stringResource(R.string.daily_hours_title), enabled = !editor.readOnly) {
+        editor.flowText.endSession()
         editing = true
     }
     if (editing) DailyHoursDialog(
