@@ -9,7 +9,7 @@ class PdfPasswordReachabilityTest {
         assertTrue(Reachability.mentions("Editor.kt", "openFrom(uri, name, askPdfPassword = true)"))
         assertTrue(Reachability.mentions("Editor.kt", "openProtectedPdf(uri, timing)"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "PdfPasswordHost(pane)"))
-        assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "request.answer.complete(PdfPasswordEntry("))
+        assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "request.submit(PdfPasswordEntry("))
     }
 
     @Test fun autosaveAndPdfToolsUseTheProtectedWriter() {

@@ -127,6 +127,7 @@ private fun FieldEditor(editor: Editor, session: PdfFormSession, o: PdfFormOpen)
     val palette = LocalPalette.current
     val accent = palette.accent.toComposeColor()
     val field = o.field
+    var showPassword by remember(o) { mutableStateOf(false) }
     val widget = o.stop.widget
 
     var toView by remember { mutableStateOf(session.pageToView(o.page)) }
@@ -190,7 +191,7 @@ private fun FieldEditor(editor: Editor, session: PdfFormSession, o: PdfFormOpen)
             .background(Color.White, shape)
             .border(1.5.dp, accent, shape)
         if (field.kind.typed || (field.kind == FormFieldKind.COMBO && field.editable)) {
-            TypedField(session, o, frame, g.scale, box.h)
+            TypedField(session, o, frame, g.scale, box.h, showPassword)
         } else {
             Box(frame.testTag("pdf-form-choice-box"), contentAlignment = Alignment.CenterStart) {
                 Text(
@@ -204,14 +205,14 @@ private fun FieldEditor(editor: Editor, session: PdfFormSession, o: PdfFormOpen)
             }
         }
         Box(Modifier.fillMaxSize().imePadding().navigationBarsPadding(), contentAlignment = Alignment.BottomCenter) {
-            FormBar(session, o)
+            FormBar(session, o, showPassword) { showPassword = !showPassword }
         }
     }
 }
 
 /** The text field over a text, date or editable combo field, in the field's own size and alignment. */
 @Composable
-private fun TypedField(session: PdfFormSession, o: PdfFormOpen, frame: Modifier, scale: Double, heightPx: Double) {
+private fun TypedField(session: PdfFormSession, o: PdfFormOpen, frame: Modifier, scale: Double, heightPx: Double, showPassword: Boolean) {
     val density = LocalDensity.current
     val palette = LocalPalette.current
     val field = o.field
@@ -243,9 +244,11 @@ private fun TypedField(session: PdfFormSession, o: PdfFormOpen, frame: Modifier,
             textStyle = style,
             singleLine = !field.multiline,
             cursorBrush = SolidColor(palette.accent.toComposeColor()),
-            visualTransformation = if (field.password) PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = if (field.password && !showPassword) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
+                autoCorrectEnabled = if (field.password) false else null,
                 keyboardType = when {
+                    field.password -> KeyboardType.Password
                     field.kind == FormFieldKind.DATE -> KeyboardType.Text
                     field.comb && field.maxLen != null && field.maxLen <= 12 -> KeyboardType.Ascii
                     else -> KeyboardType.Text
@@ -263,7 +266,7 @@ private fun TypedField(session: PdfFormSession, o: PdfFormOpen, frame: Modifier,
  * saved details that fit it, one tap each. A choice field lists its options here.
  */
 @Composable
-private fun FormBar(session: PdfFormSession, o: PdfFormOpen) {
+private fun FormBar(session: PdfFormSession, o: PdfFormOpen, showPassword: Boolean, togglePassword: () -> Unit) {
     val palette = LocalPalette.current
     val field = o.field
     val suggestions = remember(o, session.profile) { FormSuggestions.of(field, session.profile) }
@@ -299,6 +302,12 @@ private fun FormBar(session: PdfFormSession, o: PdfFormOpen) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (field.password) IconButton(onClick = togglePassword) {
+                Icon(
+                    if (showPassword) XnotesIcons.eyeOff else XnotesIcons.eye,
+                    stringResource(if (showPassword) R.string.pdf_password_hide else R.string.pdf_password_show),
+                )
+            }
             TextButton(onClick = { session.cancel() }, enabled = !session.busy) { Text(stringResource(R.string.cancel)) }
             TextButton(onClick = { session.commit() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-form-done")) {
                 Text(stringResource(R.string.done))

@@ -136,7 +136,7 @@ internal fun TrayCells(editor: Editor) {
                     TrayItem.STOPWATCH -> StopwatchCell(tray, open == item, { activate(item) }, { open = null })
                     TrayItem.CLOCK -> ClockCell(tray, open == item, { activate(item) }, { open = null })
                     TrayItem.FILES -> FilesTrayCell(editor) { activate(item) }
-                    else -> Cell(trayLabel(item), lit = trayLit(tray, item), onClick = { activate(item) }) {
+                    else -> Cell(trayLabel(tray, item), lit = trayLit(tray, item), onClick = { activate(item) }) {
                         CellIcon(trayIcon(item), lit = trayLit(tray, item))
                     }
                 }
@@ -418,7 +418,7 @@ private fun MoreCell(
                 for (item in TrayItem.entries) {
                     if (item == TrayItem.HIDE_TOOLBAR) MenuDivider()
                     DropdownMenuItem(
-                        text = { Text(trayLabel(item)) },
+                        text = { Text(trayLabel(tray, item)) },
                         onClick = { tray.toggle(item) },
                         leadingIcon = { Icon(trayIcon(item), contentDescription = null, modifier = Modifier.size(18.dp)) },
                         trailingIcon = { RowCheck(tray.has(item)) },
@@ -458,7 +458,7 @@ private fun MoreCell(
 
 @Composable
 private fun overflowTrayLabel(tray: Tray, item: TrayItem): String {
-    val label = trayLabel(item)
+    val label = trayLabel(tray, item)
     val finished = when (item) {
         TrayItem.TIMER -> tray.timer.run == Run.DONE
         TrayItem.POMODORO -> tray.pomodoro.run == Run.DONE
@@ -468,13 +468,13 @@ private fun overflowTrayLabel(tray: Tray, item: TrayItem): String {
 }
 
 @Composable
-private fun trayLabel(item: TrayItem): String = stringResource(
+private fun trayLabel(tray: Tray, item: TrayItem): String = stringResource(
     when (item) {
         TrayItem.TIMER -> R.string.tray_timer
         TrayItem.POMODORO -> R.string.tray_pomodoro
         TrayItem.STOPWATCH -> R.string.tray_stopwatch
         TrayItem.CLOCK -> R.string.tray_clock
-        TrayItem.HIDE_TOOLBAR -> R.string.tray_hide_toolbar
+        TrayItem.HIDE_TOOLBAR -> if (tray.toolbarHidden) R.string.tray_show_toolbar else R.string.tray_hide_toolbar
         TrayItem.PREFERENCES -> R.string.preferences
         TrayItem.FILES -> R.string.nav_files
         TrayItem.CALENDAR -> R.string.calendar_title

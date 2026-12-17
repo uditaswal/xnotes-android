@@ -118,6 +118,8 @@ class PdfPasswordDeviceTest {
     private fun enterPassword(password: String) {
         waitForText(R.string.pdf_password_open_title)
         ui.onNode(hasSetTextAction() and hasAnyAncestor(isDialog())).performTextReplacement(password)
+        ui.onNodeWithContentDescription(label(R.string.pdf_password_show)).performClick()
+        ui.onNodeWithContentDescription(label(R.string.pdf_password_hide)).performClick()
         ui.onNodeWithText(label(R.string.open)).performClick()
     }
 

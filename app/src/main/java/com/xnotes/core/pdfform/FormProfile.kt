@@ -25,7 +25,7 @@ object FormSuggestions {
      * or date field.
      */
     fun of(field: FormFieldInfo, profile: FormProfile, today: LocalDate = LocalDate.now()): List<String> {
-        if (!field.kind.typed) return emptyList()
+        if (field.password || !field.kind.typed) return emptyList()
         val words = normalise(field.name + " " + field.tooltip.orEmpty())
         val out = ArrayList<String>()
         fun offer(v: String) {
