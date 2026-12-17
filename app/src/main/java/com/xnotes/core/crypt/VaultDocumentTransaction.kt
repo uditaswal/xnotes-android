@@ -105,7 +105,7 @@ class VaultDocumentTransaction(private val directory: File) {
             check(fingerprint(document, vault, originalFormat) == original) { "The document changed before writing." }
             record = record.copy(phase = VaultTransactionPhase.WRITING)
             save(record)
-            writeStage(document, vault, record, VaultTransactionChoice.REPLACEMENT)
+            writeStage(document, vault, record, VaultTransactionChoice.REPLACEMENT, original)
             complete(document, vault, record)
         } catch (e: Exception) {
             // A journal may already have been renamed even if syncing its directory failed.
@@ -143,6 +143,15 @@ class VaultDocumentTransaction(private val directory: File) {
             if (saved.phase == VaultTransactionPhase.PREPARED) return@synchronized false
             val actual = currentFingerprint(document)
             if (actual != expected(saved, saved.choice)) return@synchronized false
+            // Plain output cannot authenticate the vault. Authenticate a remaining
+            // stage before removing it, including after a crash during cleanup.
+            val remaining = (listOf(saved.choice) + VaultTransactionChoice.values().filter { it != saved.choice })
+                .firstOrNull { stage(saved.id, it).exists() }
+            if (remaining != null) {
+                verifyStage(stage(saved.id, remaining), expected(saved, remaining), vault, format(saved, remaining))
+            } else {
+                check(saved.phase == VaultTransactionPhase.COMPLETE) { "The recovery stages are missing." }
+            }
             complete(document, vault, saved)
             true
         }
@@ -164,7 +173,7 @@ class VaultDocumentTransaction(private val directory: File) {
         check(actual == expectedCurrent) { "The document changed during recovery." }
         saved = saved.copy(phase = VaultTransactionPhase.WRITING, choice = choice)
         save(saved)
-        writeStage(document, vault, saved, choice)
+        writeStage(document, vault, saved, choice, expectedCurrent)
         complete(document, vault, saved)
     }
 
@@ -184,12 +193,16 @@ class VaultDocumentTransaction(private val directory: File) {
     }
 
     private fun writeStage(
-        document: VaultTransactionDocument, vault: Vault, record: VaultTransactionRecord, choice: VaultTransactionChoice,
+        document: VaultTransactionDocument, vault: Vault, record: VaultTransactionRecord,
+        choice: VaultTransactionChoice, expectedCurrent: DocumentFingerprint,
     ) {
         val file = stage(record.id, choice)
         verifyStage(file, expected(record, choice), vault, format(record, choice))
         file.inputStream().use { disk ->
             vault.unlockingStream(disk).use { input ->
+                // Stage verification and journal sync can take time. Check again
+                // immediately before opening the destructive provider stream.
+                check(currentFingerprint(document) == expectedCurrent) { "The document changed before writing." }
                 document.replace().use { output -> copyFingerprint(input, output) }
             }
         }
@@ -270,7 +283,10 @@ class VaultDocumentTransaction(private val directory: File) {
         val counted = object : java.io.FilterInputStream(input) {
             override fun read(): Int = `in`.read().also { if (it >= 0) length++ }
             override fun read(b: ByteArray, off: Int, len: Int): Int =
-                `in`.read(b, off, len).also { if (it > 0) length += it }
+                `in`.read(b, off, len).also {
+                    check(len == 0 || it != 0) { "The provider returned an empty read." }
+                    if (it > 0) length += it
+                }
         }
         vault.unlockingStream(DigestInputStream(counted, digest)).use { opened ->
             val buffer = ByteArray(64 * 1024)
