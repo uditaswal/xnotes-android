@@ -22,3 +22,25 @@ internal data class PdfSelectionBarLayout(
         }
     }
 }
+
+/** Actions beside the PDF selection. Rows wrap to the available screen width. */
+internal enum class PdfSelectionQuickAction { COMMENT, PASTE, PASTE_IMAGE, INSERT_IMAGE, STICKY }
+
+internal fun pdfSelectionQuickRows(
+    slots: Int,
+    writable: Boolean,
+    commentInline: Boolean,
+    hasItems: Boolean,
+    hasImage: Boolean,
+    canAddSticky: Boolean,
+): List<List<PdfSelectionQuickAction>> {
+    if (!writable) return emptyList()
+    val actions = buildList {
+        if (!commentInline) add(PdfSelectionQuickAction.COMMENT)
+        if (hasItems) add(PdfSelectionQuickAction.PASTE)
+        if (hasImage) add(PdfSelectionQuickAction.PASTE_IMAGE)
+        add(PdfSelectionQuickAction.INSERT_IMAGE)
+        if (canAddSticky) add(PdfSelectionQuickAction.STICKY)
+    }
+    return actions.chunked(slots.coerceIn(1, PdfSelectionQuickAction.entries.size))
+}
