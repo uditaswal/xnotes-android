@@ -21,6 +21,9 @@ The integrated changes are on the local `feat/pro-suite-next` branch. Use that
 revision or a later `feat/pro-suite` revision that includes it for the next
 authorized build. The branch name and commit are shown on the GitHub Actions run.
 
+- The standalone Kotlin/JVM runner passed 2,725 core and file-format tests.
+  It used the app's fixtures and classpath resources and extracted two geometry
+  constants from the Android controller so the pure tests could run separately.
 - The standalone Kotlin/JVM runner passed 174 source reachability tests. The OCR
   model-file check was skipped because its optional files are absent locally.
   The run covers production entry points for the new controls.
