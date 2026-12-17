@@ -59,16 +59,28 @@ class PageText(
 
     fun isLineBreak(i: Int): Boolean = codepoints[i] == CR || codepoints[i] == LF
 
+    /** Whether this layer has any mapped, visible text worth selecting instead of OCR. */
+    fun hasReadableText(): Boolean = codepoints.indices.any { i ->
+        val cp = codepoints[i]
+        !isUnmapped(i) && cp != 0 && !Character.isWhitespace(cp) && !Character.isSpaceChar(cp) &&
+            !Character.isISOControl(cp) && cp != 0xFFFD
+    }
+
     private fun has(i: Int, bit: Int): Boolean = flags[i].toInt() and bit != 0
 
     /**
      * Characters [from, to) as copied: PDFium's order, its spaces, line breaks and hyphens kept,
      * nothing joined. A CR LF pair, or a CR alone, becomes one LF, and a line ending in a hyphen
-     * gets back the LF PDFium dropped.
+     * gets back the LF PDFium dropped. An unmapped glyph is shown as a replacement character
+     * instead of copying its raw font code as if it were Unicode.
      */
     fun text(from: Int = 0, to: Int = length): String {
         val sb = StringBuilder(to - from)
         for (i in from until to) {
+            if (isUnmapped(i) && codepoints[i] != 0) {
+                sb.append('�')
+                continue
+            }
             when (val cp = codepoints[i]) {
                 0 -> Unit
                 CR -> if (i + 1 >= to || codepoints[i + 1] != LF) sb.append('\n')

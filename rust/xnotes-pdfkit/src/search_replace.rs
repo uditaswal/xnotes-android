@@ -54,7 +54,7 @@ impl Session {
                 if source.invisible {
                     return Err("scanned or invisible text cannot be replaced safely".into());
                 }
-                if source.program == "type3" {
+                if source.program == "type3" && !edit.replacement.is_empty() {
                     return Err("text drawn with an unsupported Type 3 font cannot be replaced".into());
                 }
                 let mut trial = next.clone();

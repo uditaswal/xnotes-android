@@ -19,8 +19,8 @@ use serde::Serialize;
 
 use crate::{EditOutcome, Session, Style, block_style, fontx};
 
-/// Why a paragraph in a Type 3 font is not opened: its letters are drawings, not a font program.
-const TYPE3_REFUSAL: &str = "This text is drawn in a Type 3 font, whose letters are pictures; it can't be edited as text.";
+/// Unsupported Type 3 drawings can be removed as a paragraph, but cannot be rewritten safely.
+const TYPE3_REFUSAL: &str = "This Type 3 paragraph can only be deleted.";
 
 /// A paragraph as the in-place editor overlays it.
 #[derive(Serialize, Debug, PartialEq)]
@@ -77,6 +77,7 @@ pub struct Inline {
     session: TextSession,
     /// Opening it prepared grouped text: closing without an edit takes that back.
     prepared: bool,
+    delete_only: bool,
 }
 
 impl Session {
@@ -104,7 +105,8 @@ impl Session {
         let opened = self.open_prepared(page, block, grouped, preview, font);
         match opened {
             Ok((opened, session)) => {
-                self.inline = Some(Inline { session, prepared: grouped });
+                let delete_only = opened.block.program == fontx::Kind::Type3.name();
+                self.inline = Some(Inline { session, prepared: grouped, delete_only });
                 Ok(opened)
             }
             Err(e) => {
@@ -119,9 +121,6 @@ impl Session {
     fn open_prepared(&self, page: usize, block: usize, grouped: bool, preview: &Path, font: &Path) -> Result<(InlineOpened, TextSession), String> {
         let described =
             describe(&self.doc, page, grouped)?.into_iter().nth(block).ok_or_else(|| format!("page {} has no paragraph {}", page + 1, block + 1))?;
-        if described.program == fontx::Kind::Type3.name() {
-            return Err(TYPE3_REFUSAL.into());
-        }
         let session = TextSession::open(&self.doc, page, block).map_err(|e| e.to_string())?;
         std::fs::write(preview, textless(&self.doc, page, block)?).map_err(|e| e.to_string())?;
         let program = fontx::program(&self.doc, page, &described.resource).filter(|p| p.kind.loadable());
@@ -148,6 +147,10 @@ impl Session {
     pub fn inline_commit(&mut self, text: &str, style: &Style) -> Result<EditOutcome, String> {
         let style = block_style(style)?;
         let inline = self.inline.take().ok_or("no paragraph is open")?;
+        if inline.delete_only && !text.is_empty() {
+            self.inline = Some(inline);
+            return Err(TYPE3_REFUSAL.into());
+        }
         match self.change(|doc| {
             if text.is_empty() {
                 // A deletion needs no replacement font or glyphs. Use the same

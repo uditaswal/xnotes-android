@@ -75,7 +75,7 @@ class PdfSource private constructor(
     /** The text of the pages last touched, for selecting and copying. */
     val text = PageTextCache {
         val own = pdf.pageText(it, PdfPriority.INTERACTIVE)
-        if (own != null && own.length > 0) own else ocrText(it) ?: own
+        if (own != null && own.hasReadableText()) own else ocrText(it) ?: own
     }
 
     /** Page [index]'s text to search, from the held text when there is one; null once closed. Waits, so not on the main thread. */

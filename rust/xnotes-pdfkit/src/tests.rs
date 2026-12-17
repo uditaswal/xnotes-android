@@ -384,3 +384,23 @@ fn only_named_pdfcraft_type3_fonts_with_unicode_maps_are_recognized() {
         assert_eq!(crate::fontx::kind(&doc, 0, "F1"), expected);
     }
 }
+
+#[test]
+fn type3_paragraphs_can_be_deleted_but_not_rewritten() {
+    let original = include_bytes!("../../../app/src/androidTest/assets/fixtures/type3-text.pdf").to_vec();
+    let mut s = Session::open(original.clone()).unwrap();
+    let block = s.inline_blocks(0).unwrap().into_iter().find(|b| b.text == "AB").unwrap();
+    assert_eq!(block.program, "type3");
+    let (preview, font) = (temp("type3-delete-preview.pdf"), temp("type3-delete-font.bin"));
+    s.inline_open(0, block.index, false, &preview, &font).unwrap();
+    assert!(s.inline_commit("AC", &Style::default()).is_err());
+    s.inline_commit("", &Style::default()).unwrap();
+    let saved = s.save().unwrap();
+    assert!(saved.starts_with(&original));
+    let texts: Vec<_> = Session::open(saved).unwrap().blocks(0).unwrap().into_iter().map(|b| b.text).collect();
+    assert_eq!(texts, ["BA"]);
+    assert!(s.undo());
+    let restored: Vec<_> = s.blocks(0).unwrap().into_iter().map(|b| b.text).collect();
+    assert_eq!(restored, ["AB", "BA"]);
+    let _ = std::fs::remove_file(preview);
+}

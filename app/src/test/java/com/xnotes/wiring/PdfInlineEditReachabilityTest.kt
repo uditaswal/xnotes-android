@@ -50,4 +50,9 @@ class PdfInlineEditReachabilityTest {
         assertTrue(Reachability.mentions("PdfInlineEdit.kt", "editor.history.push(written.step)"))
         assertTrue(Reachability.mentions("PdfInlineEdit.kt", "abandon = { written -> restore(o.pdfFile, written) }"))
     }
+    @Test fun unsupportedFontDeletionIsReachable() {
+        assertTrue(Reachability.mentions("PdfInlineEditOverlay.kt", "session.deleteParagraph()"))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "fun deleteParagraph()"))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "        commit()"))
+    }
 }

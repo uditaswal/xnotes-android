@@ -210,10 +210,6 @@ internal class PdfInlineEditSession(private val editor: Editor) {
         val i = PdfInlineEditLayout.pick(listing.blocks.map { it.rect }, user, slop)
         if (i < 0) return false
         val block = listing.blocks[i]
-        if (block.program == "type3") {
-            editor.message = string(R.string.pdf_inline_type3)
-            return true
-        }
         begin(page, listing, block, user)
         return true
     }
@@ -290,6 +286,13 @@ internal class PdfInlineEditSession(private val editor: Editor) {
     fun pageFilter(): PdfPageFilter {
         val vs = editor.viewSettings
         return PdfPageFilter.of(vs.contrast, vs.invert, vs.brightness, vs.sepia, vs.multiply, vs.screen, keepImages = vs.keepImages)
+    }
+
+    /** Remove the open paragraph as one edit, including fonts whose glyphs cannot be rewritten. */
+    fun deleteParagraph() {
+        if (open == null || busy) return
+        value = TextFieldValue("")
+        commit()
     }
 
     /** Done: writes what was typed into the PDF and closes the paragraph. Unchanged text only closes it. */

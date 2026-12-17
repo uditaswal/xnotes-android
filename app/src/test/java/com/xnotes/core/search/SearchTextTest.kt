@@ -250,4 +250,17 @@ class SearchTextTest {
         assertEquals(2, t.sourceIndex(0))
         assertEquals(4, t.sourceIndex(2))
     }
+
+    @Test fun unmappedFontCodesDoNotProduceSearchMatches() {
+        val page = com.xnotes.core.pdf.PageText(
+            intArrayOf('a'.code, 'X'.code, 'b'.code), FloatArray(12),
+            byteArrayOf(0, com.xnotes.core.pdf.PageText.UNMAPPED.toByte(), 0), null,
+        )
+        val text = SearchText.of(page)
+        assertEquals("a b", text.text)
+        assertTrue(text.find(SearchQuery("X")).isEmpty())
+        val raw = SearchText.ofPdf(intArrayOf('a'.code, 'X'.code, 'b'.code),
+            byteArrayOf(0, com.xnotes.core.pdf.PageText.UNMAPPED.toByte(), 0))
+        assertEquals(text.text, raw.text)
+    }
 }
