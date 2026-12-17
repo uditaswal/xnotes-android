@@ -58,6 +58,16 @@ class FormSuggestionsTest {
         assertTrue(suggest(field("name", maxLen = 4)).isEmpty())
     }
 
+    @Test fun passwordFieldsNeverOfferSavedDetails() {
+        val field = FormFieldInfo(
+            name = "FullName", kind = FormFieldKind.TEXT, value = emptyList(), display = "", options = emptyList(),
+            readOnly = false, required = false, multiline = false, password = true, comb = false,
+            maxLen = null, editable = false, multiSelect = false, quadding = 0, fontSize = 0.0,
+            tooltip = null, dateFormat = null, widgets = emptyList(),
+        )
+        assertTrue(suggest(field).isEmpty())
+    }
+
     @Test fun choiceAndCheckFieldsGetNothing() {
         assertTrue(suggest(field("name", FormFieldKind.CHECKBOX)).isEmpty())
         assertTrue(suggest(field("name", FormFieldKind.COMBO)).isEmpty())

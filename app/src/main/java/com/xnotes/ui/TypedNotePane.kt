@@ -122,6 +122,10 @@ internal fun TypedNotePane(
                                 editor.toggleSearch()
                             }
                             ToolbarIcon(XnotesIcons.info, stringResource(R.string.markdown_note_info)) { info = true }
+                            // Dated notes have this control in their day bar.
+                            if (com.xnotes.core.calendar.DailyNames.dateOf("${editor.shownTitle}.md") == null) {
+                                DailyNoteHours(editor)
+                            }
                             if (!editor.readOnly) {
                                 MarkdownInsertMenu(editor, onTakePhoto)
                                 Row(

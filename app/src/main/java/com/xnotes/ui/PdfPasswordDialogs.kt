@@ -3,6 +3,15 @@ package com.xnotes.ui
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.xnotes.ui.theme.LocalPalette
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,22 +39,32 @@ internal fun PdfPasswordHost(editor: Editor) {
         val vaultLocked = request.usesVault && VaultSession.unlockedRoot.value == null
         val cancel: () -> Unit = { request.answer.complete(null) }
         val submit: () -> Unit = {
-            if (PdfPasswordRules.canOpen(password)) request.answer.complete(PdfPasswordEntry(password, rememberOnDevice))
+            if (PdfPasswordRules.canOpen(password)) request.submit(PdfPasswordEntry(password, rememberOnDevice))
         }
         if (editor.vaultPrompt == null) SheetDialog(
             title = stringResource(R.string.pdf_password_open_title),
-            onDismiss = cancel,
-            action = { PdfPasswordVisibility(show) { show = !show } },
+            onDismiss = { if (!request.verifying) cancel() },
+            action = { if (!request.verifying) PdfPasswordVisibility(show) { show = !show } },
             foot = {
-                ConfirmButtons(stringResource(R.string.open), cancel, enabled = PdfPasswordRules.canOpen(password)) { submit() }
+                DialogButtons {
+                    DialogButton(stringResource(R.string.cancel), enabled = !request.verifying, onClick = cancel)
+                    DialogButton(stringResource(R.string.open), ButtonKind.CONFIRM, !request.verifying && PdfPasswordRules.canOpen(password)) { submit() }
+                }
             },
         ) {
             DialogField(
                 password, { password = it }, label = stringResource(R.string.pdf_password_open_label),
                 error = if (request.failed && password.isEmpty()) stringResource(R.string.pdf_password_incorrect) else null,
-                autoFocus = true, onDone = submit, password = true, showPassword = show,
+                autoFocus = true, onDone = submit, password = true, showPassword = show, enabled = !request.verifying,
             )
-            PanelSwitch(stringResource(R.string.pdf_password_remember), rememberOnDevice, enabled = !vaultLocked) {
+            if (request.verifying) Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val palette = LocalPalette.current
+                CircularProgressIndicator(Modifier.size(18.dp), color = palette.accent.toComposeColor(), strokeWidth = 2.dp)
+                Text(stringResource(R.string.pdf_password_verifying), color = palette.textDim.toComposeColor())
+            }
+            PanelSwitch(stringResource(R.string.pdf_password_remember), rememberOnDevice, enabled = !vaultLocked && !request.verifying) {
                 rememberOnDevice = it
             }
             // Without a vault the remembered password is kept by the device alone: say what that means.
@@ -56,7 +75,7 @@ internal fun PdfPasswordHost(editor: Editor) {
                     fontSize = 13.sp,
                 )
             }
-            if (vaultLocked) DialogButtons {
+            if (vaultLocked && !request.verifying) DialogButtons {
                 DialogButton(stringResource(R.string.vault_unlock)) {
                     editor.vaultPrompt = VaultPrompt.Unlock(null, null, request.retryRemembered)
                 }

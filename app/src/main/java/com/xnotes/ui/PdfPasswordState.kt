@@ -5,6 +5,9 @@ import com.xnotes.platform.PdfOpenError
 import com.xnotes.platform.PdfPasswordStore
 import com.xnotes.platform.PdfProtection
 import java.util.WeakHashMap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -18,7 +21,15 @@ internal class PdfPasswordRequest(
     val usesVault: Boolean,
     val answer: CompletableDeferred<PdfPasswordEntry?>,
     val retryRemembered: () -> Unit,
-)
+) {
+    var verifying by mutableStateOf(false)
+        private set
+
+    /** Keep the prompt visible until the submitted password has been checked. */
+    fun submit(entry: PdfPasswordEntry) {
+        if (answer.complete(entry)) verifying = true
+    }
+}
 
 internal class PdfPasswordSaveRequest(
     val document: Document,
@@ -59,20 +70,19 @@ internal suspend fun readPdfWithPassword(
     var cached = remembered()
     var failed = false
     while (!cancelled()) {
-        val entry = cached ?: run {
+        val request = if (cached == null) {
             val answer = CompletableDeferred<PdfPasswordEntry?>()
-            show(PdfPasswordRequest(failed, usesVault, answer) {
+            lateinit var prompt: PdfPasswordRequest
+            prompt = PdfPasswordRequest(failed, usesVault, answer) {
                 launch {
-                    remembered()?.let { answer.complete(it) }
+                    remembered()?.let { prompt.submit(it) }
                 }
-            })
-            try {
-                answer.await()
-            } finally {
-                show(null)
-            } ?: return@coroutineScope null
-        }
+            }
+            show(prompt)
+            prompt
+        } else null
         try {
+            val entry = cached ?: requireNotNull(request).answer.await() ?: return@coroutineScope null
             val doc = withContext(Dispatchers.IO) { read(entry) }
             if (doc != null && entry.remember && cached == null && !cancelled()) {
                 if (!withContext(Dispatchers.IO) { store.remember(uri, entry.password) }) onRememberFailed()
@@ -83,6 +93,8 @@ internal suspend fun readPdfWithPassword(
             if (cached != null) withContext(Dispatchers.IO) { store.forget(uri) }
             cached = null
             failed = true
+        } finally {
+            if (request != null) show(null)
         }
     }
     null
