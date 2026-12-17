@@ -18,6 +18,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.xnotes.canvas.CanvasView
+import com.xnotes.core.md.MarkdownLinks
 import com.xnotes.core.text.ListKind
 import com.xnotes.platform.AppStorageDocumentsProvider
 import com.xnotes.settings.LiveSettings
@@ -143,14 +144,14 @@ class TypedNotePagelessDeviceTest {
         }
     }
 
-    @Test fun moreEditingToolsCanUnderlineWordsWithoutAddingAPage() {
+    @Test fun moreEditingToolsCanUnderlineAWikiLinkWithoutAddingAPage() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settings = SettingsRepository(context)
         val previous = settings.load()
         val appTree = AppStorageDocumentsProvider.treeUri(context)
         val folder = File(AppStorageDocumentsProvider.rootDir(context), "underline-${UUID.randomUUID()}").apply { mkdir() }
         val name = "Underline fixture"
-        File(folder, "$name.md").writeText("")
+        val note = File(folder, "$name.md").apply { writeText("[[Destination|Underlined]] words\n") }
         val tree = DocumentsContract.buildTreeDocumentUri(
             requireNotNull(appTree.authority), "${DocumentsContract.getTreeDocumentId(appTree)}/${folder.name}",
         )
@@ -170,7 +171,6 @@ class TypedNotePagelessDeviceTest {
                 }
                 scenario.onActivity {
                     val input = requireNotNull(canvas.onCreateInputConnection(EditorInfo()))
-                    assertTrue(input.commitText("Underlined words", 1))
                     assertTrue(input.setSelection(0, "Underlined".length))
                 }
                 compose.onNodeWithContentDescription(context.getString(R.string.typed_edit_more)).performClick()
@@ -179,8 +179,14 @@ class TypedNotePagelessDeviceTest {
                     val doc = requireNotNull(canvas.state).document
                     assertEquals(1, doc.pages.size)
                     assertTrue(doc.flow.paragraphs.any { p ->
-                        p.runs.any { it.text == "Underlined" && it.style.underline }
+                        p.runs.any {
+                            it.text == "Underlined" && it.style.underline &&
+                                MarkdownLinks.wikiSource(it.style.link) == "Destination|Underlined"
+                        }
                     })
+                }
+                compose.waitUntil(15_000) {
+                    note.readText().contains("<u>[[Destination|Underlined]]</u> words")
                 }
             }
         } finally {

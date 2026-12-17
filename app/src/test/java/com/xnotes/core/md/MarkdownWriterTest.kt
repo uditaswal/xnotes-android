@@ -2,6 +2,9 @@ package com.xnotes.core.md
 
 import com.xnotes.core.text.CalloutKind
 import com.xnotes.core.text.CellIndex
+import com.xnotes.core.text.FlowEditor
+import com.xnotes.core.text.FlowPos
+import com.xnotes.core.text.FlowRange
 import com.xnotes.core.text.ListKind
 import com.xnotes.core.text.ParaAlign
 import com.xnotes.core.text.Paragraph
@@ -27,6 +30,24 @@ class MarkdownWriterTest {
         assertTrue(runs.any { it.text == "underlined" && it.style.bold && it.style.underline })
         assertTrue(runs.any { it.text.trim() == "and normal weight" && it.style.underline && !it.style.bold })
         assertTrue(runs.none { "after." in it.text && it.style.underline })
+    }
+
+    @Test
+    fun underliningAWikiLinkKeepsItsAliasAndDestinationAfterSave() {
+        val link = "Folder/Note#Heading|short label"
+        val source = MarkdownSource("[[$link]] and surrounding words")
+        val flow = source.flow()
+        val selected = FlowRange(FlowPos(0, 0), FlowPos(0, "short label".length))
+        requireNotNull(FlowEditor(flow).setCharStyle(selected) { it.copy(underline = true) })
+        val saved = requireNotNull(source.render(flow))
+        val runs = MarkdownSource(saved).flow().paragraphs.single().runs
+
+        assertEquals("<u>[[$link]]</u> and surrounding words\n", saved)
+        val reopened = runs.single { it.style.link != null }
+        assertEquals("short label", reopened.text)
+        assertEquals(link, MarkdownLinks.wikiSource(reopened.style.link))
+        assertTrue(reopened.style.underline)
+        assertFalse(runs.last().style.underline)
     }
 
     @Test

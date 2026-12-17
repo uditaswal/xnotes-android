@@ -182,10 +182,13 @@ object MarkdownWriter {
             val image = MarkdownLinks.imageDestination(target)
             when {
                 wiki != null -> {
-                    val label = group.single().text
+                    val run = group.single()
+                    val label = run.text
                     val written = if (label == MarkdownLinks.wikiLabel(wiki)) wiki
                     else MarkdownLinks.wikiAddress(wiki) + "|" + label.replace(']', ' ').replace('[', ' ')
+                    if (run.style.underline) append("<u>")
                     append("[[$written]]")
+                    if (run.style.underline) append("</u>")
                 }
                 image != null -> group.single().text.removePrefix("\uFFFC").split('\uFFFC').forEach {
                     append(link(it, image, image = true))
