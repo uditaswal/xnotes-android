@@ -87,7 +87,8 @@ class AnnotationSummaryDeviceTest {
             assertEquals(text, note.readText())
 
             // Changing the selection updates generated blocks and retains personal writing.
-            note.appendText("\nMy own analysis.\n")
+            val example = "````markdown\n## Page 1\n```\nMy own code example.\n````"
+            note.writeText(text.replace("## Page 1", "$example\n\n## Page 1") + "\nMy own analysis.\n")
             ui.onNodeWithContentDescription(ui.activity.getString(R.string.pdf_tools_title)).performClick()
             ui.onNodeWithText(ui.activity.getString(R.string.annotation_summary_tile)).performScrollTo().performClick()
             ui.onNodeWithTag("summary-kind-HIGHLIGHT").performScrollTo().performClick()
@@ -98,6 +99,7 @@ class AnnotationSummaryDeviceTest {
                 "My own analysis." in updated && "mark=first-passage" !in updated
             }
             val filtered = note.readText()
+            assertTrue(filtered, example in filtered)
             assertTrue(filtered, "My annotation" in filtered)
             assertTrue(filtered, "Underlined passage" !in filtered)
             assertTrue(filtered, "[[text3.pdf#page=1&mark=underlined|p. 1]]" in filtered)

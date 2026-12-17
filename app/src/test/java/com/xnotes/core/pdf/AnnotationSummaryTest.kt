@@ -173,6 +173,29 @@ class AnnotationSummaryTest {
         assertEquals(AnnotationSummary.write(null, more, "Case.pdf", "T"), next)
     }
 
+    @Test fun updatingTheSummaryIgnoresExamplesInsideLongCodeFences() {
+        val original = Entry("a", Kind.UNDERLINE, 1, "Underline", "old extract")
+        val next = original.copy(text = "new extract")
+        val example = "````markdown\n## Page 1\n```\n> *Underline* — [[Case.pdf#page=1&mark=a|p. 1]]\n`````"
+        val first = AnnotationSummary.write(null, listOf(original), "Case.pdf", "T")
+        val edited = first.replace("## Page 1", "$example\n\n## Page 1")
+
+        val updated = AnnotationSummary.write(edited, listOf(next), "Case.pdf", "T")
+        assertTrue(example in updated)
+        assertFalse("old extract" in updated)
+        assertTrue(updated.endsWith("> new extract\n> *Underline* — [[Case.pdf#page=1&mark=a|p. 1]]\n"))
+        assertEquals(updated, AnnotationSummary.write(updated, listOf(next), "Case.pdf", "T"))
+    }
+
+    @Test fun insertingASectionSkipsHeadingExamplesInsideCode() {
+        val entry = Entry("a", Kind.UNDERLINE, 1, "Underline", "new extract")
+        val example = "~~~~markdown\n## Page 1\n## Page 2\n~~~~"
+        val updated = AnnotationSummary.write("# My note\n\n$example\n", listOf(entry), "Case.pdf", "T")
+        assertTrue(example in updated)
+        assertTrue(updated.indexOf("> new extract") > updated.indexOf(example) + example.length)
+        assertEquals(updated, AnnotationSummary.write(updated, listOf(entry), "Case.pdf", "T"))
+    }
+
     @Test fun textCannotBecomeALinkOfItsOwn() {
         val e = listOf(Entry("a", Kind.HIGHLIGHT, 1, "Yellow", "see [[Other]] now"))
         val text = AnnotationSummary.write(null, e, "Case.pdf", "T")

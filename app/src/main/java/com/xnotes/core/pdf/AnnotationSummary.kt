@@ -235,20 +235,40 @@ object AnnotationSummary {
     private class Span(val start: Int, val end: Int, val id: String, val heading: String?)
     private val FOOTER = Regex("""> (?:\*(?:[A-Za-z]+ (?:highlight|sticky)|Comment|Underline|Strikeout|Squiggly)\*|Drawing on page \d+) — """)
 
+    private val CODE_FENCE = Regex("""^ {0,3}(`{3,}|~{3,})(.*)$""")
+
+    /** Fences can be longer than three characters so their contents can include shorter fences. */
+    private fun outsideFences(lines: List<String>): List<String?> {
+        var fence: String? = null
+        return lines.map { line ->
+            val match = CODE_FENCE.matchEntire(line)
+            val marker = match?.groupValues?.get(1)
+            val tail = match?.groupValues?.get(2).orEmpty()
+            val open = fence
+            when {
+                open != null -> {
+                    if (marker != null && marker[0] == open[0] && marker.length >= open.length && tail.isBlank()) fence = null
+                    null
+                }
+                marker != null && (marker[0] == '~' || '`' !in tail) -> {
+                    fence = marker
+                    null
+                }
+                else -> line
+            }
+        }
+    }
+
     private fun spans(lines: List<String>, pdfName: String): List<Span> {
         val target = PageLink.address(pdfName, 1).substringBefore('#')
         val found = mutableListOf<Span>()
         var heading: String? = null
         var start = 0
-        var fence: String? = null
-        for ((index, line) in lines.withIndex()) {
-            val trimmed = line.trimStart()
-            if (fence != null) {
-                if (trimmed.startsWith(fence) && trimmed.drop(fence.length).isBlank()) fence = null
+        for ((index, line) in outsideFences(lines).withIndex()) {
+            if (line == null) {
                 start = index + 1
                 continue
             }
-            if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) fence = trimmed.take(3)
             if (line.startsWith("#")) heading = line
             if (!line.startsWith(">")) {
                 start = index + 1
@@ -294,11 +314,15 @@ object AnnotationSummary {
 
     private fun insert(lines: MutableList<String>, e: Entry, block: List<String>, group: Group, pdfName: String): MutableList<String> {
         val h = heading(e, group)
-        val at = lines.indexOfFirst { it.trimEnd() == h }
+        val visible = outsideFences(lines)
+        val at = visible.indexOfFirst { it?.trimEnd() == h }
         if (at < 0) {
             // A new section: before the first page after it when going by page, else at the end.
             val before = if (group == Group.PAGE) {
-                lines.indices.firstOrNull { i -> PAGE_HEADING.matchEntire(lines[i])?.groupValues?.get(1)?.toIntOrNull()?.let { it > e.page } == true }
+                visible.indices.firstOrNull { i ->
+                    val number = visible[i]?.let(PAGE_HEADING::matchEntire)?.groupValues?.get(1)?.toIntOrNull()
+                    number != null && number > e.page
+                }
             } else null
             val section = listOf(h, "") + block + ""
             if (before == null) {
@@ -309,7 +333,7 @@ object AnnotationSummary {
             return lines
         }
         var end = at + 1
-        while (end < lines.size && !lines[end].startsWith("#")) end++
+        while (end < visible.size && visible[end]?.startsWith("#") != true) end++
         // After the section's last block when it has one, else straight under the heading.
         val last = spans(lines, pdfName).lastOrNull { it.start > at && it.end <= end }
         val insertAt = last?.end ?: (at + 1)
@@ -322,17 +346,14 @@ object AnnotationSummary {
     }
 
     private fun dropEmptySections(lines: MutableList<String>, previous: Set<String>): MutableList<String> {
-        var i = 0
-        while (i < lines.size) {
-            if (lines[i] in previous && MANAGED_HEADING.matches(lines[i])) {
-                var end = i + 1
-                while (end < lines.size && !lines[end].startsWith("#")) end++
-                if ((i + 1 until end).all { lines[it].isBlank() }) {
-                    repeat(end - i) { lines.removeAt(i) }
-                    continue
-                }
+        val headings = outsideFences(lines).mapIndexedNotNull { i, line -> i.takeIf { line?.startsWith("#") == true } }
+        for ((index, start) in headings.withIndex().reversed()) {
+            val heading = lines[start]
+            if (heading !in previous || !MANAGED_HEADING.matches(heading)) continue
+            val end = headings.getOrElse(index + 1) { lines.size }
+            if ((start + 1 until end).all { lines[it].isBlank() }) {
+                repeat(end - start) { lines.removeAt(start) }
             }
-            i++
         }
         return lines
     }
