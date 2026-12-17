@@ -25,4 +25,16 @@
     <string name="pref_daily_folder">Daily notes folder</string>
     <string name="pref_daily_folder_hint">Daily</string>
     <string name="pref_daily_template">Daily note template</string>
+    <string name="daily_hours_title">Daily timetable hours</string>
+    <string name="daily_hours_default">Default hours · %1$s</string>
+    <string name="daily_hours_edit">Edit hours · %1$s</string>
+    <string name="daily_hours_options">Weekday and date overrides</string>
+    <string name="daily_hours_hide_options">Hide overrides</string>
+    <string name="daily_hours_weekday">Weekday override</string>
+    <string name="daily_hours_date">Choose a date override</string>
+    <string name="daily_hours_inherit">Remove override</string>
+    <string name="daily_hours_explanation">Choose whole hours. Bedtime may be after midnight.</string>
+    <string name="daily_wake">Waking hour</string>
+    <string name="daily_sleep">Bedtime hour</string>
+    <string name="daily_hours_different">Choose different waking and bedtime hours.</string>
 </resources>

@@ -6,11 +6,15 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.xnotes.core.calendar.DailyHours
 import com.xnotes.platform.AppStorageDocumentsProvider
 import com.xnotes.settings.LiveSettings
 import com.xnotes.settings.SettingsRepository
@@ -76,6 +80,36 @@ class DailyCalendarDeviceTest {
             compose.runOnUiThread { DailyNotes.today() }
             compose.waitForIdle()
             assertEquals(1, File(folder, "Daily").listFiles().orEmpty().count { it.extension == "md" })
+        }
+    }
+
+    /** An explicit edit changes this day's hours and keeps the rest of its note. */
+    @Test fun dailyHoursCanBeEditedFromTheNote() = withFolder { folder ->
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val settings = DailySettings(context)
+        val today = LocalDate.now()
+        val previous = settings.hoursPlan().dates[today]
+        settings.setDateHours(today, DailyHours())
+        try {
+            ActivityScenario.launch(EditorActivity::class.java).use {
+                compose.runOnUiThread { DailyNotes.today() }
+                val description = context.getString(R.string.daily_hours_title)
+                compose.waitUntil(20_000) {
+                    compose.onAllNodesWithTag("daily-day-bar").fetchSemanticsNodes().isNotEmpty()
+                }
+                compose.onNodeWithContentDescription(description).performClick()
+                compose.onNodeWithText(context.getString(R.string.daily_wake)).assertIsDisplayed()
+                compose.onNodeWithText("22:00").performClick()
+                compose.onNodeWithText("02:00").performClick()
+                compose.onNodeWithText(context.getString(R.string.save)).performClick()
+                val note = File(folder, "Daily/$today.md")
+                compose.waitUntil(20_000) {
+                    runCatching { note.readText().contains("Waking hours 06:00–02:00") }.getOrDefault(false)
+                }
+                assertTrue(note.readText().contains("Top three priorities"))
+            }
+        } finally {
+            settings.setDateHours(today, previous)
         }
     }
 

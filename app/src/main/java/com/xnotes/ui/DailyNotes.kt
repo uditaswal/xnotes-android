@@ -111,6 +111,7 @@ internal fun DailyDayBar(editor: Editor) {
                 color = palette.accent.toComposeColor(), fontSize = 13.sp,
             )
         }
+        if (editor.openIsMarkdown) DailyNoteHours(editor)
         DayArrow(XnotesIcons.next, stringResource(R.string.daily_next_day), "daily-next") { DailyNotes.open(date.plusDays(1)) }
     }
 }

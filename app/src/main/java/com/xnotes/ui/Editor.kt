@@ -5814,7 +5814,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 runCatching { readMarkdownTemplate(appContext.assets, asset) }.getOrNull() ?: return null
             }.orEmpty()
             template.asset?.let { TemplatePreviewRecents.recordTyped(appContext, it) }
-            return createPlainMarkdown(treeUri, parentDocId, rawName, initial)
+            val text = if (template == MarkdownNoteTemplate.DAILY_TIMETABLE) dailyMarkdownHours(appContext, rawName, initial) else initial
+            return createPlainMarkdown(treeUri, parentDocId, rawName, text)
         }
         setup.style.template?.takeIf { TemplateLibrary.entry(it) != null }?.let { TemplatePreviewRecents.recordPage(appContext, it) }
         val name = uniqueDocumentName(treeUri, parentDocId, rawName, com.xnotes.core.util.DocumentKind.NOTE)
@@ -5822,7 +5823,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val w = PageSize.mmToPx(setup.widthMm, dpi)
         val h = PageSize.mmToPx(setup.heightMm, dpi)
         val doc = Document.blankPixels(Document.DEFAULT_NEW_PAGES, w, h, dpi).also { it.created = System.currentTimeMillis() }
-        doc.style = setup.style
+        doc.style = dailyTimetableStyle(appContext, rawName, setup.style)
         TemplateLibrary.embed(doc, setup.style.template, imageDir)
         (settings.newNoteFlow ?: factoryFlow).applyTo(doc.flow)
         setup.cover?.let { style ->

@@ -13,11 +13,13 @@ internal fun Editor.applyTypedNoteTemplate(template: MarkdownNoteTemplate) {
     val asset = template.asset ?: return
     val doc = state.document
     val uri = doc.path ?: return
+    val name = shownTitle
     if (!openIsMarkdown || readOnly || !doc.flow.isEmpty) return
     autosaveScope.launch {
         val paragraphs = withContext(Dispatchers.IO) {
             runCatching {
-                val text = readMarkdownTemplate(appContext.assets, asset)
+                val initial = readMarkdownTemplate(appContext.assets, asset)
+                val text = if (template == MarkdownNoteTemplate.DAILY_TIMETABLE) dailyMarkdownHours(appContext, name, initial) else initial
                 TemplatePreviewRecents.recordTyped(appContext, asset)
                 MarkdownSource(text).flow().paragraphs.also { markdownNotes.loadFlowImages(uri, it) }
             }.getOrNull()
