@@ -110,7 +110,7 @@ internal suspend fun Editor.replacePdfSearchMatches(query: SearchQuery, replacem
     if (bytes == null) return PdfSearchApplied(report)
     if (state.document !== doc) throw PdfKitException(context.getString(R.string.pdf_search_changed))
     val operation = currentCoroutineContext()
-    return handOffPdfSearchWrite(
+    return handOffPdfWrite(
         write = {
             synchronized(PdfFileWrites.lock) {
                 if (PdfFileStamp.of(file) != stamp) throw PdfKitException(context.getString(R.string.pdf_search_changed))

@@ -10,4 +10,5 @@
     <string name="pdf_inline_similar_face">Shown in a similar face while you type. Done keeps the page\'s own font.</string>
     <string name="pdf_inline_scanned">Scanned text: the new words are drawn over the scan.</string>
     <string name="pdf_inline_overflow">The text runs past the edge of the page.</string>
+    <string name="pdf_inline_restore_failed">The PDF changed while editing and could not be restored automatically.</string>
 </resources>

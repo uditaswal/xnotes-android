@@ -31,6 +31,7 @@ import com.xnotes.platform.PdfSource
 import java.io.File
 import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -305,19 +306,33 @@ internal class PdfInlineEditSession(private val editor: Editor) {
             cancel()
             return then()
         }
+        val document = editor.state.document
         busy = true
         scope.launch {
-            val result = withContext(engine) { runCatching { write(o, text) } }
-            busy = false
-            result.onSuccess { (step, substituted) ->
+            try {
+                val substituted = handOffPdfWrite(
+                    dispatcher = engine,
+                    write = { write(o, text) },
+                    accept = { written ->
+                        if (editor.state.document !== document || document.pdfFile != o.pdfFile ||
+                            PdfFileStamp.of(o.pdfFile) != written.stamp || editor.readOnly
+                        ) throw PdfKitException(string(R.string.pdf_inline_changed))
+                        editor.history.push(written.step)
+                        written.substituted
+                    },
+                    abandon = { written -> restore(o.pdfFile, written) },
+                )
                 close(o)
-                if (editor.state.document.pdfFile == o.pdfFile) {
-                    editor.history.push(step)
-                    editor.pdfReplaced()
-                    if (substituted != null) editor.message = string(R.string.pdf_inline_substituted, substituted)
-                }
+                editor.pdfReplaced()
+                if (substituted != null) editor.message = string(R.string.pdf_inline_substituted, substituted)
                 prefetch(editor.pageIndex)
-            }.onFailure { editor.message = it.message ?: string(R.string.pdf_inline_failed) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                editor.message = failure.message ?: string(R.string.pdf_inline_failed)
+            } finally {
+                busy = false
+            }
             then()
             afterWrite?.let { queued ->
                 afterWrite = null
@@ -329,8 +344,16 @@ internal class PdfInlineEditSession(private val editor: Editor) {
     /** What asked to follow the write under way. Main thread. */
     private var afterWrite: (() -> Unit)? = null
 
-    /** Writes [text] as [o] and the PDF to disk; returns the undo step and any face drawn in place of the paragraph's own. Engine thread. */
-    private fun write(o: PdfInlineOpen, text: String): Pair<Command, String?> {
+    private data class InlineWrite(
+        val step: Command,
+        val substituted: String?,
+        val stamp: PdfFileStamp,
+        val before: Long,
+        val rewrite: PdfRewriteStep?,
+    )
+
+    /** Writes [text] as [o] on the engine thread. The revision stays provisional until history accepts it. */
+    private fun write(o: PdfInlineOpen, text: String): InlineWrite {
         val file = o.pdfFile
         val kit = kit
         if (kit == null || kitFile != file || kitStamp != o.stamp || PdfFileStamp.of(file) != o.stamp) {
@@ -341,20 +364,35 @@ internal class PdfInlineEditSession(private val editor: Editor) {
         kitStamp = null
         val bytes = kit.saveRebased()
         // Under the lock an undo also holds, so the file cannot change between the check and the write.
-        val step: Command = synchronized(PdfFileWrites.lock) {
+        return synchronized(PdfFileWrites.lock) {
             if (PdfFileStamp.of(file) != o.stamp) throw PdfKitException(string(R.string.pdf_inline_changed))
             val before = file.length()
-            val made: Command = if (bytes.size > before && PdfFileWrites.startsTheSame(file, bytes)) {
-                PdfInlineEditCommand(before, bytes.copyOfRange(before.toInt(), bytes.size), Revisions(file))
-            } else {
-                // A damaged PDF is written whole: the step keeps both versions on disk instead.
-                PdfFileWrites.rewriteStep(editor, file, bytes, this::swap)
+            val incremental = bytes.size > before && PdfFileWrites.startsTheSame(file, bytes)
+            // A damaged PDF is written whole: keep both versions on disk instead.
+            val rewrite = if (incremental) null else PdfFileWrites.rewriteStep(editor, file, bytes, this::swap)
+            val step = rewrite ?: PdfInlineEditCommand(before, bytes.copyOfRange(before.toInt(), bytes.size), Revisions(file))
+            if (!PdfFileWrites.replace(file, bytes)) {
+                rewrite?.discard()
+                throw PdfKitException(string(R.string.pdf_inline_failed))
             }
-            if (!PdfFileWrites.replace(file, bytes)) throw PdfKitException(string(R.string.pdf_inline_failed))
-            made
+            val stamp = PdfFileStamp.of(file)
+            kitStamp = stamp
+            InlineWrite(step, substituted, stamp, before, rewrite)
         }
-        kitStamp = PdfFileStamp.of(file)
-        return step to substituted
+    }
+
+    /** Roll back a write that did not reach history, unless a later change already replaced it. */
+    private suspend fun restore(file: File, written: InlineWrite) {
+        val restored = withContext(Dispatchers.IO) {
+            synchronized(PdfFileWrites.lock) {
+                if (PdfFileStamp.of(file) != written.stamp) return@synchronized false
+                val length = file.length()
+                val restored = written.rewrite?.restoreBefore(length) ?: PdfFileWrites.cut(file, written.before, length)
+                if (restored) written.rewrite?.discard()
+                restored
+            }
+        }
+        if (!restored) throw PdfKitException(string(R.string.pdf_inline_restore_failed))
     }
 
     /** Cancel: closes the paragraph without an edit. */

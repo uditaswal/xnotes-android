@@ -46,6 +46,8 @@ class PdfInlineEditReachabilityTest {
         Reachability.assertAllUsed("PdfKit.kt", "inlineBlocks", "inlineOpen", "inlineLayout", "inlineCommit", "inlineClose", "saveRebased")
         Reachability.assertAllUsed("PdfInlineEditGeometry.kt", "PdfInlineEditGeometry", "PdfInlineEditLayout")
         Reachability.assertAllUsed("PdfInlineEditCommand.kt", "PdfInlineEditCommand", "PdfRevisionFile")
-        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "editor.history.push(step)"))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "handOffPdfWrite("))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "editor.history.push(written.step)"))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "abandon = { written -> restore(o.pdfFile, written) }"))
     }
 }
