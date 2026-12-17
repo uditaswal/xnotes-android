@@ -45,6 +45,7 @@ import com.xnotes.core.history.RestyleItems
 import com.xnotes.core.model.Bookmark
 import com.xnotes.core.model.CanvasItem
 import com.xnotes.core.model.Document
+import com.xnotes.core.model.PdfRedaction
 import com.xnotes.core.model.DrawStyle
 import com.xnotes.core.model.ImageData
 import com.xnotes.core.model.ImageItem
@@ -2404,6 +2405,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 staged.delete()
             }
         }.getOrDefault(false)
+
+    /** Adopt a redacted source at a new path, beyond the reach of old PDF undo commands. Main thread. */
+    internal fun adoptRedactedPdf(doc: Document, file: java.io.File, expected: PdfFileStamp, redacted: java.io.File): Boolean {
+        if (state.document !== doc || doc.pdfFile != file || PdfFileStamp.of(file) != expected) return false
+        doc.pdfRedaction = PdfRedaction()
+        doc.pdfFile = redacted
+        adoptOpenPdf(doc)
+        pdfReplaced()
+        return true
+    }
 
     /** The note's PDF file was replaced: read it again, redraw the pages and mark the note changed. Main thread. */
     fun pdfReplaced() {
@@ -7114,7 +7125,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * has nothing to append to, so it is written whole, as an export with the note inside.
      */
     private fun writePdf(uri: String, doc: Document): Boolean = runCatching {
-        if (PdfPasswordSessions[doc] != null) return@runCatching writePdfWhole(uri, doc)
+        if (PdfPasswordSessions[doc] != null ||
+            doc.pdfRedaction?.needsRewrite(com.xnotes.platform.PdfExports.keyOf(uri)) == true
+        ) return@runCatching writePdfWhole(uri, doc)
         val start = System.nanoTime()
         val timing = com.xnotes.format.DocumentCodec.WriteTiming()
         // A provider that will not open the file to be written in place still takes it whole,
@@ -7223,8 +7236,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val session = PdfPasswordSessions[doc]
             val protection = session?.protection
             if (protection != null) invalidateThumb(thumbKey(uri, pdfName, stampOf(uri)?.modified ?: -1L))
-            // Kept in app storage until the copy over the file is seen whole; see [PdfExports.replace].
-            if (!com.xnotes.platform.PdfExports.replace(uri, pdfName, pdf)) return false
+            // Mark only the exact redacted revision in this save snapshot, and only when the
+            // provider's replacement has been read back in full.
+            val destination = com.xnotes.platform.PdfExports.keyOf(uri)
+            val redaction = doc.pdfRedaction?.takeIf { it.needsRewrite(destination) }
+            if (!com.xnotes.platform.PdfExports.replace(uri, pdfName, pdf, verifyContents = redaction != null)) return false
+            redaction?.saved(destination)
             if (session != null) {
                 val store = PdfPasswordStore(appContext, browseRoot)
                 if (protection != null) invalidateThumb(thumbKey(uri, pdfName, stampOf(uri)?.modified ?: -1L))

@@ -167,6 +167,9 @@ class PdfKit private constructor(private var handle: Long, val pageCount: Int) :
     /** Goes back one edit; false when there is none. */
     fun undo(): Boolean = synchronized(lock) { PdfKitNative.nativeUndo(live()) }
 
+    /** Whether the current revision contains a redaction and requires a complete rewrite. */
+    fun needsFullSave(): Boolean = synchronized(lock) { PdfKitNative.nativeNeedsFullSave(live()) }
+
     /** The PDF with every edit applied. */
     fun save(): ByteArray = synchronized(lock) { PdfKitNative.nativeSave(live()) } ?: throw PdfKitException("The PDF could not be saved.")
 

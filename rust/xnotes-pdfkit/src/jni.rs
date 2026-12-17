@@ -128,6 +128,11 @@ pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeInsertBlankPa
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeNeedsFullSave(_: JNIEnv, _: JClass, handle: jlong) -> jboolean {
+    unsafe { session(handle) }.is_ok_and(|s| s.needs_full_save) as jboolean
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_xnotes_platform_PdfKitNative_nativeUndo(_: JNIEnv, _: JClass, handle: jlong) -> jboolean {
     let undone = catch_unwind(AssertUnwindSafe(|| unsafe { session(handle) }.map(|s| s.undo()).unwrap_or(false))).unwrap_or(false);
     undone as jboolean

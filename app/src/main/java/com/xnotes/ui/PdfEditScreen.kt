@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.xnotes.R
+import com.xnotes.core.model.Document
 import com.xnotes.core.pdf.PdfPageGeometry
 import com.xnotes.platform.PdfBlock
 import com.xnotes.platform.PdfKit
@@ -78,8 +79,9 @@ import java.io.IOException
 @Composable
 internal fun PdfEditScreen(editor: Editor) {
     val target = editor.pdfEditPage?.let { editor.pdfEditTarget(it) } ?: return
-    val model = remember(target, editor.pdfEditStartsInRedact) {
-        PdfEditModel(target.first, target.second).apply { redactMode = editor.pdfEditStartsInRedact }
+    val document = editor.state.document
+    val model = remember(document, target, editor.pdfEditStartsInRedact) {
+        PdfEditModel(document, target.first, target.second).apply { redactMode = editor.pdfEditStartsInRedact }
     }
     val close = { editor.pdfEditPage = null }
     Dialog(
@@ -91,7 +93,7 @@ internal fun PdfEditScreen(editor: Editor) {
 }
 
 /** A page being edited: the engine session, what it shows, and what is selected or marked. */
-private class PdfEditModel(val file: File, val pdfPage: Int) {
+private class PdfEditModel(val document: Document, val file: File, val pdfPage: Int) {
     var kit: PdfKit? = null
     var openedRevision: PdfFileStamp? = null
     var blocks by mutableStateOf<List<PdfBlock>>(emptyList())
@@ -231,6 +233,21 @@ private fun PdfEditContent(editor: Editor, model: PdfEditModel, close: () -> Uni
                 currentCoroutineContext().ensureActive()
                 if (PdfFileStamp.of(file) != revision) {
                     throw PdfKitException(context.getString(R.string.pdf_edit_changed))
+                }
+                if (kit.needsFullSave()) {
+                    val redacted = File.createTempFile("redacted-", ".pdf", file.parentFile)
+                    var adopted = false
+                    try {
+                        redacted.writeBytes(bytes)
+                        withContext(Dispatchers.Main) {
+                            adopted = editor.adoptRedactedPdf(model.document, file, revision, redacted)
+                            if (!adopted) throw PdfKitException(context.getString(R.string.pdf_edit_changed))
+                            close()
+                        }
+                    } finally {
+                        if (!adopted) redacted.delete()
+                    }
+                    return@launchEdit
                 }
                 if (!editor.writeEditedPdf(file, revision, bytes)) {
                     throw IOException("PDF replacement failed")

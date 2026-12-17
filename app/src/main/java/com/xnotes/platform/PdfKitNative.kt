@@ -34,6 +34,8 @@ internal object PdfKitNative {
 
     @JvmStatic external fun nativeUndo(handle: Long): Boolean
 
+    @JvmStatic external fun nativeNeedsFullSave(handle: Long): Boolean
+
     /** The saved PDF, or null when saving failed. */
     @JvmStatic external fun nativeSave(handle: Long): ByteArray?
 
