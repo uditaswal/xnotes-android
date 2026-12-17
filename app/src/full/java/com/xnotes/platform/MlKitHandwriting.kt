@@ -11,14 +11,15 @@ import com.google.mlkit.vision.digitalink.DigitalInkRecognizer
 import com.google.mlkit.vision.digitalink.DigitalInkRecognizerOptions
 import com.google.mlkit.vision.digitalink.Ink
 import com.xnotes.core.handwriting.InkStroke
+import java.io.IOException
+import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /**
- * ML Kit Digital Ink recognition for English. The language model (a few MB) is downloaded once,
- * on Wi-Fi, when the user first converts handwriting; after that recognition runs on the device
- * and the recogniser is created only while a conversion is running, so idle cost is nil.
+ * ML Kit Digital Ink recognition for English. The model downloads over Wi-Fi from Preferences or
+ * on first conversion. Recognition then runs on the device and only opens a recogniser when needed.
  */
 internal class MlKitHandwriting(private val context: Context) : HandwritingEngine {
     private val model: DigitalInkRecognitionModel by lazy {
@@ -29,11 +30,11 @@ internal class MlKitHandwriting(private val context: Context) : HandwritingEngin
     private var recognizer: DigitalInkRecognizer? = null
 
     override suspend fun isReady(): Boolean =
-        RemoteModelManager.getInstance().isModelDownloaded(model).await()
+        RemoteModelManager.getInstance().isModelDownloaded(model).awaitInkTask()
 
     override suspend fun prepare() {
         val conditions = DownloadConditions.Builder().requireWifi().build()
-        RemoteModelManager.getInstance().download(model, conditions).await()
+        RemoteModelManager.getInstance().download(model, conditions).awaitInkTask()
         NoteSearchIndexer.handwritingReady(context)
     }
 
@@ -47,7 +48,7 @@ internal class MlKitHandwriting(private val context: Context) : HandwritingEngin
         val r = recognizer ?: DigitalInkRecognition.getClient(
             DigitalInkRecognizerOptions.builder(model).build(),
         ).also { recognizer = it }
-        val result = r.recognize(ink.build()).await()
+        val result = r.recognize(ink.build()).awaitInkTask()
         return result.candidates.firstOrNull()?.text.orEmpty()
     }
 
@@ -56,14 +57,15 @@ internal class MlKitHandwriting(private val context: Context) : HandwritingEngin
         recognizer?.close()
         recognizer = null
     }
+}
 
-    private suspend fun <T> Task<T>.await(): T = suspendCancellableCoroutine { cont ->
-        addOnCompleteListener { task ->
-            when {
-                task.isCanceled -> cont.cancel()
-                task.isSuccessful -> cont.resume(task.result)
-                else -> cont.resumeWithException(task.exception ?: IllegalStateException("Handwriting task failed"))
-            }
+/** Report a cancelled ML Kit request as a retryable failure without cancelling its caller. */
+internal suspend fun <T> Task<T>.awaitInkTask(): T = suspendCancellableCoroutine { continuation ->
+    addOnCompleteListener(Executor(Runnable::run)) { task ->
+        when {
+            task.isCanceled -> continuation.resumeWithException(IOException("Handwriting task was cancelled"))
+            task.isSuccessful -> continuation.resume(task.result)
+            else -> continuation.resumeWithException(task.exception ?: IllegalStateException("Handwriting task failed"))
         }
     }
 }

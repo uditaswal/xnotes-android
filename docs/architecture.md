@@ -131,8 +131,9 @@ copies are ciphertext.
 ### Handwriting to text (`core/handwriting/`, `platform/Handwriting*.kt`, `src/full`)
 `InkLines` groups strokes into text lines so a recogniser reads one line at a time.
 `HandwritingProvider` is declared once per flavour: `foss` returns no engine; `full` returns an ML
-Kit Digital Ink engine whose English model downloads once over Wi-Fi. "Convert to text" appears in
-the selection menu and swaps the strokes for a text box as one undo step.
+Kit Digital Ink engine. Download the English (US) model over Wi-Fi from Preferences → Input →
+Google handwriting recognition, or let the first conversion download it. Once the model is ready,
+Lasso → Convert to text runs offline and swaps the strokes for a text box as one undo step.
 
 ### OCR (`rust/xnotes-pdfkit/src/ocr.rs`, `platform/PdfOcr.kt`)
 Scanned PDFs are drawn with the framework `PdfRenderer`, read by pdfcraft's `ocrs` engine, and the
