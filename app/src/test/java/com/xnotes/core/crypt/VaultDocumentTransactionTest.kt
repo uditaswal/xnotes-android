@@ -30,12 +30,18 @@ class VaultDocumentTransactionTest {
         var failAfter: Int? = null
         var failClose = false
         var denyRead = false
+        var emptyRead = false
+        var silentlyLimit: Int? = null
         var changeOnRead: Int? = null
 
         override fun read(): InputStream {
             if (denyRead) throw IOException("Access revoked")
             reads++
             if (reads == changeOnRead) bytes = "external".toByteArray()
+            if (emptyRead) return object : InputStream() {
+                override fun read() = -1
+                override fun read(b: ByteArray, off: Int, len: Int) = 0
+            }
             return ByteArrayInputStream(bytes.copyOf())
         }
 
@@ -46,6 +52,13 @@ class VaultDocumentTransactionTest {
             return object : OutputStream() {
                 override fun write(b: Int) = write(byteArrayOf(b.toByte()))
                 override fun write(b: ByteArray, off: Int, len: Int) {
+                    val silent = silentlyLimit
+                    if (silent != null) {
+                        val count = minOf(len, (silent - output.size()).coerceAtLeast(0))
+                        output.write(b, off, count)
+                        bytes = output.toByteArray()
+                        return
+                    }
                     val limit = failAfter
                     if (limit != null && output.size() + len > limit) {
                         val count = (limit - output.size()).coerceAtLeast(0)
@@ -120,6 +133,56 @@ class VaultDocumentTransactionTest {
         assertEquals(VaultTransactionPhase.PREPARED, store.pending().single().phase)
     }
 
+    @Test fun aChangeAfterJournalSyncIsNotOverwritten() {
+        val store = store()
+        val document = Document("original".toByteArray())
+        val expected = store.fingerprint(document, vault, plain)
+        document.changeOnRead = document.reads + 3
+        fails { store.replace(document, vault, expected, plain, plain) { "new".byteInputStream() } }
+        assertEquals(0, document.writes)
+        assertArrayEquals("external".toByteArray(), document.bytes)
+        assertEquals(VaultTransactionPhase.WRITING, store.pending().single().phase)
+    }
+
+    @Test fun recoveryRechecksAfterJournalSync() {
+        val store = store()
+        val document = Document("original".toByteArray())
+        val expected = store.fingerprint(document, vault, plain)
+        document.failAfter = 1
+        fails { store.replace(document, vault, expected, plain, plain) { "replacement".byteInputStream() } }
+        val record = store.pending().single()
+        val seen = store.currentFingerprint(document)
+        val writes = document.writes
+        document.failAfter = null
+        document.changeOnRead = document.reads + 2
+        fails { store.recover(record, document, vault, VaultTransactionChoice.ORIGINAL, seen) }
+        assertEquals(writes, document.writes)
+        assertArrayEquals("external".toByteArray(), document.bytes)
+        assertEquals(VaultTransactionChoice.ORIGINAL, store.pending().single().choice)
+    }
+
+    @Test fun sealedReadWithNoProgressFailsInsteadOfHanging() {
+        val store = store()
+        val document = Document(vault.lock("original".toByteArray()))
+        document.emptyRead = true
+        fails { store.fingerprint(document, vault, sealed) }
+        assertEquals(0, document.writes)
+    }
+
+    @Test fun silentShortWriteRetainsBothStages() {
+        val store = store()
+        val document = Document("original".toByteArray())
+        val expected = store.fingerprint(document, vault, plain)
+        document.silentlyLimit = 2
+        fails { store.replace(document, vault, expected, plain, plain) { "replacement".byteInputStream() } }
+        val record = store.pending().single()
+        assertEquals(VaultTransactionContents.OTHER, store.inspect(record, document))
+        assertFalse(store.finishIfWritten(record, document, vault))
+        document.silentlyLimit = null
+        store.recover(record, document, vault, VaultTransactionChoice.ORIGINAL, store.currentFingerprint(document))
+        assertArrayEquals("original".toByteArray(), document.bytes)
+    }
+
     @Test fun recoveryRejectsAnUnseenChangeAndAnUnreadableProvider() {
         val store = store()
         val document = Document("original".toByteArray())
@@ -149,6 +212,20 @@ class VaultDocumentTransactionTest {
         assertEquals(VaultTransactionContents.REPLACEMENT, store.inspect(record, document))
         assertTrue(store.finishIfWritten(record, document, vault))
         assertTrue(store.pending().isEmpty())
+    }
+
+    @Test fun finishingPlainOutputRequiresTheStageVault() {
+        val store = store()
+        val document = Document("old".toByteArray())
+        val expected = store.fingerprint(document, vault, plain)
+        document.failClose = true
+        fails { store.replace(document, vault, expected, plain, plain) { "new".byteInputStream() } }
+        val record = store.pending().single()
+        Vault.fromKey(ByteArray(32) { 99 }).use { wrong ->
+            fails { store.finishIfWritten(record, document, wrong) }
+        }
+        assertEquals(1, store.pending().size)
+        assertTrue(store.finishIfWritten(record, document, vault))
     }
 
     @Test fun invalidSealedOriginalNeverOpensTheProvider() {
