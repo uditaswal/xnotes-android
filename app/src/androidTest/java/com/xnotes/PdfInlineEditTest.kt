@@ -184,6 +184,29 @@ class PdfInlineEditTest {
         assertTrue(firstPageText(editor).contains("The quick brown fox"))
     }
 
+    @Test fun deletesType3ParagraphAndKeepsTheOtherTextAfterReopen() {
+        val editor = openFixture("type3-text.pdf", 1)
+        ui.runOnIdle { editor.selectTool(Tool.TEXT) }
+        tapPdf(editor, 0, 80.0, 705.0)
+        ui.waitUntil(20_000) { ui.onAllNodesWithTag("pdf-inline-delete").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("pdf-inline-delete").performClick()
+        ui.waitUntil(20_000) { firstPageText(editor).contains("BA") && !firstPageText(editor).contains("AB") }
+        tapToolbar(R.string.undo)
+        ui.waitUntil(20_000) { firstPageText(editor).contains("AB") }
+        tapToolbar(R.string.redo)
+        ui.waitUntil(20_000) { !firstPageText(editor).contains("AB") && firstPageText(editor).contains("BA") }
+
+        val target = ui.activity.targetFile("type3-delete.xnote")
+        val saved = java.util.concurrent.CountDownLatch(1)
+        ui.runOnIdle { editor.saveAs(Uri.fromFile(target).toString(), target.name) { saved.countDown() } }
+        check(saved.await(30, java.util.concurrent.TimeUnit.SECONDS))
+        ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(Uri.fromFile(target).toString(), target.name) } }
+        ui.waitUntil(20_000) {
+            ui.runOnIdle { editor.state.document.path == Uri.fromFile(target).toString() && editor.hasPdf }
+        }
+        ui.waitUntil(20_000) { firstPageText(editor).contains("BA") && !firstPageText(editor).contains("AB") }
+    }
+
     @Test fun oneTapEditsATextBoxOnAPdfAndClearingItCanBeUndone() {
         val editor = openFixture()
         ui.runOnIdle { editor.selectTool(Tool.TEXT) }
@@ -229,8 +252,8 @@ class PdfInlineEditTest {
 
     private fun EditorActivity.targetFile(name: String): File = File(cacheDir, name).also { it.delete() }
 
-    private fun openFixture(): Editor {
-        val fixture = TestDocs.fixture("text3.pdf")
+    private fun openFixture(name: String = "text3.pdf", pages: Int = 3): Editor {
+        val fixture = TestDocs.fixture(name)
         val field = EditorActivity::class.java.getDeclaredField("editor").apply { isAccessible = true }
         val activity = ui.activity
         ui.waitUntil(timeoutMillis = 15_000) { ui.runOnIdle { field.get(activity) != null } }
@@ -242,7 +265,7 @@ class PdfInlineEditTest {
         ui.waitUntil(timeoutMillis = 20_000) {
             ui.onAllNodesWithContentDescription(ui.activity.getString(R.string.pdf_tools_title)).fetchSemanticsNodes().isNotEmpty()
         }
-        ui.runOnIdle { assertEquals(3, editor.pageCount) }
+        ui.runOnIdle { assertEquals(pages, editor.pageCount) }
         return editor
     }
 

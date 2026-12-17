@@ -143,8 +143,10 @@ private fun InlineEditor(editor: Editor, session: PdfInlineEditSession, o: PdfIn
 
     // Each keystroke laid out by the engine a frame later: the frame shows where Done puts the text.
     LaunchedEffect(o, session.value.text) {
-        withFrameNanos { }
-        session.measure(o, session.value.text)
+        if (block.program != "type3") {
+            withFrameNanos { }
+            session.measure(o, session.value.text)
+        }
     }
 
     // Lift the paragraph above the keyboard.
@@ -263,9 +265,11 @@ private fun InlineField(session: PdfInlineEditSession, o: PdfInlineOpen, g: PdfI
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(o) {
-        withFrameNanos { }
-        runCatching { focus.requestFocus() }
-        keyboard?.show()
+        if (block.program != "type3") {
+            withFrameNanos { }
+            runCatching { focus.requestFocus() }
+            keyboard?.show()
+        }
     }
 
     val color = filteredColor(block.color, session.pageFilter().pageMatrix)
@@ -284,6 +288,7 @@ private fun InlineField(session: PdfInlineEditSession, o: PdfInlineOpen, g: PdfI
         Layout(content = {
             BasicTextField(
                 value = session.value,
+                readOnly = block.program == "type3",
                 onValueChange = { session.value = it },
                 textStyle = style,
                 cursorBrush = SolidColor(palette.accent.toComposeColor()),
@@ -349,6 +354,9 @@ private fun InlineBar(session: PdfInlineEditSession, o: PdfInlineOpen, frame: co
                 modifier = Modifier.widthIn(max = 260.dp).padding(start = 10.dp, end = 4.dp),
             )
         }
+        TextButton(onClick = { session.deleteParagraph() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-inline-delete")) {
+            Text(stringResource(R.string.delete))
+        }
         TextButton(onClick = { session.cancel() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-inline-cancel")) {
             Text(stringResource(R.string.cancel))
         }
@@ -360,6 +368,7 @@ private fun InlineBar(session: PdfInlineEditSession, o: PdfInlineOpen, frame: co
 
 /** What the bar says about [block]: the scan it is written over, the page edge it runs past, or the face standing in for its own. */
 private fun notice(block: PdfInlineBlock, ownFace: Boolean, overflow: Boolean): Int? = when {
+    block.program == "type3" -> R.string.pdf_inline_type3
     overflow -> R.string.pdf_inline_overflow
     block.invisible -> R.string.pdf_inline_scanned
     !ownFace && block.program != "none" -> R.string.pdf_inline_similar_face

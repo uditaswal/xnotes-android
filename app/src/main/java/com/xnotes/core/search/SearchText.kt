@@ -147,18 +147,25 @@ class SearchText private constructor(
         private val EMPTY = IntArray(0)
 
         /** A PDF page's text: characters without text and line-end hyphens are left out. */
-        fun of(page: PageText): SearchText = ofPdf(page.length, page::codepoint, page::isHyphen)
+        fun of(page: PageText): SearchText = ofPdf(page.length, page::codepoint, page::isHyphen, page::isUnmapped)
 
         /** A PDF page's text from its [codepoints] and [PageText] flag bits alone. */
         fun ofPdf(codepoints: IntArray, flags: ByteArray): SearchText =
-            ofPdf(codepoints.size, { codepoints[it] }, { flags[it].toInt() and PageText.HYPHEN != 0 })
+            ofPdf(codepoints.size, { codepoints[it] }, { flags[it].toInt() and PageText.HYPHEN != 0 },
+                { flags[it].toInt() and PageText.UNMAPPED != 0 })
 
-        private inline fun ofPdf(length: Int, codepoint: (Int) -> Int, isHyphen: (Int) -> Boolean): SearchText {
+        private inline fun ofPdf(
+            length: Int, codepoint: (Int) -> Int, isHyphen: (Int) -> Boolean, isUnmapped: (Int) -> Boolean,
+        ): SearchText {
             val b = Builder(length)
             for (i in 0 until length) {
                 val cp = codepoint(i)
-                if (cp == 0 || isHyphen(i)) continue
-                b.add(cp, i, i)
+                if (isUnmapped(i)) {
+                    // Keep a word boundary across an undecodable glyph.
+                    b.add(' '.code, i, i)
+                } else if (cp != 0 && !isHyphen(i)) {
+                    b.add(cp, i, i)
+                }
             }
             return b.build()
         }

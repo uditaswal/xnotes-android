@@ -69,7 +69,19 @@ class PageTextTest {
     fun unmappedGlyphsAreFlagged() {
         val page = PageText(intArrayOf(0x41), FloatArray(4), byteArrayOf(PageText.UNMAPPED.toByte()), null)
         assertTrue(page.isUnmapped(0))
-        assertEquals("A", page.text())
+        assertEquals("�", page.text())
+        assertFalse(page.hasReadableText())
+    }
+
+    @Test
+    fun unmappedFontCodesDoNotMasqueradeAsCopiedUnicode() {
+        val page = PageText(
+            intArrayOf('a'.code, 0x41, 0x1F642, 'b'.code),
+            FloatArray(16), byteArrayOf(0, PageText.UNMAPPED.toByte(), 0, 0), null,
+        )
+        assertEquals("a�🙂b", page.text())
+        assertEquals("�", page.text(1, 2))
+        assertTrue(page.hasReadableText())
     }
 
     @Test(expected = IllegalArgumentException::class)
