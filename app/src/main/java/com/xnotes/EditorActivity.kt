@@ -106,6 +106,7 @@ import com.xnotes.platform.PdfPassword
 import com.xnotes.platform.PdfProtection
 import com.xnotes.ui.DialogButton
 import com.xnotes.ui.Editor
+import com.xnotes.ui.canUseHandwrittenTools
 import com.xnotes.ui.PdfPasswordHost
 import com.xnotes.ui.PdfPasswordOutputDialog
 import com.xnotes.ui.PdfPasswordOutputRequest
@@ -1223,6 +1224,24 @@ private fun EditorScreen(
         }
     }
 
+    /** Export a handwritten note to a separate PDF, optionally protected or compressed. */
+    fun exportHandwrittenPdf(from: Editor, protection: PdfProtection?, preset: com.xnotes.core.pdf.PdfCompressPreset?) {
+        val doc = from.state.document
+        val stem = from.title
+        if (preset != null && !com.xnotes.platform.PdfCompress.available) {
+            from.message = context.getString(R.string.pdf_compress_unavailable)
+            return
+        }
+        runPdfExport(stem, shareDir = false, protection = protection,
+            render = { out, progress, cancelled ->
+                check(from.state.document === doc)
+                if (preset == null) from.exportPdf(out, progress, cancelled)
+                else com.xnotes.ui.exportCompressedHandwrittenPdf(context, from, preset, out, progress, cancelled)
+            },
+            onReady = { temp -> pendingExportTemp = temp; savePdfLauncher.launch("$stem.pdf") },
+        )
+    }
+
     fun exportOpenPdf(from: Editor) {
         val doc = from.state.document
         choosePdfOutput(R.string.export_pdf, PdfPasswordSessions[doc]?.protection) { protection ->
@@ -1472,6 +1491,8 @@ private fun EditorScreen(
                 },
                 onSharePages = { pane, pages, asPdf -> sharePages(pane, pages, asPdf) },
                 onSavePdfAs = { pane -> launchSaveAs(pane, asPdf = true) },
+                onSaveEditable = { pane -> launchSaveAs(pane, asPdf = false) },
+                onExportHandwritten = { pane, protection, preset -> exportHandwrittenPdf(pane, protection, preset) },
                 onExportOpenPdf = { pane -> exportOpenPdf(pane) },
                 onSavePagesAsPdf = { pane, pages -> savePagesAsPdf(pane, pages) },
                 onSavePagesAsImages = { pane, pages -> savePagesAsImages(pane, pages) },
@@ -1775,6 +1796,8 @@ private class PaneActions(
     val onTemplateFromImage: (com.xnotes.core.template.TemplateKind) -> Unit,
     val onSharePages: (Editor, List<Int>, Boolean) -> Unit,
     val onSavePdfAs: (Editor) -> Unit,
+    val onSaveEditable: (Editor) -> Unit,
+    val onExportHandwritten: (Editor, PdfProtection?, com.xnotes.core.pdf.PdfCompressPreset?) -> Unit,
     val onExportOpenPdf: (Editor) -> Unit,
     val onSavePagesAsPdf: (Editor, List<Int>) -> Unit,
     val onSavePagesAsImages: (Editor, List<Int>) -> Unit,
@@ -2170,8 +2193,9 @@ private fun EditorPane(
                             panel(if (floatingPanel) clear.padding(8.dp) else clear)
                         }
                         if (menus == null) com.xnotes.ui.glass.GlassMenuLayer(glassMenus)
-                        if (editor.hasPdf) com.xnotes.ui.PdfToolsOverlay(
+                        if (editor.hasPdf || editor.canUseHandwrittenTools) com.xnotes.ui.PdfToolsOverlay(
                             editor, actions.onSavePdfAs, actions.onExportOpenPdf,
+                            actions.onSaveEditable, actions.onExportHandwritten,
                         ) { actions.onInsertPdf(editor, it) }
                     }
                 }

@@ -15,7 +15,7 @@ class PdfPasswordReachabilityTest {
     @Test fun autosaveAndPdfToolsUseTheProtectedWriter() {
         assertTrue(Reachability.mentions("Editor.kt", "withPdfSaveChoice(doc)"))
         assertTrue(Reachability.mentions("Editor.kt", "PdfPassword.protect(to, protection)"))
-        assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.PASSWORD -> PdfToolsPasswordDialog("))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "else PdfToolsPasswordDialog("))
         assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "editor.changePdfProtection("))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.SAVE_AS -> onSaveAs(editor)"))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.EXPORT -> onExport(editor)"))

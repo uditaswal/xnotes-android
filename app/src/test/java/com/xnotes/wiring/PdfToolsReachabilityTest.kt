@@ -6,11 +6,11 @@ import org.junit.Test
 class PdfToolsReachabilityTest {
     @Test fun pdfToolsIsPinnedToTheProductionToolbar() {
         assertTrue(Reachability.mentions("EditorActivity.kt", "Toolbar("))
-        assertTrue(Reachability.mentions("Toolbar.kt", "if (editor.hasPdf) PdfToolsButton(editor)"))
-        assertTrue(Reachability.mentions("EditorActivity.kt", "if (editor.hasPdf) com.xnotes.ui.PdfToolsOverlay("))
+        assertTrue(Reachability.mentions("Toolbar.kt", "if (editor.hasPdf || editor.canUseHandwrittenTools) PdfToolsButton(editor)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "if (editor.hasPdf || editor.canUseHandwrittenTools) com.xnotes.ui.PdfToolsOverlay("))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "editor.pdfToolsDocument = editor.state.document"))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "if (hub)"))
-        assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfToolsSheet(canSplit"))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfToolsSheet("))
     }
 
     @Test fun allTilesRouteToTheirProductionEntryPoints() {
@@ -42,7 +42,7 @@ class PdfToolsReachabilityTest {
             "PdfTool.STAMP -> PdfPagesStampDialog(",
             "PdfTool.BATES -> PdfPagesStampDialog(editor, page, startInBates = true",
             "PdfTool.EXHIBIT -> PdfPagesExhibitDialog(",
-            "PdfTool.PASSWORD -> PdfToolsPasswordDialog(",
+            "else PdfToolsPasswordDialog(",
         )
         for (route in routes) assertTrue(route, Reachability.mentions("PdfToolsHub.kt", route))
 
