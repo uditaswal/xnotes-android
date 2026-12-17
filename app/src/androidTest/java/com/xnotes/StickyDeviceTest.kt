@@ -1,6 +1,7 @@
 package com.xnotes
 
 import android.net.Uri
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -92,6 +94,9 @@ class StickyDeviceTest {
         ui.onAllNodesWithTag("sticky-row")[0].performClick()
         ui.waitUntil(timeoutMillis = 20_000) { ui.onAllNodesWithTag("sticky-card").fetchSemanticsNodes().isNotEmpty() }
         assertTrue(ui.runOnIdle { editor.sidebarVisible })
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.close)).performTouchInput { click() }
+        assertTrue(ui.runOnIdle { !editor.sidebarVisible })
+        ui.onNodeWithTag("sticky-card").fetchSemanticsNode()
     }
 
     private fun insertFromToolbar() {

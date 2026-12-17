@@ -1,5 +1,6 @@
 package com.xnotes.ui
 
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -87,6 +88,7 @@ internal fun StickyCard(
     at: IntOffset,
     focusOnOpen: Boolean,
     readOnly: Boolean,
+    bookmarksOpen: Boolean,
     onDismiss: () -> Unit,
     onText: (String) -> Unit,
     onTitle: (String) -> Unit,
@@ -106,7 +108,13 @@ internal fun StickyCard(
     var drag by remember { mutableStateOf(Pt(0.0, 0.0)) }
     val moved = rememberUpdatedState(onMove)
     val position = remember(at, gap, drag) { StickyCardPosition(at + IntOffset(drag.x.toInt(), drag.y.toInt()), gap) }
-    Popup(position, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
+    // Keep keyboard focus for editing while allowing the open Bookmarks panel to receive taps.
+    val properties = if (bookmarksOpen) {
+        PopupProperties(flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, dismissOnClickOutside = false)
+    } else {
+        PopupProperties(focusable = true)
+    }
+    Popup(position, onDismissRequest = onDismiss, properties = properties) {
         val shape = RoundedCornerShape(topStart = 14.dp, topEnd = 6.dp, bottomEnd = 14.dp, bottomStart = 14.dp)
         Box(
             Modifier.width(252.dp).testTag("sticky-card").shadow(10.dp, shape).clip(shape).background(paper),
