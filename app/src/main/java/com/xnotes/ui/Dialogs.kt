@@ -249,6 +249,7 @@ internal fun DialogField(
     password: Boolean = false,
     showPassword: Boolean = false,
     secret: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val palette = LocalPalette.current
     val focus = remember { FocusRequester() }
@@ -261,6 +262,7 @@ internal fun DialogField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
+            enabled = enabled,
             modifier = Modifier
                 .fillMaxWidth()
                 .focusRequester(focus)
@@ -277,7 +279,7 @@ internal fun DialogField(
             singleLine = lines == 1,
             minLines = lines,
             maxLines = if (lines == 1) 1 else 10,
-            // A [secret] (a recovery phrase) stays visible but, like a password, out of the keyboard's learning.
+            // Secret fields keep recovery words out of the keyboard's learning.
             keyboardOptions = when {
                 password || secret -> KeyboardOptions(
                     keyboardType = KeyboardType.Password, imeAction = ImeAction.Done,
@@ -334,6 +336,7 @@ internal fun DialogField(
     password: Boolean = false,
     showPassword: Boolean = false,
     secret: Boolean = false,
+    enabled: Boolean = true,
 ) {
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
     DialogField(
@@ -352,6 +355,7 @@ internal fun DialogField(
         password = password,
         showPassword = showPassword,
         secret = secret,
+        enabled = enabled,
     )
 }
 

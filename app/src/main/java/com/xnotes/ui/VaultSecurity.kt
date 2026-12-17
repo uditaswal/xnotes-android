@@ -152,6 +152,7 @@ internal fun VaultManageDialog(root: String, action: VaultManagement, close: () 
     var legacyVault by remember { mutableStateOf<Pair<VaultKeyFile, Vault>?>(null) }
     var error by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
     val active = remember { booleanArrayOf(true) }
     val dismiss = { if (!busy) close() }
     val verified = legacyVault
@@ -202,7 +203,8 @@ internal fun VaultManageDialog(root: String, action: VaultManagement, close: () 
                 }
             },
         ) {
-            DialogField(legacyPhrase, { legacyPhrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), lines = 3, secret = true)
+            VaultSecretField(legacyPhrase, { legacyPhrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), recovery = true, enabled = !busy)
+            if (busy) VaultVerificationProgress(recovery = true)
             VaultError(error)
         }
         return
@@ -230,7 +232,9 @@ internal fun VaultManageDialog(root: String, action: VaultManagement, close: () 
                                 error = R.string.vault_missing_keys
                                 return@launch
                             }
+                            verifying = true
                             val vault = withContext(Dispatchers.Default) { runCatching { Vault.unlock(file, current) }.getOrNull() }
+                            verifying = false
                             if (vault == null) {
                                 error = R.string.vault_wrong_password
                                 return@launch
@@ -281,12 +285,13 @@ internal fun VaultManageDialog(root: String, action: VaultManagement, close: () 
             }
         },
     ) {
-        DialogField(password, { password = it; error = null }, label = stringResource(R.string.vault_password), password = true)
+        VaultSecretField(password, { password = it; error = null }, label = stringResource(R.string.vault_password), enabled = !busy)
         if (action == VaultManagement.PASSWORD) {
-            DialogField(newPassword, { newPassword = it; error = null }, label = stringResource(R.string.vault_recover_new_password), password = true)
-            DialogField(repeat, { repeat = it; error = null }, label = stringResource(R.string.vault_password_again), password = true)
+            VaultSecretField(newPassword, { newPassword = it; error = null }, label = stringResource(R.string.vault_recover_new_password), enabled = !busy)
+            VaultSecretField(repeat, { repeat = it; error = null }, label = stringResource(R.string.vault_password_again), enabled = !busy)
             Text(stringResource(R.string.vault_change_password_old_copies), color = LocalPalette.current.textDim.toComposeColor(), fontSize = 13.sp)
         }
+        if (verifying) VaultVerificationProgress()
         VaultError(error)
     }
 }
