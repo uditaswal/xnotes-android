@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="toolbar_tools_visible">Tools on the toolbar</string>
+    <string name="toolbar_tools_visibility_help">Select a tool to show or hide its button. The same choices apply when the toolbar is on a side edge.</string>
+    <string name="toolbar_show">Show</string>
+    <string name="toolbar_hide">Hide</string>
+    <string name="toolbar_show_item">Show %1$s</string>
+    <string name="toolbar_hide_item">Hide %1$s</string>
+    <string name="toolbar_edit_colours">Edit toolbar colours</string>
+    <string name="toolbar_swatch_number">Colour %1$d</string>
+    <string name="toolbar_cancel_tool">Cancel tool</string>
+    <string name="toolbar_active_tool">Active tool · %1$s</string>
+</resources>

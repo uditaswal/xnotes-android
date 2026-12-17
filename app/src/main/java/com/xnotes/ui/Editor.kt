@@ -3436,6 +3436,24 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         settingsRepo.save(settings)
     }
 
+    /** Change a toolbar swatch without selecting it or recolouring a selected object. */
+    fun setToolbarColorPreference(index: Int, color: Rgba) {
+        if (index !in toolbarColors.indices) return
+        recolorSwatch(index, color)
+        infiniteOrNull?.recolorSwatch(index, color)
+        settings = settings.copy(
+            toolbarColorsDark = if (swatchesDark) toolbarColors else otherSwatches,
+            toolbarColorsLight = if (swatchesDark) otherSwatches else toolbarColors,
+        )
+        saveSettingsSoon()
+    }
+
+    /** Remember the final colour after the picker closes. */
+    fun finishToolbarColorPreference(index: Int) {
+        rememberSwatchColor(index)
+        saveSettingsSoon()
+    }
+
     /** Set how many colour swatches the toolbar shows (1-15) and persist. */
     fun applyToolbarColorCount(count: Int) {
         val c = count.coerceIn(1, InkPalette.MAX_SWATCHES)
