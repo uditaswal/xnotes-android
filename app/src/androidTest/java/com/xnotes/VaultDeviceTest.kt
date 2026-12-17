@@ -157,6 +157,19 @@ class VaultDeviceTest {
                 listedNote().performClick()
                 compose.onNodeWithTag("vault-lock-screen").assertIsDisplayed()
                 awaitText(R.string.vault_password)
+                fun toggleSecret(id: Int) {
+                    compose.onNodeWithContentDescription(label(id)).performClick()
+                }
+                toggleSecret(R.string.vault_show_secret)
+                compose.onNodeWithContentDescription(label(R.string.vault_hide_secret)).assertIsDisplayed()
+                toggleSecret(R.string.vault_hide_secret)
+                click(R.string.vault_forgot)
+                awaitText(R.string.vault_phrase_label)
+                toggleSecret(R.string.vault_show_secret)
+                compose.onNodeWithContentDescription(label(R.string.vault_hide_secret)).assertIsDisplayed()
+                toggleSecret(R.string.vault_hide_secret)
+                click(R.string.vault_use_password)
+                awaitText(R.string.vault_password)
                 val lockField = compose.onNode(
                     hasSetTextAction() and hasAnyAncestor(hasTestTag("vault-lock-screen")), useUnmergedTree = true,
                 )

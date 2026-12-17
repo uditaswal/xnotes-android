@@ -200,8 +200,8 @@ private fun VaultSetupDialog(editor: Editor, root: String, prompt: VaultPrompt.S
                 }
             },
         ) {
-            DialogField(password, { password = it; error = null }, label = stringResource(R.string.vault_password), password = true)
-            DialogField(again, { again = it; error = null }, label = stringResource(R.string.vault_password_again), password = true, error = error?.let { stringResource(it) })
+            VaultSecretField(password, { password = it; error = null }, label = stringResource(R.string.vault_password), enabled = !busy)
+            VaultSecretField(again, { again = it; error = null }, label = stringResource(R.string.vault_password_again), enabled = !busy, error = error?.let { stringResource(it) })
         }
         return
     }
@@ -302,11 +302,11 @@ private fun VaultVerifyWords(
         },
     ) {
         for ((position, index) in indices.withIndex()) {
-            DialogField(
+            VaultSecretField(
                 answers[position],
                 { word -> answers = answers.toMutableList().also { it[position] = word }; mismatch = false },
                 label = stringResource(R.string.vault_word_number, index + 1),
-                password = true,
+                enabled = !busy,
             )
         }
         VaultError(if (mismatch) R.string.vault_verify_error else saveError)
@@ -353,6 +353,7 @@ private fun VaultLockScreen(
     var recovering by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var verifying by remember { mutableStateOf(false) }
     val state by produceState<VaultKeyStatus>(VaultKeyStatus.Loading, root) {
         value = withContext(Dispatchers.IO) { VaultKeyStatus.read(context, root) }
     }
@@ -390,10 +391,11 @@ private fun VaultLockScreen(
                     SheetButton(stringResource(R.string.cancel), Modifier.fillMaxWidth(), onClick = close)
                 } else {
                     if (recovering) {
-                        DialogField(phrase, { phrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), lines = 3, secret = true)
+                        VaultSecretField(phrase, { phrase = it; error = null }, label = stringResource(R.string.vault_phrase_label), recovery = true, enabled = !busy)
                     } else {
-                        DialogField(password, { password = it; error = null }, label = stringResource(R.string.vault_password), password = true)
+                        VaultSecretField(password, { password = it; error = null }, label = stringResource(R.string.vault_password), enabled = !busy)
                     }
+                    if (verifying) VaultVerificationProgress(recovering)
                     VaultError(error)
                     ConfirmButtons(
                         stringResource(R.string.vault_unlock), close,
@@ -405,6 +407,7 @@ private fun VaultLockScreen(
                         val usePhrase = recovering
                         password = ""
                         busy = true
+                        verifying = true
                         error = null
                         scope.launch {
                             val vault = withContext(Dispatchers.Default) {
@@ -417,6 +420,7 @@ private fun VaultLockScreen(
                                     secret.fill('\u0000')
                                 }
                             }
+                            verifying = false
                             busy = false
                             if (vault != null) opened(vault, ticket)
                             else error = if (usePhrase) R.string.vault_phrase_wrong else R.string.vault_wrong_password
