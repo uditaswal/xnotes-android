@@ -38,6 +38,15 @@ object VaultSession {
         }
     }
 
+    /** A key and generation captured together for a scoped PDF opening. */
+    @Synchronized
+    internal fun borrowSnapshot(root: String): Pair<Long, Vault>? =
+        borrow(root)?.let { generation to it }
+
+    @Synchronized
+    internal fun isCurrent(root: String, ticket: Long): Boolean =
+        generation == ticket && get(root) != null
+
     @Synchronized
     internal fun ticket(): Long = generation
 
