@@ -10,7 +10,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,7 +28,10 @@ class MlKitInkTaskTest {
     @Test fun failedGoogleTaskPreservesTheOriginalError() = runBlocking {
         val failure = IOException("Could not download the model")
         val caught = runCatching { Tasks.forException<Void>(failure).awaitInkTask() }.exceptionOrNull()
-        assertSame(failure, caught)
+        assertTrue(caught is IOException)
+        assertEquals(failure.message, caught?.message)
+        // Coroutine stack recovery can copy the exception and link the original as its cause.
+        assertTrue(caught === failure || caught?.cause === failure)
     }
 
     @Test fun cancellingTheCallerPreventsItFromUsingALateResult() = runBlocking {
