@@ -3,7 +3,7 @@
 The Pro Suite adds PDF editing, document import, typed notes, library
 navigation, and private storage to the handwriting and annotation workflow.
 The suite was developed on `feat/pro-suite`. The latest editing and toolbar
-work is committed locally on `feat/pro-suite-next`. For the published fork
+work is maintained on `feat/pro-suite-next`. For the published fork
 comparison, use
 [`original_xnotes` through `feat/pro-suite`](https://github.com/uditaswal/xnotes-android/compare/original_xnotes...feat/pro-suite).
 
@@ -44,7 +44,7 @@ comparison, use
 | Highlighter and tool order | A marker-shaped Highlighter sits beside the first Pen on default note and canvas toolbars. On upgrade, untouched saved defaults pick up the new order. Custom order and visibility are preserved. | Preferences → Toolbar → choose the note or canvas toolbar and reorder its tools. |
 | Finger drawing | Draw directly on the screen with finger drawing enabled by default for new settings. The pen menu exposes the switch, and an existing choice to turn it off is preserved. | Open a drawing note or canvas → open the pen settings → Draw with finger. |
 | Diagram tool | Draw flowcharts with shapes, text, frames, arrows, and connectors that follow their shapes. Edit and move objects on the canvas and undo changes. | Open a drawing note → toolbar → Diagram. |
-| Google handwriting recognition | Download the English (US) model over Wi-Fi in the Full edition, with a retry option if the download is interrupted. Convert selected ink offline as one undo step. The conversion stays tied to the strokes selected when it started. | Preferences → Input → Google handwriting recognition → Download English model. In a note, use Lasso → Convert to text. |
+| Google handwriting recognition | Download the English (US) model over Wi-Fi in the Full edition. The screen shows when it is waiting for Wi-Fi and offers a retry if the download is interrupted. Convert selected ink offline as one undo step. The conversion stays tied to the strokes selected when it started. | Preferences → Input → Google handwriting recognition → Download English model. In a note, use Lasso → Convert to text. |
 
 ## Office files, library, and daily work
 
@@ -77,6 +77,9 @@ comparison, use
   externally changed files and badges conflict copies. Save tracking
   distinguishes the app's own edits from external changes and follows a
   renamed or moved file to avoid stray copies.
+- **PDF file replacement.** The app flushes staged PDF bytes to storage
+  before replacing the current file. Inline edits, form changes, and
+  undo and redo share that write path.
 - **Build variants.** `foss` has no Internet permission. `full` adds the
   one-time handwriting model download. Native PDF operations use the Rust
   library alongside PDFium. The CI workflow names APKs with the app version

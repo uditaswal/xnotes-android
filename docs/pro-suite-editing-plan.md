@@ -57,7 +57,7 @@ permission to build or push.
 
 ## Device checks for the next authorized build
 
-- **Handwriting model** — install the Full APK, open Preferences → Input → Google handwriting recognition, download the English (US) model over Wi-Fi, then disconnect and use Lasso → Convert to text on a handwritten note.
+- **Handwriting model** — install the Full APK, open Preferences → Input → Google handwriting recognition, request the English (US) model without Wi-Fi, verify Waiting for Wi-Fi, then connect and verify the download. Disconnect and use Lasso → Convert to text on a handwritten note.
 - **Sticky notes and Bookmarks** — add a sticky to a handwritten note or PDF, edit its Title, collapse it, and reopen it from the Bookmarks toolbar button. The panel stays open until Close. Reopen the saved note and check that title and body remain independent.
 - **Toolbar** — check Pen followed by Highlighter on a fresh default bar and after upgrading without customizing the old default. Use Preferences → Toolbar to change the tool order, then restart and check that it persists. In the top tab strip, use More → Show in top bar to change visibility. Unpin a running timer and reopen its controls from More.
 - **Find and Replace** — open Find in a typed note, handwritten note or PDF and choose Find and replace beside the query field. Check Replace on the current match and Replace all, then undo once. In a spreadsheet use the sheet menu and check both scopes, with formula and literal cells in the same workbook.

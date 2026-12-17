@@ -32,6 +32,8 @@ internal class MlKitHandwriting(private val context: Context) : HandwritingEngin
     override suspend fun isReady(): Boolean =
         RemoteModelManager.getInstance().isModelDownloaded(model).awaitInkTask()
 
+    override fun downloadWifiAvailable() = handwritingDownloadWifi(context)
+
     override suspend fun prepare() {
         val conditions = DownloadConditions.Builder().requireWifi().build()
         RemoteModelManager.getInstance().download(model, conditions).awaitInkTask()

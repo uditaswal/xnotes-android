@@ -21,12 +21,13 @@ import com.xnotes.platform.HandwritingProvider
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 
 private enum class ModelStatus(val label: Int) {
     CHECKING(R.string.hw_model_checking),
     MISSING(R.string.hw_model_help),
-    DOWNLOADING(R.string.hw_model_downloading),
+    REQUESTED(R.string.hw_model_preparing),
     READY(R.string.hw_model_ready),
     UNAVAILABLE(R.string.hw_model_download_failed),
 }
@@ -48,6 +49,24 @@ internal fun HandwritingModelPreference() {
         }
     }
 
+    var wifiAvailable by remember(engine) { mutableStateOf<Boolean?>(null) }
+    val requested = status == ModelStatus.REQUESTED
+    LaunchedEffect(engine, requested) {
+        if (!requested) return@LaunchedEffect
+        try {
+            engine.downloadWifiAvailable().collect { wifiAvailable = it }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            wifiAvailable = null
+        }
+    }
+
+    val label = if (requested) when (wifiAvailable) {
+        false -> R.string.hw_model_waiting_wifi
+        true -> R.string.hw_model_downloading
+        null -> status.label
+    } else status.label
     val palette = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
@@ -56,10 +75,11 @@ internal fun HandwritingModelPreference() {
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
         )
-        Text(stringResource(status.label), color = palette.textDim.toComposeColor(), fontSize = 12.sp)
+        Text(stringResource(label), color = palette.textDim.toComposeColor(), fontSize = 12.sp)
         if (status == ModelStatus.MISSING || status == ModelStatus.UNAVAILABLE) {
             TextButton(onClick = {
-                status = ModelStatus.DOWNLOADING
+                wifiAvailable = null
+                status = ModelStatus.REQUESTED
                 scope.launch {
                     status = try {
                         engine.prepare()

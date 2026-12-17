@@ -2,6 +2,7 @@ package com.xnotes.platform
 
 import android.content.Context
 import com.xnotes.core.handwriting.InkStroke
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Turns handwriting into text. Only the `full` flavour has an engine; the offline `foss` build
@@ -10,6 +11,9 @@ import com.xnotes.core.handwriting.InkStroke
 interface HandwritingEngine {
     /** True once the language model is on the device, so recognising needs no network. */
     suspend fun isReady(): Boolean
+
+    /** Whether a Wi-Fi network currently has a validated Internet connection. */
+    fun downloadWifiAvailable(): Flow<Boolean>
 
     /** Downloads the language model, once. Wi-Fi only. */
     suspend fun prepare()

@@ -3,6 +3,8 @@
     <string name="hw_model_title">Google handwriting recognition</string>
     <string name="hw_model_checking">Checking for the English (US) model…</string>
     <string name="hw_model_help">Download the English (US) model over Wi-Fi to convert ink to text offline.</string>
+    <string name="hw_model_preparing">Preparing the English (US) model download…</string>
+    <string name="hw_model_waiting_wifi">Waiting for Wi-Fi to download the English (US) model…</string>
     <string name="hw_model_downloading">Downloading the English (US) model…</string>
     <string name="hw_model_ready">English (US) is ready for offline recognition.</string>
     <string name="hw_model_download_failed">The English (US) model is unavailable. Check Wi-Fi and try again.</string>
