@@ -7319,6 +7319,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * has nothing to append to, so it is written whole, as an export with the note inside.
      */
     private fun writePdf(uri: String, doc: Document): Boolean = runCatching {
+        // A PDF's seekable save path cannot write a vault envelope. An unreadable target is
+        // also unsafe to truncate, even if the editor still has an older copy open.
+        if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@runCatching false
         if (PdfPasswordSessions[doc] != null ||
             doc.pdfRedaction?.needsRewrite(com.xnotes.platform.PdfExports.keyOf(uri)) == true
         ) return@runCatching writePdfWhole(uri, doc)
