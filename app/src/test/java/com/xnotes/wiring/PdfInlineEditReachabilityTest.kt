@@ -15,7 +15,8 @@ class PdfInlineEditReachabilityTest {
     @Test fun theTextToolsTapOnAPdfPageReachesTheEditor() {
         assertTrue(Reachability.mentions("PdfInlineEditOverlay.kt", "editor.controller.onPdfTextTap = { pageIndex, local -> session.tap(pageIndex, local) }"))
         assertTrue(Reachability.mentions("InteractionController.kt", "var onPdfTextTap: ((Int, Pt) -> Boolean)? = null"))
-        assertTrue(Reachability.mentions("InteractionController.kt", "state.document.pages[it].pdfPage } != null) return beginTextBoxGesture(content)"))
+        assertTrue(Reachability.mentions("InteractionController.kt", "return beginTextBoxGesture(content, editOnTap = true)"))
+        assertTrue(Reachability.mentions("InteractionController.kt", "textTapEdits = editOnTap"))
         assertTrue(Reachability.mentions("InteractionController.kt", "onPdfTextTap?.invoke(pi, startLocal) == true"))
         // The Text tool is on the bar as it ships.
         assertTrue(Reachability.mentions("ToolbarLayout.kt", "ToolbarItem.RULER, ToolbarItem.TEXT,"))

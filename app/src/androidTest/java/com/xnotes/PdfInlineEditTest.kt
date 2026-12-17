@@ -3,6 +3,7 @@ package com.xnotes
 import android.net.Uri
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.inputmethod.EditorInfo
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -25,6 +26,7 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.xnotes.core.search.SearchQuery
 import com.xnotes.ui.replacePdfSearchMatches
 import com.xnotes.core.geometry.Pt
+import com.xnotes.core.model.TextItem
 import com.xnotes.core.tools.Tool
 import com.xnotes.ui.Editor
 import java.io.File
@@ -180,6 +182,49 @@ class PdfInlineEditTest {
         ui.waitUntil(timeoutMillis = 20_000) { ui.runOnIdle { editor.state.document.path == Uri.fromFile(target).toString() && editor.hasPdf } }
         ui.waitUntil(timeoutMillis = 20_000) { firstPageText(editor).contains("Hello page") && !firstPageText(editor).contains("Hello page two") }
         assertTrue(firstPageText(editor).contains("The quick brown fox"))
+    }
+
+    @Test fun oneTapEditsATextBoxOnAPdfAndClearingItCanBeUndone() {
+        val editor = openFixture()
+        ui.runOnIdle { editor.selectTool(Tool.TEXT) }
+
+        // Warm the native paragraph listing before tapping the empty region below the PDF text.
+        tapPdf(editor, 0, 110.0, 724.0)
+        ui.waitUntil(20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("pdf-inline-cancel").performClick()
+        ui.waitUntil(20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isEmpty() }
+
+        val words = "New note text"
+        fun boxes() = editor.state.document.pages[0].items.filterIsInstance<TextItem>()
+        tapPdf(editor, 0, 110.0, 600.0)
+        ui.waitUntil(10_000) { ui.runOnIdle { editor.view.onCheckIsTextEditor() } }
+        val box = ui.runOnIdle {
+            val input = requireNotNull(editor.view.onCreateInputConnection(EditorInfo()))
+            assertTrue(input.commitText(words, 1))
+            editor.selectTool(Tool.SELECT)
+            boxes().single().also { assertEquals(words, it.text) }
+        }
+
+        ui.runOnIdle { editor.selectTool(Tool.TEXT) }
+        val at = ui.runOnIdle {
+            val pxPerPt = editor.state.document.dpi / 72.0
+            val center = box.bounds().center
+            Pt(center.x / pxPerPt, 792.0 - center.y / pxPerPt)
+        }
+        tapPdf(editor, 0, at.x, at.y)
+        ui.waitUntil(10_000) { ui.runOnIdle { editor.view.onCheckIsTextEditor() } }
+        ui.runOnIdle {
+            val input = requireNotNull(editor.view.onCreateInputConnection(EditorInfo()))
+            assertTrue(input.setSelection(0, words.length))
+            assertTrue(input.commitText("", 1))
+            editor.selectTool(Tool.SELECT)
+            assertTrue(boxes().isEmpty())
+            editor.undo()
+            assertEquals(words, boxes().single().text)
+            editor.redo()
+            assertTrue(boxes().isEmpty())
+        }
+        assertTrue(firstPageText(editor).contains("Hello page one"))
     }
 
     private fun EditorActivity.targetFile(name: String): File = File(cacheDir, name).also { it.delete() }

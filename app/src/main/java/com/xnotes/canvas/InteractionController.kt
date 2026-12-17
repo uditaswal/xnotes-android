@@ -3236,7 +3236,9 @@ class InteractionController(
      */
     private fun beginTextGesture(content: Pt, viewport: Pt) {
         // On a PDF page the Text tool edits the page's own text or adds a box (see endTextDrag).
-        if (onPdfTextTap != null && state.pageIndexAtContent(content)?.let { state.document.pages[it].pdfPage } != null) return beginTextBoxGesture(content)
+        if (onPdfTextTap != null && state.pageIndexAtContent(content)?.let { state.document.pages[it].pdfPage } != null) {
+            return beginTextBoxGesture(content, editOnTap = true)
+        }
         clearSelection()
         mode = PointerMode.FLOW_TEXT
         flowText?.pressAt(content, viewport)
@@ -3246,10 +3248,11 @@ class InteractionController(
     /**
      * A press with the Text box tool while nothing is being typed. The selected box's handles and
      * body come first: a handle resizes, a drag on it moves it, a tap on it opens it for typing.
-     * Another box is selected and moves with the drag. Off every box a press only puts a selection
-     * away, and with none it begins a tap-or-drag for a new box ([endTextDrag] decides which).
+     * Another box is selected and moves with the drag. With [editOnTap], a tap on it opens it
+     * directly. Off every box a press only puts a selection away, and with none it begins a
+     * tap-or-drag for a new box ([endTextDrag] decides which).
      */
-    private fun beginTextBoxGesture(content: Pt) {
+    private fun beginTextBoxGesture(content: Pt, editOnTap: Boolean = false) {
         if (tryGrabSelectionHandle(content)) return
         if (selectionChromeBox()?.contains(content) == true) {
             val opens = selection.singleOrNull()?.item is TextItem
@@ -3263,6 +3266,8 @@ class InteractionController(
         if (pi != null && hit != null) {
             setSelection(listOf(Selected(pi, hit)))
             beginMove(content)
+            textTapEdits = editOnTap
+            textTapAt = content
             return
         }
         if (selection.isNotEmpty()) {
