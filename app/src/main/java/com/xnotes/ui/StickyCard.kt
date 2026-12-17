@@ -90,6 +90,7 @@ internal fun StickyCard(
     readOnly: Boolean,
     bookmarksOpen: Boolean,
     onDismiss: () -> Unit,
+    onCopy: () -> Unit,
     onText: (String) -> Unit,
     onTitle: (String) -> Unit,
     onColor: (StickyColor) -> Unit,
@@ -144,6 +145,7 @@ internal fun StickyCard(
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    StickyCardAction(XnotesIcons.copy, stringResource(R.string.copy), onCopy)
                     StickyCardAction(XnotesIcons.close, stringResource(R.string.sticky_collapse), onDismiss)
                 }
                 BasicTextField(

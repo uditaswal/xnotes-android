@@ -5,6 +5,8 @@ import com.xnotes.core.geometry.Rect
 import com.xnotes.core.model.AudioData
 import com.xnotes.core.model.AudioItem
 import com.xnotes.core.model.Document
+import com.xnotes.core.model.StickyItem
+import com.xnotes.core.model.StickyContent
 import com.xnotes.core.model.Stroke
 import com.xnotes.core.model.SyncMark
 import com.xnotes.core.stroke.Sample
@@ -40,6 +42,22 @@ class ItemClipboardTest {
         assertNull(away[1].sync)
         val home = ItemClipboard.copiesFor(clip, 150, home = true, measurer = measurer)
         assertEquals(9, home[1].sync?.rid)
+    }
+
+    @Test fun stickyPastesHaveIndependentIdsAndContent() {
+        val original = StickyItem(com.xnotes.core.geometry.Pt(10.0, 20.0), content = StickyContent(text = "Review"))
+        val home = Document()
+        ItemClipboard.copySticky(original, 150, home)
+        try {
+            val clip = checkNotNull(ItemClipboard.clip)
+            original.content = original.content.copy(text = "Changed")
+            val first = ItemClipboard.copiesFor(clip, 150, home = true, measurer = measurer).single() as StickyItem
+            val second = ItemClipboard.copiesFor(clip, 150, home = true, measurer = measurer).single() as StickyItem
+            assertEquals("Review", first.content.text)
+            assertTrue(first.id != original.id && second.id != first.id)
+        } finally {
+            ItemClipboard.clip = null
+        }
     }
 
     @Test fun aClipKnowsWhereItCameFrom() {

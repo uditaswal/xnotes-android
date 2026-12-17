@@ -2145,7 +2145,7 @@ private fun EditorPane(
                             com.xnotes.ui.TextStyleBar(editor)
                             com.xnotes.ui.LongPressMenu(editor, onInsertImageAt = { c -> actions.onInsertImage(editor, c) })
                             com.xnotes.ui.FlowEditMenu(editor)
-                            com.xnotes.ui.PdfSelectionMenu(editor)
+                            com.xnotes.ui.PdfSelectionMenu(editor, onInsertImageAt = { c -> actions.onInsertImage(editor, c) })
                             com.xnotes.ui.CommentLayer(editor)
                             com.xnotes.ui.MarkupNotePeek(editor)
                             com.xnotes.ui.MarkupMenu(editor)

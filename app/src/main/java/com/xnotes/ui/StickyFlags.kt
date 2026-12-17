@@ -109,6 +109,7 @@ internal fun StickySurface(editor: Editor, surface: @Composable (Modifier) -> Un
             onMove = { flag, delta, vertical -> flag.page?.let { editor.movePageSticky(it, delta, vertical) } },
             apply = editor::applyStickyEdit,
             onDelete = { flag -> flag.page?.let(editor::deletePageSticky) },
+            onCopy = { item -> com.xnotes.canvas.ItemClipboard.copySticky(item, editor.state.document.dpi, editor.state.document) },
             widgetLink = { flag ->
                 editor.shownUri?.takeIf { editor.stickyWidgetAllowed }?.let { StickyWidgetLink(it, flag.item.id, flag.page?.page) }
             },
@@ -147,6 +148,7 @@ internal fun StickySurface(editor: InfiniteEditor, surface: @Composable (Modifie
                 editor.stickies.close()
                 editor.applyStickyEdit(EraseCanvasItems.capture(editor.document, listOf(flag.item)))
             },
+            onCopy = { item -> com.xnotes.canvas.ItemClipboard.copySticky(item, editor.document.dpi, editor.document) },
             widgetLink = { flag -> editor.document.path?.let { StickyWidgetLink(it, flag.item.id) } },
         )
     }
@@ -210,6 +212,7 @@ private fun StickyFlags(
     onMove: (Flag, Pt, Boolean) -> Unit,
     apply: (com.xnotes.core.history.Command?) -> Unit,
     onDelete: (Flag) -> Unit,
+    onCopy: (StickyItem) -> Unit,
     widgetLink: (Flag) -> StickyWidgetLink?,
 ) {
     val density = LocalDensity.current
@@ -268,6 +271,7 @@ private fun StickyFlags(
                 readOnly = readOnly || open.item.locked,
                 bookmarksOpen = bookmarksOpen,
                 onDismiss = session::close,
+                onCopy = { onCopy(open.item); session.close() },
                 onText = { session.type(open.item, it, apply) },
                 onTitle = { session.rename(open.item, it, apply) },
                 onColor = { session.recolor(open.item, it, apply) },

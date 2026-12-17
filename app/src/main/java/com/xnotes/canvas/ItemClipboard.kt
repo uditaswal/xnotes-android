@@ -4,6 +4,7 @@ import com.xnotes.core.geometry.Affine
 import com.xnotes.core.geometry.Pt
 import com.xnotes.core.model.AudioItem
 import com.xnotes.core.model.CanvasItem
+import com.xnotes.core.model.StickyItem
 import com.xnotes.core.model.deepCopyAll
 import com.xnotes.core.pal.TextMeasurer
 import java.lang.ref.WeakReference
@@ -31,12 +32,22 @@ object ItemClipboard {
     @Volatile
     var clip: Clip? = null
 
+    /** Snapshot a sticky card for pasting on this or another page. */
+    fun copySticky(item: StickyItem, dpi: Int, home: Any) {
+        val snapshot = StickyItem(item.anchor, item.author, item.created, item.id, item.content)
+        clip = Clip(listOf(snapshot), dpi, home, cut = false)
+    }
+
     /**
      * Fresh copies of [c]'s items for a document at [dpi]: scaled to it, and, unless they go back
      * [home], with any tie to a recording that did not come along taken off.
      */
     fun copiesFor(c: Clip, dpi: Int, home: Boolean, measurer: TextMeasurer): List<CanvasItem> {
-        val copies = c.items.deepCopyAll(measurer)
+        // Document snapshots retain sticky IDs. Pasted copies need new IDs so widget links and
+        // bookmarks continue to identify the original card.
+        val copies = c.items.deepCopyAll(measurer).map { item ->
+            if (item is StickyItem && !c.cut) StickyItem(item.anchor, item.author, content = item.content) else item
+        }
         val k = dpi.toDouble() / c.dpi
         if (k != 1.0) {
             val t = Affine.scaleAbout(Pt.ZERO, k, k)
