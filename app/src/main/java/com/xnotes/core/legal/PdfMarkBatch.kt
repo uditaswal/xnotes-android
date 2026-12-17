@@ -65,6 +65,20 @@ object PdfMarkBatches {
         if (!whole) return listOf(selected)
         return all.filter { !it.locked && it.pdfMark?.id == tag.id }
     }
+
+    /** Add newly filled slots while preserving existing marks and single-page deletions. */
+    fun newHeaderFooterAnchors(
+        selected: PdfMarkTag,
+        source: PdfMarkSource,
+        pageItems: Iterable<CanvasItem>,
+    ): List<StampAnchor> {
+        val occupied = pageItems.mapNotNull { item ->
+            item.pdfMark?.takeIf { it.id == selected.id }?.anchor
+        }.toSet()
+        return source.slots.mapNotNull { (anchor, template) ->
+            anchor.takeIf { template.isNotBlank() && selected.source.slots[anchor].isNullOrBlank() && anchor !in occupied }
+        }
+    }
 }
 
 /** Apply the shared text style before measuring the mark. */

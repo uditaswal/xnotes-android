@@ -9,6 +9,7 @@ class PdfMarkBatchReachabilityTest {
         assertTrue(Reachability.mentions("CanvasMenus.kt", "PdfMarkEditDialog(editor, item, deleting)"))
         assertTrue(Reachability.mentions("PdfMarkEditDialog.kt", "editor.changePdfMarks(item, whole"))
         assertTrue(Reachability.mentions("Editor.kt", "PdfMarkBatches.members(selected"))
+        Reachability.assertAllUsed("PdfMarkBatch.kt", "newHeaderFooterAnchors")
     }
 
     @Test fun creationStoresTheSourceAndStyles() {

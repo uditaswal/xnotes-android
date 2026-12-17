@@ -9334,21 +9334,21 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         whole: Boolean,
         source: com.xnotes.core.legal.PdfMarkSource?,
     ): Boolean {
-        if (!hasPdf || readOnly || selected.locked || selected.pdfMark == null) return false
-        if (source != null && source.kind != selected.pdfMark?.source?.kind) return false
+        val selectedTag = selected.pdfMark ?: return false
+        if (!hasPdf || readOnly || selected.locked) return false
+        if (source != null && source.kind != selectedTag.source.kind) return false
         val pages = state.document.pages
         if (pages.none { page -> page.items.any { it === selected } }) return false
         val members = com.xnotes.core.legal.PdfMarkBatches.members(selected, pages.flatMap { it.items }, whole).toSet()
         if (members.isEmpty()) return false
-        val newId = selected.pdfMark!!.id
         val replacements = HashMap<com.xnotes.core.model.CanvasItem, com.xnotes.core.model.CanvasItem?>()
-        for ((index, page) in pages.withIndex()) for (item in page.items) {
+        for (page in pages) for (item in page.items) {
             if (item !in members) continue
             if (source == null) {
                 replacements[item] = null
                 continue
             }
-            val tag = item.pdfMark!!.copy(id = newId, source = source)
+            val tag = item.pdfMark!!.copy(source = source)
             val replacement: com.xnotes.core.model.CanvasItem = if (source.kind == com.xnotes.core.legal.PdfBatchKind.TEXT_WATERMARK) {
                 val look = WatermarkLook(WatermarkArt.Words(source.text), source.diagonal, source.opacity,
                     source.colour, source.underline, source.sizePt)
@@ -9385,12 +9385,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // A newly filled header/footer slot is added to each page that still has this batch.
         val additions = HashMap<Page, MutableList<com.xnotes.core.model.CanvasItem>>()
         if (whole && source != null && source.kind == com.xnotes.core.legal.PdfBatchKind.HEADER_FOOTER) {
-            val oldSource = selected.pdfMark!!.source
             for (page in pages) {
                 val member = page.items.firstOrNull { it in members } ?: continue
                 val tag = member.pdfMark ?: continue
-                for ((anchor, template) in source.slots) {
-                    if (template.isBlank() || oldSource.slots[anchor]?.isNotBlank() == true) continue
+                val anchors = com.xnotes.core.legal.PdfMarkBatches.newHeaderFooterAnchors(selectedTag, source, page.items)
+                for (anchor in anchors) {
                     val newTag = tag.copy(source = source, anchor = anchor)
                     val words = runCatching { source.words(newTag) }.getOrNull() ?: return false
                     if (words.isBlank()) continue

@@ -107,6 +107,25 @@ class PdfMarkBatchTest {
         assertTrue(page.items.isEmpty())
     }
 
+    @Test fun headerEditsOnlyAddNewSlotsWhereTheyAreMissing() {
+        val top = StampAnchor.TOP_LEFT
+        val bottom = StampAnchor.BOTTOM_RIGHT
+        val initial = PdfMarkSource(PdfBatchKind.HEADER_FOOTER, slots = mapOf(top to "{file}"))
+        val updated = initial.copy(slots = initial.slots + (bottom to "{page}"))
+        val selected = PdfMarkTag("batch", initial, 1, 3, 0, top)
+        val footer = item(2).also {
+            it.pdfMark = selected.copy(source = updated, page = 2, sequence = 1, anchor = bottom)
+            it.locked = true
+        }
+        val otherBatch = item(3, "other")
+
+        assertEquals(emptyList<StampAnchor>(), PdfMarkBatches.newHeaderFooterAnchors(selected, updated, listOf(footer)))
+        assertEquals(listOf(bottom), PdfMarkBatches.newHeaderFooterAnchors(selected, updated, listOf(otherBatch)))
+
+        // A style-only edit should leave slots that were manually deleted missing.
+        assertTrue(PdfMarkBatches.newHeaderFooterAnchors(selected.copy(source = updated), updated, emptyList()).isEmpty())
+    }
+
     @Test fun headerTemplatesKeepTheirSlotAndSequence() {
         val header = PdfMarkSource(PdfBatchKind.HEADER_FOOTER,
             slots = mapOf(StampAnchor.TOP_LEFT to "{file} {page}/{pages} {bates}"),

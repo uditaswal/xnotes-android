@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.xnotes.core.legal.StampAnchor
 import com.xnotes.core.model.TextItem
 import com.xnotes.ui.Editor
 import java.io.File
@@ -27,7 +28,7 @@ import org.junit.runner.RunWith
 class PdfMarkBatchDeviceTest {
     @get:Rule val ui = createAndroidComposeRule<EditorActivity>()
 
-    @Test fun batesBatchSurvivesEditablePdfSaveAndCanBeEditedAndDeleted() {
+    private fun openFixture(): Editor {
         val fixture = TestDocs.fixture("text3.pdf")
         val field = EditorActivity::class.java.getDeclaredField("editor").apply { isAccessible = true }
         ui.waitUntil(15_000) { ui.runOnIdle { field.get(ui.activity) != null } }
@@ -37,6 +38,11 @@ class PdfMarkBatchDeviceTest {
             }
         }
         ui.waitUntil(20_000) { ui.runOnIdle { editor.hasPdf && editor.pageCount == 3 } }
+        return editor
+    }
+
+    @Test fun batesBatchSurvivesEditablePdfSaveAndCanBeEditedAndDeleted() {
+        val editor = openFixture()
         fun label(id: Int) = ui.activity.getString(id)
         ui.onNodeWithContentDescription(label(R.string.pdf_tools_title)).performClick()
         ui.onNodeWithText(label(R.string.pdf_tools_bates)).performScrollTo().performClick()
@@ -86,5 +92,40 @@ class PdfMarkBatchDeviceTest {
             assertTrue(marks().isEmpty())
         }
         target.delete()
+    }
+
+    @Test fun editingFromAMarkThatMissedAnUpdateDoesNotDuplicateFooters() {
+        val editor = openFixture()
+        fun label(id: Int) = ui.activity.getString(id)
+        ui.onNodeWithContentDescription(label(R.string.pdf_tools_title)).performClick()
+        ui.onNodeWithText(label(R.string.pdf_tools_header_footer)).performScrollTo().performClick()
+        ui.onAllNodes(hasSetTextAction())[0].performScrollTo().performTextReplacement("Review")
+        ui.onNodeWithText(label(R.string.apply)).performClick()
+        fun header(page: Int) = editor.state.document.pages[page].items.first {
+            it.pdfMark?.anchor == StampAnchor.TOP_LEFT
+        }
+        ui.waitUntil(10_000) {
+            ui.runOnIdle { editor.state.document.pages.all { page -> page.items.any { it.pdfMark != null } } }
+        }
+        ui.runOnIdle {
+            val first = header(0)
+            first.locked = true
+            val second = header(1)
+            val source = checkNotNull(second.pdfMark).source
+            val withFooter = source.copy(slots = source.slots + (StampAnchor.BOTTOM_RIGHT to "{page}"))
+            assertTrue(editor.changePdfMarks(second, whole = true, source = withFooter))
+            first.locked = false
+            editor.controller.selectPlaced(0, listOf(first))
+        }
+
+        ui.onNodeWithContentDescription(label(R.string.edit_text)).performClick()
+        ui.onNodeWithText(label(R.string.pdf_mark_batch)).performClick()
+        ui.onAllNodes(hasSetTextAction())[5].performScrollTo().performTextReplacement("{page}")
+        ui.onNodeWithText(label(R.string.apply)).performClick()
+        ui.runOnIdle {
+            assertEquals(listOf(1, 1, 1), editor.state.document.pages.map { page ->
+                page.items.count { it.pdfMark?.anchor == StampAnchor.BOTTOM_RIGHT }
+            })
+        }
     }
 }
