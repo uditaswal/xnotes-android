@@ -32,6 +32,12 @@ The retry temporarily allowed MIUI background activity launches for Xnotes Debug
 
 The retry transcripts and runner thread stacks were saved with the original device logs. No build or push was started.
 
+## Isolated retry
+
+Five cases were run in separate app processes with a 45-second limit per case. The signature tint case passed again. Comments protection, three-page Bates numbering and undo, blank-page insertion and undo, and repeated compression for sharing all timed out without assertion results. The Bates thread trace places the stall in Android’s `Instrumentation.startActivitySync`, before the test body. The runner reported “Process crashed” after each stalled app process was stopped.
+
+The original MIUI permission was restored, and Xnotes opened normally from a cold start afterward. The installed APK was reused. No build or push was started.
+
 ## Technical review
 
 - **Device runner.** The first case uses a Compose rule to start `EditorActivity`. The exact device log is `MIUILOG- Permission Denied Activity` for that intent. A regular launch through `MainActivity` works. The [build workflow](../.github/workflows/build.yml) assembles both instrumentation APKs. A green build alone does not provide device results.
