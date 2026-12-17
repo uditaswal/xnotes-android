@@ -39,6 +39,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xnotes.R
@@ -302,6 +305,7 @@ private fun ChipCell(
     // The pointerInput blocks key on the stable item, so they capture the first-composition
     // lambdas; rememberUpdatedState keeps the gestures calling the latest callbacks instead.
     val tap by rememberUpdatedState(onTap)
+    val action = stringResource(if (visible) R.string.toolbar_hide_item else R.string.toolbar_show_item, stringResource(item.labelRes))
     val dStart by rememberUpdatedState(onDragStart)
     val dMove by rememberUpdatedState(onDrag)
     val dEnd by rememberUpdatedState(onDrop)
@@ -309,7 +313,12 @@ private fun ChipCell(
     ChipFace(
         item = item,
         visible = visible,
+        showAction = true,
         modifier = Modifier
+            .semantics {
+                contentDescription = action
+                onClick(label = action) { tap(); true }
+            }
             .alpha(if (dragging) 0.15f else 1f)
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .pointerInput(item) { detectTapGestures(onTap = { tap() }) }
@@ -327,7 +336,7 @@ private fun ChipCell(
 /** The visual of a tool chip (icon + label, dimmed when hidden); shared by the bar editor and the
  *  section drag ghost so a lifted section looks exactly like its card. */
 @Composable
-private fun ChipFace(item: ToolbarItem, visible: Boolean, modifier: Modifier = Modifier) {
+private fun ChipFace(item: ToolbarItem, visible: Boolean, modifier: Modifier = Modifier, showAction: Boolean = false) {
     val palette = LocalPalette.current
     Row(
         modifier
@@ -341,6 +350,13 @@ private fun ChipFace(item: ToolbarItem, visible: Boolean, modifier: Modifier = M
         Icon(itemIcon(item), null, tint = palette.textDim.toComposeColor(), modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
         Text(stringResource(item.labelRes), color = palette.text.toComposeColor(), fontSize = 12.sp)
+        if (showAction) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                stringResource(if (visible) R.string.toolbar_hide else R.string.toolbar_show),
+                color = palette.textDim.toComposeColor(), fontSize = 10.sp,
+            )
+        }
     }
 }
 

@@ -98,6 +98,21 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         return copy(sections = sections.toMutableList().also { it[sectionIndex] = sec.copy(entries = entries) })
     }
 
+    /** Set one item's visibility without changing its position or the other entries. */
+    fun setVisible(item: ToolbarItem, visible: Boolean): ToolbarLayout = copy(
+        sections = sections.map { section ->
+            section.copy(entries = section.entries.map { entry ->
+                if (entry.item == item) entry.copy(visible = visible) else entry
+            })
+        },
+    )
+
+    /** Tool buttons available on this bar, in their saved order. Insert opens a menu. */
+    val toolEntries: List<ToolbarEntry>
+        get() = sections.flatMap { it.entries }.filter {
+            it.item != ToolbarItem.IMAGE && Tool.fromId(it.item.id) != null
+        }
+
     /**
      * Move the entry at ([fromSection], [fromIndex]) to ([toSection], [toIndex]), keeping its
      * visibility. The target index is interpreted against the layout after the source is removed.

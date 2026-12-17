@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -647,6 +648,8 @@ fun PreferencesPane(
                 steps = InkPalette.MAX_SWATCHES - 2,
                 modifier = Modifier.width(280.dp),
             )
+            FieldLabel(stringResource(R.string.toolbar_edit_colours))
+            ToolbarColorPreferences(editor)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -659,6 +662,19 @@ fun PreferencesPane(
                         applyEdited(if (canvasTab) ToolbarLayout.CANVAS_DEFAULT else ToolbarLayout.DEFAULT)
                     },
                 ) { Text(stringResource(R.string.reset), fontSize = 13.sp) }
+            }
+            FieldLabel(stringResource(R.string.toolbar_tools_visible))
+            Text(stringResource(R.string.toolbar_tools_visibility_help), color = palette.textDim.toComposeColor(), fontSize = 12.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (entry in layout.toolEntries) {
+                    val label = stringResource(entry.item.labelRes)
+                    val action = stringResource(if (entry.visible) R.string.toolbar_hide_item else R.string.toolbar_show_item, label)
+                    ExplorerChip(
+                        label, entry.visible,
+                        modifier = Modifier.testTag("toolbar-tool-${entry.item.id}").semantics { contentDescription = action },
+                        icon = if (entry.visible) XnotesIcons.check else XnotesIcons.plus,
+                    ) { applyEdited(editedLayout().setVisible(entry.item, !entry.visible)) }
+                }
             }
             Text(
                 stringResource(R.string.pref_toolbar_help),
