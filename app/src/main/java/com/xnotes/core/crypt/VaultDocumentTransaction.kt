@@ -198,14 +198,16 @@ class VaultDocumentTransaction(private val directory: File) {
     private fun stageBytes(input: InputStream, file: File, vault: Vault): DocumentFingerprint {
         var result: DocumentFingerprint? = null
         FileOutputStream(file).use { disk ->
-            val keepOpen = object : FilterOutputStream(disk) {
-                override fun close() = flush()
-            }
-            vault.lockingStream(keepOpen).use { sealed -> result = copyFingerprint(input, sealed) }
+            vault.lockingStream(keepOpen(disk)).use { sealed -> result = copyFingerprint(input, sealed) }
             disk.fd.sync()
         }
         syncDirectory(directory)
         return requireNotNull(result)
+    }
+
+    private fun keepOpen(disk: FileOutputStream): OutputStream = object : FilterOutputStream(disk) {
+        override fun write(b: ByteArray, off: Int, len: Int) = disk.write(b, off, len)
+        override fun close() = flush()
     }
 
     private fun stageReplacement(
@@ -214,10 +216,7 @@ class VaultDocumentTransaction(private val directory: File) {
         if (format == VaultDocumentFormat.PLAIN) return stageBytes(input, file, vault) to null
         var result: Pair<DocumentFingerprint, DocumentFingerprint>? = null
         FileOutputStream(file).use { disk ->
-            val keepOpen = object : FilterOutputStream(disk) {
-                override fun close() = flush()
-            }
-            vault.lockingStream(keepOpen).use { stage ->
+            vault.lockingStream(keepOpen(disk)).use { stage ->
                 val digest = MessageDigest.getInstance("SHA-256")
                 var length = 0L
                 val counted = object : OutputStream() {
