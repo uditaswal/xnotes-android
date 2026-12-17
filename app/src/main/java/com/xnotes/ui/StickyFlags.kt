@@ -2,7 +2,8 @@ package com.xnotes.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -110,6 +111,12 @@ internal fun StickySurface(editor: Editor, surface: @Composable (Modifier) -> Un
             apply = editor::applyStickyEdit,
             onDelete = { flag -> flag.page?.let(editor::deletePageSticky) },
             onCopy = { item -> com.xnotes.canvas.ItemClipboard.copySticky(item, editor.state.document.dpi, editor.state.document) },
+            onPaste = { flag ->
+                flag.page?.let { note ->
+                    val index = editor.pageIndexOf(note.owner)
+                    if (index >= 0) editor.pasteItemsAt(editor.state.fromPageSpace(index, note.item.anchor))
+                }
+            },
             widgetLink = { flag ->
                 editor.shownUri?.takeIf { editor.stickyWidgetAllowed }?.let { StickyWidgetLink(it, flag.item.id, flag.page?.page) }
             },
@@ -149,6 +156,7 @@ internal fun StickySurface(editor: InfiniteEditor, surface: @Composable (Modifie
                 editor.applyStickyEdit(EraseCanvasItems.capture(editor.document, listOf(flag.item)))
             },
             onCopy = { item -> com.xnotes.canvas.ItemClipboard.copySticky(item, editor.document.dpi, editor.document) },
+            onPaste = { flag -> editor.pasteItemsAt(flag.item.anchor) },
             widgetLink = { flag -> editor.document.path?.let { StickyWidgetLink(it, flag.item.id) } },
         )
     }
@@ -213,6 +221,7 @@ private fun StickyFlags(
     apply: (com.xnotes.core.history.Command?) -> Unit,
     onDelete: (Flag) -> Unit,
     onCopy: (StickyItem) -> Unit,
+    onPaste: (Flag) -> Unit,
     widgetLink: (Flag) -> StickyWidgetLink?,
 ) {
     val density = LocalDensity.current
@@ -236,6 +245,8 @@ private fun StickyFlags(
                     canMove = !readOnly && !flag.item.locked,
                     onOpen = { session.show(flag.item) },
                     onMove = { onMove(flag, it, true) },
+                    onCopy = { onCopy(flag.item) },
+                    onPaste = if (!readOnly) ({ onPaste(flag) }) else null,
                     modifier = Modifier.absoluteOffset { position }.size(width, FlagHeight),
                 )
             }
@@ -283,6 +294,7 @@ private fun StickyFlags(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PageFlag(
     flag: Flag,
@@ -290,8 +302,11 @@ private fun PageFlag(
     canMove: Boolean,
     onOpen: () -> Unit,
     onMove: (Pt) -> Unit,
+    onCopy: () -> Unit,
+    onPaste: (() -> Unit)?,
     modifier: Modifier,
 ) {
+    var menu by remember(flag.item) { mutableStateOf(false) }
     val paper = flag.content.color.paper.toComposeColor()
     val preview = stickyPreview(flag.item)
     val label = stringResource(R.string.sticky_flag_description, preview)
@@ -309,7 +324,7 @@ private fun PageFlag(
     } else Modifier
     Box(
         modifier.testTag("sticky-flag").semantics { contentDescription = label }
-            .then(drag).clickable(role = Role.Button, onClick = onOpen)
+            .then(drag).combinedClickable(role = Role.Button, onClick = onOpen, onLongClick = { menu = true })
             .graphicsLayer { translationY = dy }.padding(end = 3.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -332,6 +347,18 @@ private fun PageFlag(
                 XnotesIcons.bookmarkFilled, null, tint = StickyInk.copy(alpha = 0.7f),
                 modifier = Modifier.align(Alignment.Center).size(16.dp),
             )
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MenuItem(stringResource(R.string.copy), XnotesIcons.copy) {
+                menu = false
+                onCopy()
+            }
+            if (onPaste != null && com.xnotes.canvas.ItemClipboard.clip != null) {
+                MenuItem(stringResource(R.string.paste_here), XnotesIcons.paste) {
+                    menu = false
+                    onPaste()
+                }
+            }
         }
     }
 }

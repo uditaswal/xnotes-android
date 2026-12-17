@@ -2,6 +2,7 @@ package com.xnotes
 
 import android.net.Uri
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -80,6 +81,24 @@ class StickyDeviceTest {
             val notes = (0 until doc.numberOfPages).flatMap { doc.getPage(it).annotations }.filterIsInstance<PDAnnotationText>()
             assertTrue(notes.any { it.contents == "Check clause 4" })
         }
+    }
+
+    @Test fun longPressFlagCopiesAndPastesAnIndependentSticky() {
+        val editor = openFixture()
+        insertFromToolbar()
+        ui.onNodeWithTag("sticky-title").performClick().performTextReplacement("Review")
+        ui.onNodeWithContentDescription(ui.activity.getString(R.string.sticky_collapse)).performClick()
+        ui.waitUntil(20_000) { ui.onAllNodesWithTag("sticky-flag").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("sticky-flag").performTouchInput { longClick() }
+        ui.onNodeWithText(ui.activity.getString(R.string.copy)).performClick()
+        ui.onNodeWithTag("sticky-flag").performTouchInput { longClick() }
+        ui.onNodeWithText(ui.activity.getString(R.string.paste_here)).performClick()
+        ui.waitUntil(20_000) {
+            ui.runOnIdle { editor.state.document.pages.flatMap { it.items }.filterIsInstance<StickyItem>().size == 2 }
+        }
+        val notes = ui.runOnIdle { editor.state.document.pages.flatMap { it.items }.filterIsInstance<StickyItem>() }
+        assertEquals("Review", notes[1].content.title)
+        assertTrue(notes[0].id != notes[1].id)
     }
 
     @Test fun handwrittenNoteCanCreateAndFindATitledSticky() {
