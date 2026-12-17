@@ -22,7 +22,7 @@
     <string name="template_name_time_log">Time log</string>
 
     <string name="template_desc_todo_list">Priority bands with tick boxes, and a Done strip.</string>
-    <string name="template_desc_daily_timetable">Hours from 06:00 to 22:00, top three, water and mood.</string>
+    <string name="template_desc_daily_timetable">Adjustable waking hours, top three, water and mood.</string>
     <string name="template_desc_weekly_planner">Seven days, each with its date, and your goals.</string>
     <string name="template_desc_reminders">Time, what, how often, and a done mark.</string>
     <string name="template_desc_meeting_notes">Agenda, decisions, and actions with owners and dates.</string>

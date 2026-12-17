@@ -62,5 +62,6 @@ internal fun DailyPreferences() {
                 }
             }
         }
+        DailyHoursPreferences(settings)
     }
 }

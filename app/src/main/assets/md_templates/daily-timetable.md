@@ -11,6 +11,8 @@
 
 ## Schedule
 
+Waking hours 06:00–22:00
+
 | Time | Plan |
 | --- | --- |
 | 06:00 | |

@@ -4,6 +4,10 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.xnotes.core.calendar.DailyNames
+import com.xnotes.core.calendar.DailyHours
+import com.xnotes.core.calendar.DailyHoursPlan
+import com.xnotes.core.calendar.DailyHoursMarkdown
+import java.time.DayOfWeek
 import com.xnotes.platform.MarkdownNoteStore
 import java.time.LocalDate
 import java.time.LocalTime
@@ -19,6 +23,30 @@ internal class DailySettings(context: Context) {
     var folder: String
         get() = prefs.getString("folder", DailyNames.DEFAULT_FOLDER) ?: DailyNames.DEFAULT_FOLDER
         set(value) = prefs.edit().putString("folder", value.trim()).apply()
+
+    /** The current defaults and date overrides. Existing notes keep their own hours. */
+    fun hoursPlan(): DailyHoursPlan {
+        val weekdays = mutableMapOf<DayOfWeek, DailyHours>()
+        val dates = mutableMapOf<LocalDate, DailyHours>()
+        for ((key, value) in prefs.all) {
+            val hours = DailyHours.parse(value as? String) ?: continue
+            when {
+                key.startsWith("hours.weekday.") -> key.substringAfterLast('.').toIntOrNull()
+                    ?.takeIf { it in 1..7 }?.let { weekdays[DayOfWeek.of(it)] = hours }
+                key.startsWith("hours.date.") -> runCatching { LocalDate.parse(key.removePrefix("hours.date.")) }
+                    .getOrNull()?.let { dates[it] = hours }
+            }
+        }
+        return DailyHoursPlan(DailyHours.parse(prefs.getString("hours.default", null)) ?: DailyHours(), weekdays, dates)
+    }
+
+    fun setDefaultHours(hours: DailyHours) = prefs.edit().putString("hours.default", hours.encode()).apply()
+
+    fun setWeekdayHours(day: DayOfWeek, hours: DailyHours?) =
+        prefs.edit().putString("hours.weekday.${day.value}", hours?.encode()).apply()
+
+    fun setDateHours(date: LocalDate, hours: DailyHours?) =
+        prefs.edit().putString("hours.date.$date", hours?.encode()).apply()
 
     /** The file under `assets/md_templates` a new day starts from; empty means a blank note. */
     var template: String
@@ -42,16 +70,19 @@ internal object DailyStore {
         val name = DailyNames.fileName(date)
         editor.browseChildren(root, parent).firstOrNull { !it.isDir && it.name.equals(name, ignoreCase = true) }
             ?.let { return it.documentUri }
-        val text = startingText(editor, settings.template, date)
+        val text = startingText(editor, settings, date)
         val made = editor.createNoteFile(root, parent, name, MarkdownNoteStore.MIME) { it.write(text.toByteArray(Charsets.UTF_8)) }
         if (made != null) editor.invalidateExplorerTree()
         made
     }
 
-    private fun startingText(editor: Editor, template: String, date: LocalDate): String {
+    private fun startingText(editor: Editor, settings: DailySettings, date: LocalDate): String {
+        val template = settings.template
         if (template.isEmpty()) return ""
         return runCatching {
-            readMarkdownTemplate(editor.appContext.assets, template, date.atTime(LocalTime.now()))
+            val text = readMarkdownTemplate(editor.appContext.assets, template, date.atTime(LocalTime.now()))
+            if (template == DailyNames.DEFAULT_TEMPLATE) DailyHoursMarkdown.fill(text, settings.hoursPlan().forDate(date))
+            else text
         }.getOrDefault("")
     }
 

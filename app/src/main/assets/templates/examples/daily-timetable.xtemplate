@@ -4,6 +4,10 @@
  "name": "Daily timetable",
  "description": "An hourly grid from 06:00 to 22:00, top three priorities, notes, and a water and mood check-in.",
  "license": "MIT",
+ "params": {
+  "wakeHour": { "type": "integer", "default": 6, "min": 0, "max": 23, "step": 1, "label": "Waking hour" },
+  "sleepHour": { "type": "integer", "default": 22, "min": 0, "max": 23, "step": 1, "label": "Bedtime hour" }
+ },
  "tags": [
   "planning",
   "planner"
@@ -113,7 +117,7 @@
         {
          "type": "repeat",
          "axis": "y",
-         "count": 17,
+         "count": "mod(sleepHour - wakeHour + 24, 24) + 1",
          "children": [
           {
            "type": "hline",
@@ -134,7 +138,7 @@
           },
           {
            "type": "text",
-           "text": "{6 + i:02}:00",
+           "text": "{mod(wakeHour + i, 24):02}:00",
            "x": "0",
            "y": "1.2mm",
            "size": "2.8mm",
