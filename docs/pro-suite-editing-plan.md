@@ -21,12 +21,13 @@ The integrated changes are on the local `feat/pro-suite-next` branch. Use that
 revision or a later `feat/pro-suite` revision that includes it for the next
 authorized build. The branch name and commit are shown on the GitHub Actions run.
 
-- The standalone Kotlin/JVM runner passed 2,725 core and file-format tests.
-  It used the app's fixtures and classpath resources and extracted two geometry
-  constants from the Android controller so the pure tests could run separately.
-- The standalone Kotlin/JVM runner passed 174 source reachability tests. The OCR
-  model-file check was skipped because its optional files are absent locally.
-  The run covers production entry points for the new controls.
+- The consolidated Kotlin/JVM run reported 3,010 tests and zero failures. It
+  covered core logic, file formats, settings, source reachability, and the Google
+  Tasks cancellation adapter. The optional OCR model-file check was skipped
+  because the files are absent locally. The runner used project resources and
+  two geometry constants extracted from the Android controller.
+- All six modified Rust files passed syntax parsing. Native execution and
+  Android instrumentation still require a build.
 - A local simulation verified the CI staging script for consecutive runs and a
   rerun. It also verified that staging rejects a Full APK missing Internet
   permission and a Foss APK with that permission. A real run must still inspect
@@ -34,6 +35,25 @@ authorized build. The branch name and commit are shown on the GitHub Actions run
 - The workflow builds both variants and uploads the app separately from its UI
   test APK. Use the `xnotes-full` artifact for the handwriting checks below.
   The older Foss APK cannot verify the download or offline conversion.
+
+## Resuming verification
+
+The session log shows many repeated status reads, polling calls, and local test
+invocations. Several tool outputs were large and two context compactions
+occurred. The automation also resumed this same goal after interruption. These
+observations explain how work accumulated. The available records do not
+establish the exact charges for both six-hour allowance windows. A short
+handoff with the commit and the remaining Android checks arrived late in the
+thread.
+
+On resume, read this section, check branch and cleanliness once, and inspect
+only changes since the last verified commit. Keep full test output in its log
+and show the result plus any failing names. Run a focused regression after a
+code change and run the broad local suite once per handoff. Track the active test
+session instead of restarting it after an observation timeout. If no new source
+or APK has appeared, record that and keep the next check tied to the missing
+build. Review logs and test counts before treating a prompt to resume as
+permission to build or push.
 
 ## Device checks for the next authorized build
 

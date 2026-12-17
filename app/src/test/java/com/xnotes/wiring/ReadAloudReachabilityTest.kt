@@ -58,6 +58,7 @@ class ReadAloudReachabilityTest {
     @Test fun thePdfSelectionBarKeepsReadAloudReachableOnNarrowScreens() {
         assertTrue(Reachability.mentions("CanvasMenus.kt", "val xPx = (centerX - barWidthPx / 2f).coerceIn(margin, maxX)"))
         assertTrue(Reachability.mentions("CanvasMenus.kt", "MenuItem(stringResource(R.string.read_aloud_from_here), XnotesIcons.speaker"))
-        assertTrue(Reachability.mentions("CanvasMenus.kt", "if (compact || actions.isNotEmpty())"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "if (layout.overflow)"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "if (!layout.detailsInline)"))
     }
 }
