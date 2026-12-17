@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -777,14 +778,12 @@ fun PdfSelectionMenu(editor: Editor) {
     val barHeightPx = with(density) { 48.dp.toPx() }
     val gap = with(density) { 10.dp.toPx() }
     val margin = with(density) { 8.dp.toPx() }
-    // Copy, Read aloud, Quote, and Comment where the note can be changed.
-    val fixed = if (editor.readOnly) 3 else 4
     fun widthPx(icons: Int) = with(density) { (icons * 46 + 8).dp.toPx() }
     val viewW = editor.state.viewportW.toFloat()
-    // On a narrow screen Read aloud and Comment move behind the ⋮, so the marks stay on screen.
-    val compact = viewW > 0f && widthPx(fixed + marks.size + if (actions.isEmpty()) 0 else 1) > viewW - 2 * margin
-    val shown = if (compact) fixed - (if (editor.readOnly) 1 else 2) + marks.size + 1 else fixed + marks.size + if (actions.isEmpty()) 0 else 1
-    val barWidthPx = widthPx(shown)
+    val slots = if (viewW > 0f) ((viewW - 2 * margin - widthPx(0)) / (widthPx(1) - widthPx(0))).toInt() else Int.MAX_VALUE
+    val writable = !editor.readOnly
+    val layout = com.xnotes.core.pdf.PdfSelectionBarLayout.fit(slots, marks.size, writable, actions.isNotEmpty())
+    val barWidthPx = widthPx(layout.iconCount(writable))
     // When pushed below the selection, also clear the teardrop handles hanging there.
     val handleClearance = with(density) { (2 * com.xnotes.canvas.TextHandles.RADIUS_DP).dp.toPx() }
     val centerX = ((rect.left + rect.right) / 2.0).toFloat()
@@ -804,23 +803,47 @@ fun PdfSelectionMenu(editor: Editor) {
                 .floatingBar()
                 .padding(horizontal = BAR_END),
         ) {
-            ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
+            if (layout.copyInline) {
+                ActionIcon(XnotesIcons.copy, stringResource(R.string.copy), shortcut = Keys.COPY) { editor.copyPdfText() }
+            }
             val readAloud = { editor.readAloudFromSelection(); editor.pdfText.clear(); editor.dismissPdfTextMenu() }
-            if (!compact) ActionIcon(XnotesIcons.speaker, stringResource(R.string.read_aloud_from_here)) { readAloud() }
-            if (!compact && !editor.readOnly) ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) { editor.commentOnPdfSelection() }
-            ActionIcon(XnotesIcons.quote, stringResource(R.string.source_split_quote)) { editor.quoteSelectionToNote() }
-            for ((type, icon, label) in marks) {
+            if (layout.detailsInline) {
+                ActionIcon(XnotesIcons.speaker, stringResource(R.string.read_aloud_from_here)) { readAloud() }
+                if (writable) ActionIcon(XnotesIcons.note, stringResource(R.string.comment_add)) { editor.commentOnPdfSelection() }
+            }
+            if (layout.quoteInline) {
+                ActionIcon(XnotesIcons.quote, stringResource(R.string.source_split_quote)) { editor.quoteSelectionToNote() }
+            }
+            for ((type, icon, label) in marks.take(layout.inlineMarks)) {
                 ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type) }
             }
-            if (compact || actions.isNotEmpty()) {
-                Box {
+            if (layout.overflow) {
+                Box(Modifier.testTag("pdf-selection-more")) {
                     ActionIcon(XnotesIcons.more, stringResource(R.string.more)) { overflowOpen = true }
                     DropdownMenu(
                         expanded = overflowOpen,
                         onDismissRequest = { overflowOpen = false },
                         properties = PopupProperties(focusable = false),
                     ) {
-                        if (compact) {
+                        if (!layout.copyInline) {
+                            MenuItem(stringResource(R.string.copy), XnotesIcons.copy) {
+                                overflowOpen = false
+                                editor.copyPdfText()
+                            }
+                        }
+                        if (!layout.quoteInline) {
+                            MenuItem(stringResource(R.string.source_split_quote), XnotesIcons.quote) {
+                                overflowOpen = false
+                                editor.quoteSelectionToNote()
+                            }
+                        }
+                        for ((type, icon, label) in marks.drop(layout.inlineMarks)) {
+                            MenuItem(stringResource(label), icon) {
+                                overflowOpen = false
+                                editor.markPdfSelection(type)
+                            }
+                        }
+                        if (!layout.detailsInline) {
                             MenuItem(stringResource(R.string.read_aloud_from_here), XnotesIcons.speaker, onClick = {
                                 overflowOpen = false
                                 readAloud()

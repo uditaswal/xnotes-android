@@ -4,9 +4,13 @@ import android.net.Uri
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.lifecycleScope
@@ -22,7 +26,7 @@ import org.junit.runner.RunWith
 class PdfSelectionMenuDeviceTest {
     @get:Rule val ui = createAndroidComposeRule<EditorActivity>()
 
-    @Test fun moveAndArrowBothOfferPdfCopyAndQuote() {
+    @Test fun moveAndArrowBothKeepTextActionsInANarrowPane() {
         val fixture = TestDocs.fixture("text3.pdf")
         val activity = ui.activity
         val field = EditorActivity::class.java.getDeclaredField("editor").apply { isAccessible = true }
@@ -34,19 +38,31 @@ class PdfSelectionMenuDeviceTest {
         }
         ui.waitUntil(20_000) { ui.runOnIdle { editor.hasPdf && editor.pageCount == 3 } }
         val original = ui.runOnIdle { editor.preferences }
+        val originalWidth = ui.runOnIdle { editor.state.viewportW }
+        val narrowWidth = (250 * activity.resources.displayMetrics.density).toInt()
         ui.runOnIdle { editor.applyPreferences(original.copy(fingerDraws = true)) }
         try {
             for (tool in listOf(R.string.tool_pan, R.string.tool_select)) {
                 ui.runOnIdle { editor.pdfText.clear() }
                 ui.onNodeWithContentDescription(activity.getString(tool)).performScrollTo().performClick()
+                ui.runOnIdle { editor.state.viewportW = narrowWidth }
                 holdPdfText(editor)
                 val copy = activity.getString(R.string.copy)
                 ui.waitUntil(10_000) { ui.onAllNodesWithContentDescription(copy).fetchSemanticsNodes().isNotEmpty() }
                 ui.onNodeWithContentDescription(copy).assertIsDisplayed()
                 ui.onNodeWithContentDescription(activity.getString(R.string.source_split_quote)).assertIsDisplayed()
+                ui.onNode(
+                    hasAnyAncestor(hasTestTag("pdf-selection-more")) and
+                        hasContentDescription(activity.getString(R.string.more)),
+                ).performClick()
+                ui.onNodeWithText(activity.getString(R.string.markup_squiggly)).assertIsDisplayed()
             }
         } finally {
-            ui.runOnIdle { editor.applyPreferences(original) }
+            ui.runOnIdle {
+                editor.pdfText.clear()
+                editor.state.viewportW = originalWidth
+                editor.applyPreferences(original)
+            }
         }
     }
 
