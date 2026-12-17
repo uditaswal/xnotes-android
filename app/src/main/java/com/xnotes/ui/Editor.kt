@@ -3165,6 +3165,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
     ) {
+        checkOrdinaryPdfSource(state.document)
         // A private PdfSource, not the live [pdfSource], which a note switch mid-export would
         // close. A plain note has no PDF and renders identically.
         val doc = state.document.let {
@@ -4629,6 +4630,17 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
         // Under the file's lock, so a read never meets an export being copied over the file.
         return com.xnotes.platform.PdfExports.locked(uri) {
+            if (pdfNeedsRecovery(uri)) throw PdfUnreadable(null)
+            // Vault PDFs require a scoped source and a dedicated editor transaction.
+            // Keep the ordinary reader closed until that lifecycle is installed.
+            when (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri)) {
+                true -> {
+                    if (com.xnotes.platform.VaultSession.get(com.xnotes.platform.VaultFiles.treeOf(u)) == null) throw NoteLocked(uri)
+                    throw PdfUnreadable(null)
+                }
+                null -> throw PdfUnreadable(null)
+                false -> Unit
+            }
             // Another app's bytes after ours. An open asks which to keep; a tile or an export takes ours.
             if (ask && inspectPdf(uri) is XnotesPdf.Inspection.Appended) throw PdfChangedElsewhere(null)
             withNoteInside(u) { note ->
@@ -4891,6 +4903,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     synchronized(saveLock) {
+                        checkOrdinaryPdfSource(snapshot)
                         val tmp = java.io.File.createTempFile("saveas", ".tmp", saveTmpDir)
                         try {
                             val markdown = if (snapshot.markdownSource != null) requireNotNull(markdownText(snapshot)) else null
@@ -6894,6 +6907,20 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return false
     }
 
+    /** An interrupted vault transaction must be resolved before ordinary PDF access. */
+    private fun pdfNeedsRecovery(uri: String): Boolean = runCatching {
+        com.xnotes.platform.VaultPdfTransactions.pending(appContext, uri).isNotEmpty()
+    }.getOrDefault(true)
+
+    /** Keep a vault PDF out of ordinary export and staging paths. */
+    private fun checkOrdinaryPdfSource(doc: Document) {
+        val path = doc.path ?: return
+        val pdf = doc.displayName?.let { DocumentKind.ofName(it) == DocumentKind.PDF } ?: isPdfFile(path)
+        if (pdf && (pdfNeedsRecovery(path) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, path) != false)) {
+            throw java.io.IOException("This PDF requires the vault export path.")
+        }
+    }
+
     /** Whether the stored file at [uri] is a `.pdf`, by its name. */
     private fun isPdfFile(uri: String): Boolean {
         val u = android.net.Uri.parse(uri)
@@ -7003,6 +7030,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Autosave [owner]'s [doc] to [uri], or to the fork [owner] already moved to, forking when that file moved under us. IO. */
     private fun saveNoteGuarded(uri: String, doc: Document, title: String, owner: Document): SaveResult? = synchronized(saveLock) {
         val target = followMoves(forks.target(uri, owner))
+        // A sealed or unreadable PDF cannot be forked to an ordinary file.
+        if (isPdfFile(target) && (pdfNeedsRecovery(target) ||
+                com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, target) != false)) return null
         val original = doc.markdownSource
         if (original != null) {
             val latest = readMarkdownForSave(target)
@@ -7445,6 +7475,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Write the PDF at [uri], named [name] when the caller knows it, whole: [doc] exported with its note inside, copied over the file. */
     private fun writePdfWhole(uri: String, doc: Document, name: String? = null): Boolean {
+        if (pdfNeedsRecovery(uri) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return false
         val pdfName = name ?: doc.displayName ?: queryDisplayName(android.net.Uri.parse(uri)) ?: return false
         val pdf = java.io.File.createTempFile("save", ".pdf", pdfScratch(doc))
         try {
@@ -7482,6 +7513,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** [doc] as an xnotes PDF named [pdfName] in [to]. False when it could not be written, with nothing left in [to]. */
     private fun writeXnotesPdf(doc: Document, pdfName: String, to: java.io.File): Boolean {
+        checkOrdinaryPdfSource(doc)
         val protection = PdfPasswordSessions[doc]?.protection
         val note = java.io.File.createTempFile("note", ".xnote", pdfScratch(doc))
         try {
@@ -8623,6 +8655,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         isCancelled: () -> Boolean = { false },
     ) {
         val name = queryDisplayName(android.net.Uri.parse(srcUri)).orEmpty()
+        if (com.xnotes.core.util.DocumentKind.ofName(name) == DocumentKind.PDF &&
+            (pdfNeedsRecovery(srcUri) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, srcUri) != false)
+        ) throw java.io.IOException("This PDF cannot be exported through the ordinary path.")
         val title = com.xnotes.core.util.Paths.stem(name)
         if (com.xnotes.core.util.DocumentKind.ofName(name) == com.xnotes.core.util.DocumentKind.CANVAS) {
             exportCanvasFileToPdf(srcUri, out, onProgress, isCancelled, title)
