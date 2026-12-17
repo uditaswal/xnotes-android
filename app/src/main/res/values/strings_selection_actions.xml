@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="selection_markup_ink">Use ink colour</string>
+    <string name="selection_markup_swatch">Markup colour %1$d</string>
+</resources>

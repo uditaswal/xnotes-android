@@ -766,12 +766,14 @@ fun FlowEditMenu(editor: Editor) {
  * focus; a canvas touch hides it until the selection, or the view under it, settles again.
  */
 @Composable
-fun PdfSelectionMenu(editor: Editor) {
+fun PdfSelectionMenu(editor: Editor, onInsertImageAt: (com.xnotes.core.geometry.Pt) -> Unit) {
     val rect = editor.pdfTextMenu ?: return
     val palette = LocalPalette.current
     val density = LocalDensity.current
     val actions = remember { editor.pdfTextActions() }
     var overflowOpen by remember { mutableStateOf(false) }
+    var colorsOpen by remember { mutableStateOf(false) }
+    var markColor by remember(editor.pdfText.selection) { mutableStateOf<Rgba?>(null) }
     // A read-only note's text is copied or handed on, never marked.
     val marks = if (editor.readOnly) emptyList() else PDF_MARKS
 
@@ -782,7 +784,7 @@ fun PdfSelectionMenu(editor: Editor) {
     val viewW = editor.state.viewportW.toFloat()
     val slots = if (viewW > 0f) ((viewW - 2 * margin - widthPx(0)) / (widthPx(1) - widthPx(0))).toInt() else Int.MAX_VALUE
     val writable = !editor.readOnly
-    val layout = com.xnotes.core.pdf.PdfSelectionBarLayout.fit(slots, marks.size, writable, actions.isNotEmpty())
+    val layout = com.xnotes.core.pdf.PdfSelectionBarLayout.fit(slots, marks.size, writable, actions.isNotEmpty() || writable)
     val barWidthPx = widthPx(layout.iconCount(writable))
     // When pushed below the selection, also clear the teardrop handles hanging there.
     val handleClearance = with(density) { (2 * com.xnotes.canvas.TextHandles.RADIUS_DP).dp.toPx() }
@@ -815,7 +817,7 @@ fun PdfSelectionMenu(editor: Editor) {
                 ActionIcon(XnotesIcons.quote, stringResource(R.string.source_split_quote)) { editor.quoteSelectionToNote() }
             }
             for ((type, icon, label) in marks.take(layout.inlineMarks)) {
-                ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type) }
+                ActionIcon(icon, stringResource(label)) { editor.markPdfSelection(type, markColor) }
             }
             if (layout.overflow) {
                 Box(Modifier.testTag("pdf-selection-more")) {
@@ -840,7 +842,7 @@ fun PdfSelectionMenu(editor: Editor) {
                         for ((type, icon, label) in marks.drop(layout.inlineMarks)) {
                             MenuItem(stringResource(label), icon) {
                                 overflowOpen = false
-                                editor.markPdfSelection(type)
+                                editor.markPdfSelection(type, markColor)
                             }
                         }
                         if (!layout.detailsInline) {
@@ -853,11 +855,60 @@ fun PdfSelectionMenu(editor: Editor) {
                                 editor.commentOnPdfSelection()
                             })
                         }
+                        if (writable) {
+                            MenuItem(stringResource(R.string.markup_colour), XnotesIcons.highlight) {
+                                overflowOpen = false
+                                colorsOpen = true
+                            }
+                            fun insertAtSelection(action: (com.xnotes.core.geometry.Pt) -> Unit) {
+                                overflowOpen = false
+                                val point = editor.pdfText.selectionEndContent() ?: return
+                                editor.pdfText.clear()
+                                action(point)
+                            }
+                            if (editor.hasClipboardItems && !editor.openIsMarkdown) {
+                                MenuItem(stringResource(R.string.paste_here), XnotesIcons.paste) {
+                                    insertAtSelection(editor::pasteItemsAt)
+                                }
+                            }
+                            if (editor.clipboardHasImage) {
+                                MenuItem(stringResource(R.string.paste_image), XnotesIcons.image) {
+                                    insertAtSelection(editor::pasteClipboardImageAt)
+                                }
+                            }
+                            MenuItem(stringResource(R.string.insert_image_ellipsis), XnotesIcons.plus) {
+                                insertAtSelection(onInsertImageAt)
+                            }
+                            if (editor.canAddSticky) {
+                                MenuItem(stringResource(R.string.sticky_note_add), XnotesIcons.sticker) {
+                                    insertAtSelection(editor::addStickyNoteAt)
+                                }
+                            }
+                        }
                         for ((label, app) in actions) {
                             MenuItem(label, onClick = {
                                 overflowOpen = false
                                 editor.processPdfText(app)
                             })
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = colorsOpen,
+                        onDismissRequest = { colorsOpen = false },
+                        properties = PopupProperties(focusable = false),
+                    ) {
+                        MenuItem(stringResource(R.string.selection_markup_ink), XnotesIcons.highlight) {
+                            markColor = null
+                            colorsOpen = false
+                        }
+                        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            editor.toolbarColors.take(editor.toolbarColorCount).forEachIndexed { index, color ->
+                                val label = stringResource(R.string.selection_markup_swatch, index + 1)
+                                MarkupDot(color.toComposeColor(), active = markColor == color, label = label) {
+                                    markColor = color
+                                    colorsOpen = false
+                                }
+                            }
                         }
                     }
                 }
@@ -1000,7 +1051,7 @@ fun MarkupNoteDialog(editor: Editor) {
 }
 
 @Composable
-private fun MarkupDot(color: Color, active: Boolean, onClick: () -> Unit) {
+private fun MarkupDot(color: Color, active: Boolean, label: String? = null, onClick: () -> Unit) {
     Box(
         Modifier
             .size(36.dp)
@@ -1008,6 +1059,7 @@ private fun MarkupDot(color: Color, active: Boolean, onClick: () -> Unit) {
             .padding(5.dp)
             .clip(CircleShape)
             .background(color)
+            .then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier)
             .clickable(onClick = onClick),
     )
 }

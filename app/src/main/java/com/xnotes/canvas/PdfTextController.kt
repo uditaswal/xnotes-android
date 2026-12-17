@@ -310,6 +310,18 @@ class PdfTextController(
         return Rect(tl.x, tl.y, br.x - tl.x, br.y - tl.y)
     }
 
+    /** The end of the selection in content space, for inserting beside the selected text. */
+    fun selectionEndContent(): Pt? {
+        val sel = selection ?: return null
+        caret(sel, atEnd = true)?.let { return it.middle }
+        // When the end is off screen, insert beside the last visible selected line.
+        var point: Pt? = null
+        forEachQuad(sel) { page, quad ->
+            contentRects(page, quad).lastOrNull()?.let { point = it.center }
+        }
+        return point
+    }
+
     /** Runs [each] over the selection's line boxes on the pages shown, reading (once) a page whose text was let go. */
     private inline fun forEachQuad(sel: TextSelection, each: (Int, TextQuad) -> Unit) {
         val visible = state.visiblePageRange() ?: return

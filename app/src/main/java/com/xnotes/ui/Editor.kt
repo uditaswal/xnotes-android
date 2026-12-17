@@ -1352,14 +1352,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** Marks the PDF text selection as [type]: the selection bar's mark buttons. */
-    fun markPdfSelection(type: MarkupType) {
-        pdfText.selection?.let { markSelection(it, type) }
+    fun markPdfSelection(type: MarkupType, color: Rgba? = null) {
+        pdfText.selection?.let { markSelection(it, type, color) }
     }
 
     /** Marks [sel] as [type] in the active ink colour, a markup on each page it covers, as one undo step. */
-    fun markSelection(sel: com.xnotes.core.pdf.TextSelection, type: MarkupType) {
+    fun markSelection(sel: com.xnotes.core.pdf.TextSelection, type: MarkupType, chosenColor: Rgba? = null) {
         val intensity = controller.configFor(Tool.MARKUP).markupIntensity
-        val color = controller.inkColor
+        val color = chosenColor ?: controller.inkColor
         readPdfTexts(sel.start.page..sel.end.page) { texts ->
             pdfText.clear()
             val made = com.xnotes.core.pdf.Markups.of(sel, { texts[it] }, type, color, intensity, System.currentTimeMillis())

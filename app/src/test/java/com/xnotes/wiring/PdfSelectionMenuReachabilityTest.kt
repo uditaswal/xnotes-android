@@ -12,6 +12,14 @@ class PdfSelectionMenuReachabilityTest {
     @Test fun arrowUsesTheExistingPdfTextSelectionPath() {
         assertTrue(Reachability.mentions("InteractionController.kt", "FreePointer.isTextSelection(tool, effectiveTool)"))
         assertTrue(Reachability.mentions("InteractionController.kt", "pdfText?.longPress(textPage,"))
-        assertTrue(Reachability.mentions("EditorActivity.kt", "PdfSelectionMenu(editor)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "PdfSelectionMenu(editor, onInsertImageAt"))
+    }
+    @Test fun selectionAndStickyActionsReachTheirEditors() {
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "editor.markPdfSelection(type, markColor)"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "insertAtSelection(editor::pasteItemsAt)"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "insertAtSelection(editor::addStickyNoteAt)"))
+        assertTrue(Reachability.mentions("CanvasMenus.kt", "insertAtSelection(onInsertImageAt)"))
+        assertTrue(Reachability.mentions("StickyCard.kt", "stringResource(R.string.copy), onCopy"))
+        assertTrue(Reachability.mentions("StickyFlags.kt", "ItemClipboard.copySticky("))
     }
 }

@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.lifecycleScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xnotes.core.geometry.Pt
+import com.xnotes.core.model.StickyItem
+import org.junit.Assert.assertNotEquals
 import com.xnotes.ui.Editor
 import kotlinx.coroutines.launch
 import org.junit.Rule
@@ -63,6 +65,63 @@ class PdfSelectionMenuDeviceTest {
                 editor.state.viewportW = originalWidth
                 editor.applyPreferences(original)
             }
+        }
+    }
+
+    @Test fun stickyCanBeCopiedAndPastedBesidePdfText() {
+        val fixture = TestDocs.fixture("text3.pdf")
+        val activity = ui.activity
+        val field = EditorActivity::class.java.getDeclaredField("editor").apply { isAccessible = true }
+        ui.waitUntil(15_000) { ui.runOnIdle { field.get(activity) != null } }
+        val editor = ui.runOnIdle {
+            (field.get(activity) as Editor).also {
+                activity.lifecycleScope.launch { it.openAsync(Uri.fromFile(fixture).toString(), fixture.name) }
+            }
+        }
+        ui.waitUntil(20_000) { ui.runOnIdle { editor.hasPdf && editor.pageCount == 3 } }
+
+        fun moreActions() {
+            ui.onNode(hasAnyAncestor(hasTestTag("pdf-selection-more")) and
+                hasContentDescription(activity.getString(R.string.more))).performClick()
+        }
+
+        holdPdfText(editor)
+        moreActions()
+        ui.onNodeWithText(activity.getString(R.string.sticky_note_add)).performClick()
+        ui.waitUntil(20_000) { ui.onAllNodesWithContentDescription(activity.getString(R.string.sticky_collapse)).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(hasAnyAncestor(hasTestTag("sticky-card")) and
+            hasContentDescription(activity.getString(R.string.copy))).performClick()
+        holdPdfText(editor)
+        moreActions()
+        ui.onNodeWithText(activity.getString(R.string.paste_here)).performClick()
+        ui.waitUntil(20_000) {
+            ui.runOnIdle { editor.state.document.pages.sumOf { page -> page.items.count { it is StickyItem } } == 2 }
+        }
+        val ids = ui.runOnIdle {
+            editor.state.document.pages.flatMap { it.items }.filterIsInstance<StickyItem>().map { it.id }
+        }
+        assertNotEquals(ids[0], ids[1])
+    }
+
+    @Test fun markupColourIsAvailableFromTheSelection() {
+        val fixture = TestDocs.fixture("text3.pdf")
+        val activity = ui.activity
+        val field = EditorActivity::class.java.getDeclaredField("editor").apply { isAccessible = true }
+        ui.waitUntil(15_000) { ui.runOnIdle { field.get(activity) != null } }
+        val editor = ui.runOnIdle {
+            (field.get(activity) as Editor).also {
+                activity.lifecycleScope.launch { it.openAsync(Uri.fromFile(fixture).toString(), fixture.name) }
+            }
+        }
+        ui.waitUntil(20_000) { ui.runOnIdle { editor.hasPdf && editor.pageCount == 3 } }
+        holdPdfText(editor)
+        ui.onNode(hasAnyAncestor(hasTestTag("pdf-selection-more")) and
+            hasContentDescription(activity.getString(R.string.more))).performClick()
+        ui.onNodeWithText(activity.getString(R.string.markup_colour)).performClick()
+        ui.onNodeWithContentDescription(activity.getString(R.string.selection_markup_swatch, 1)).performClick()
+        ui.onNodeWithContentDescription(activity.getString(R.string.markup_highlight)).performClick()
+        ui.waitUntil(20_000) {
+            ui.runOnIdle { editor.state.document.pages.any { it.markups.isNotEmpty() } }
         }
     }
 
