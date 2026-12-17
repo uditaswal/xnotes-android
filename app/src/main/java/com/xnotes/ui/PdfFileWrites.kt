@@ -43,27 +43,27 @@ internal object PdfFileWrites {
     }
 
     /** Puts [bytes] in place of [file] through a staged copy beside it. Call under [lock]. */
-    fun replace(file: File, bytes: ByteArray): Boolean = stage(file) { it.writeBytes(bytes) }
+    fun replace(file: File, bytes: ByteArray): Boolean = stagePdfFile(file) { it.write(bytes) }
 
     /** Cuts [file] back to its first [length] bytes, if it is [expected] bytes long now. Call under [lock]. */
     fun cut(file: File, length: Long, expected: Long): Boolean {
         if (file.length() != expected || length > expected || length <= 0) return false
-        return stage(file) { staged -> copyPrefix(file, staged, length) }
+        return stagePdfFile(file) { out -> copyPrefix(file, out, length) }
     }
 
     /** Appends [revision] to [file], if it is [expected] bytes long now. Call under [lock]. */
     fun append(file: File, revision: ByteArray, expected: Long): Boolean {
         if (file.length() != expected) return false
-        return stage(file) { staged ->
-            copyPrefix(file, staged, expected)
-            FileOutputStream(staged, true).use { it.write(revision) }
+        return stagePdfFile(file) { out ->
+            copyPrefix(file, out, expected)
+            out.write(revision)
         }
     }
 
     /** Puts [from]'s bytes in place of [file], if it is [expected] bytes long now. Call under [lock]. */
     fun restore(file: File, from: File, expected: Long): Boolean {
         if (file.length() != expected || !from.isFile) return false
-        return stage(file) { staged -> copyPrefix(from, staged, from.length()) }
+        return stagePdfFile(file) { out -> copyPrefix(from, out, from.length()) }
     }
 
     /** Whether [bytes] begin with [file]'s bytes, checked at its start and its end. */
@@ -105,22 +105,8 @@ internal object PdfFileWrites {
         }
     }
 
-    private inline fun stage(file: File, fill: (File) -> Unit): Boolean {
-        val staged = File(file.parentFile, file.name + ".edit")
-        val ok = try {
-            fill(staged)
-            staged.renameTo(file)
-        } catch (e: IOException) {
-            false
-        }
-        if (!ok) staged.delete()
-        return ok
-    }
-
-    private fun copyPrefix(from: File, to: File, length: Long) {
-        FileInputStream(from).channel.use { src ->
-            FileOutputStream(to).channel.use { dst -> transfer(src, dst, length) }
-        }
+    private fun copyPrefix(from: File, out: FileOutputStream, length: Long) {
+        FileInputStream(from).channel.use { src -> transfer(src, out.channel, length) }
     }
 
     private fun transfer(src: FileChannel, dst: FileChannel, length: Long) {
