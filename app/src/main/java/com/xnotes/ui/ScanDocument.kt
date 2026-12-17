@@ -372,7 +372,11 @@ private fun ScanSavedDialog(name: String, pages: Int, pdf: File, onDone: () -> U
                 DialogButton(stringResource(R.string.scan_open), ButtonKind.CONFIRM, onClick = onOpen)
             }
         },
-    )
+    ) {
+        if (!available) {
+            Text(stringResource(R.string.pdf_tools_ocr_missing), color = LocalPalette.current.textDim.toComposeColor())
+        }
+    }
 }
 
 private const val MAX_PICKS = 20
