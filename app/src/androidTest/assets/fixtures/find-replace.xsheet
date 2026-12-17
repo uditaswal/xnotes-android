@@ -1,0 +1,21 @@
+{
+  "format": "xsheet",
+  "version": 1,
+  "sheets": [
+    {
+      "name": "First",
+      "widths": [],
+      "cells": [
+        ["A1", "text", "Café and cafe", true, "GENERAL", "AUTO"],
+        ["B1", "formula", "A1&\" cafe\"", false, "GENERAL", "AUTO"]
+      ]
+    },
+    {
+      "name": "Second",
+      "widths": [],
+      "cells": [
+        ["A1", "text", "Another café", false, "GENERAL", "AUTO"]
+      ]
+    }
+  ]
+}
