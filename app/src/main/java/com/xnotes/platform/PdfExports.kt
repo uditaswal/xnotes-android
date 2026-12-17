@@ -265,7 +265,7 @@ object PdfExports {
      * is already running is waited for. True when the pages are level afterwards.
      */
     fun exportNow(uri: String, name: String, onProgress: (Float) -> Unit = {}, isCancelled: () -> Boolean = { false }): Boolean {
-        if (!ready) return false
+        if (!ready || !mayWrite(uri)) return false
         val key = keyOf(uri)
         store.wait(key, uri, name)
         oneAtATime.lock()
@@ -333,6 +333,10 @@ object PdfExports {
      * is because the file is not ours, or its pages are not behind, it stops waiting.
      */
     private fun takeNote(entry: PdfExportStore.Entry, to: File): Taken? {
+        if (!mayWrite(entry.uri)) {
+            if (VaultFiles.isSealed(app.contentResolver, entry.uri) == true) store.done(entry.key)
+            return null
+        }
         val result = runCatching {
             app.contentResolver.openFileDescriptor(Uri.parse(entry.uri), "r")?.use { pfd ->
                 val ch = FileInputStream(pfd.fileDescriptor).channel
@@ -379,7 +383,16 @@ object PdfExports {
      * copy is seen whole, so one cut short is finished at the next launch. False when the copy did
      * not land.
      */
-    fun replace(uri: String, name: String, finished: File, verifyContents: Boolean = false): Boolean {
+    fun replace(uri: String, name: String, finished: File, verifyContents: Boolean = false): Boolean =
+        locked(uri) {
+            if (!mayWrite(uri)) false else replaceLocked(uri, name, finished, verifyContents)
+        }
+
+    /** A PDF write must never replace a vault envelope or an unreadable provider document. */
+    private fun mayWrite(uri: String): Boolean =
+        PdfWritePolicy.allows(VaultFiles.isSealed(app.contentResolver, uri))
+
+    private fun replaceLocked(uri: String, name: String, finished: File, verifyContents: Boolean): Boolean {
         val key = keyOf(uri)
         val before = stampOf(uri)
         val oldEnd = runCatching {
@@ -416,6 +429,7 @@ object PdfExports {
     }.getOrDefault(false)
 
     private fun copyIn(uri: String, staged: File): Boolean = runCatching {
+        if (!mayWrite(uri)) return false
         copyOver(staged, COPY_BUFFER) { app.contentResolver.openOutputStream(Uri.parse(uri), "wt") } &&
             app.contentResolver.openFileDescriptor(Uri.parse(uri), "r")?.use { FileInputStream(it.fileDescriptor).channel.size() } == staged.length()
     }.getOrDefault(false)
@@ -447,6 +461,16 @@ object PdfExports {
                 continue
             }
             locked(entry.uri) {
+                when (VaultFiles.isSealed(app.contentResolver, entry.uri)) {
+                    true -> {
+                        // The destination is now sealed. Never replay a plaintext PDF over it.
+                        store.remove(entry.key)
+                        file.delete()
+                        return@locked
+                    }
+                    null -> return@locked // Retry when the provider can be read.
+                    false -> Unit
+                }
                 val state = runCatching {
                     app.contentResolver.openFileDescriptor(Uri.parse(entry.uri), "r")?.use { pfd ->
                         FileInputStream(file).use { StagedCopy.of(FileInputStream(pfd.fileDescriptor).channel, it.channel, staged.oldSize, staged.oldEnd) }
