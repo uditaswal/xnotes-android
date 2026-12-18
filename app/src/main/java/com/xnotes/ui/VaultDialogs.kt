@@ -118,7 +118,7 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
     key(root, visiblePrompt) {
         when (visiblePrompt) {
             is VaultPrompt.Setup -> if (root != null) VaultSetupDialog(owner, root, visiblePrompt)
-            is VaultPrompt.RecoverPdf -> VaultPdfRecoveryDialog(visiblePrompt) { owner.vaultPrompt = null }
+            is VaultPrompt.RecoverPdf -> VaultPdfRecoveryDialog(owner, visiblePrompt) { owner.vaultPrompt = null }
             is VaultPrompt.Unlock -> {
                 val tree = visiblePrompt.uri?.let { VaultFiles.treeOf(Uri.parse(it)) } ?: root
                 VaultLockScreen(tree, visiblePrompt.name, { owner.vaultPrompt = null }, stillActive = { owner.vaultPrompt === visiblePrompt }) {

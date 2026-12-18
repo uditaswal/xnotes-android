@@ -66,7 +66,30 @@ internal class VaultPdfDocument private constructor(private val shared: Shared) 
             return synchronized(shared.saveLock) {
                 check(VaultSession.isCurrent(shared.root, shared.generation)) { "The vault session changed." }
                 val source = VaultPdfDraftSource(shared.root, shared.uri, PdfExports.keyOf(shared.uri), shared.revision)
-                VaultPdfEditorJournal.save(shared.context, source, previous, shared.generation, pendingRedaction, write)
+                check(previous == null || previous.source.root == shared.root && previous.source.uri == shared.uri) {
+                    "The editor snapshot belongs to another PDF."
+                }
+                // Our own successful PDF save can advance the base while an editor snapshot is queued.
+                // Publish a new record before removing the old one when the base changed.
+                val sameBase = previous?.takeIf { it.source == source }
+                val next = VaultPdfEditorJournal.save(shared.context, source, sameBase, shared.generation, pendingRedaction, write)
+                if (previous != null && sameBase == null) {
+                    runCatching { VaultPdfEditorJournal.discard(shared.context, previous, shared.generation) }
+                }
+                next
+            }
+        } finally {
+            operation.close()
+        }
+    }
+
+    /** Removes only the exact journal revision associated with a completed save. */
+    fun discardJournal(snapshot: VaultPdfEditorSnapshot) {
+        val operation = retain()
+        try {
+            synchronized(shared.saveLock) {
+                check(snapshot.source.root == shared.root && snapshot.source.uri == shared.uri)
+                VaultPdfEditorJournal.discard(shared.context, snapshot, shared.generation)
             }
         } finally {
             operation.close()
@@ -153,6 +176,40 @@ internal class VaultPdfDocument private constructor(private val shared: Shared) 
     }
 
     companion object {
+        /**
+         * Restores an authenticated editor bundle without changing the provider. The provider
+         * must still match the base shown in recovery, including after bundle decoding.
+         */
+        fun <T> restore(
+            context: Context,
+            snapshot: VaultPdfEditorSnapshot,
+            generation: Long,
+            decode: (InputStream, java.io.File, java.io.File) -> T,
+        ): Triple<T, VaultPdfDocument, Boolean> {
+            val source = snapshot.source
+            check(VaultFiles.treeOf(Uri.parse(source.uri)) == source.root)
+            check(PdfExports.keyOf(source.uri) == source.identity)
+            return PdfExports.locked(source.uri) {
+                val (ticket, vault) = checkNotNull(VaultSession.borrowSnapshot(source.root)) { "The vault is locked." }
+                vault.use {
+                    check(ticket == generation)
+                    check(VaultPdfTransactions.pending(context, source.uri).isEmpty()) { "Resolve the interrupted write first." }
+                    fun checkBase() {
+                        check(VaultSession.isCurrent(source.root, ticket)) { "The vault session changed." }
+                        check(VaultPdfTransactions.fingerprint(context, source.uri, vault, VaultDocumentFormat.SEALED) == source.base) {
+                            "The PDF has changed since this snapshot was made."
+                        }
+                    }
+                    checkBase()
+                    VaultPdfEditorJournal.restore(context, snapshot, ticket, decode).use { restored ->
+                        checkBase()
+                        val shared = Shared(context.applicationContext, source.uri, source.root, ticket, restored.lease.retain(), source.base)
+                        Triple(restored.value, VaultPdfDocument(shared), restored.pendingRedaction)
+                    }
+                }
+            }
+        }
+
         /** Captures the exact provider bytes used for the authenticated source. IO. */
         fun open(context: Context, uri: String): VaultPdfDocument = PdfExports.locked(uri) {
             check(VaultPdfTransactions.pending(context, uri).isEmpty()) { "This PDF needs recovery first." }

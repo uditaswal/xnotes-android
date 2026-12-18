@@ -14,6 +14,7 @@ internal object VaultPdfRecovery {
         val drafts: List<VaultPdfDraft>,
         val current: DocumentFingerprint?,
         val unreadableDrafts: Boolean,
+        val editorSnapshots: List<VaultPdfEditorSnapshot>,
     )
 
     private fun checkRoot(root: String, uri: String) {
@@ -28,9 +29,11 @@ internal object VaultPdfRecovery {
             val identity = PdfExports.keyOf(uri)
             val listing = VaultPdfDrafts.list(context, root)
             val drafts = listing.drafts.filter { it.source.identity == identity }
+            val editors = VaultPdfEditorJournal.list(context, root)
+            val editorSnapshots = editors.snapshots.filter { it.source.identity == identity }
             val current = runCatching { VaultPdfTransactions.currentFingerprint(context, uri) }.getOrNull()
             check(VaultSession.isCurrent(root, ticket)) { "The vault session has ended." }
-            Snapshot(transactions, drafts, current, listing.unreadableIds.isNotEmpty())
+            Snapshot(transactions, drafts, current, listing.unreadableIds.isNotEmpty() || editors.unreadableIds.isNotEmpty(), editorSnapshots)
         }
     }
 

@@ -6,6 +6,7 @@ import com.xnotes.core.model.PageSize
 import com.xnotes.format.XnotesPdf
 import com.xnotes.platform.PdfImporter
 import com.xnotes.platform.PdfOpenError
+import com.xnotes.platform.VaultPdfEditorSnapshot
 import com.xnotes.platform.VaultPdfDocument
 import java.io.File
 import java.io.FileInputStream
@@ -24,6 +25,32 @@ internal object VaultPdfReader {
      * revocation recovery. Keep this closed until all three are installed.
      */
     fun editorReady(): Boolean = false
+
+    /** Restores a selected editor bundle into a retained private workspace. */
+    fun restore(
+        context: Context,
+        snapshot: VaultPdfEditorSnapshot,
+        generation: Long,
+        decode: (InputStream, File, File) -> Document,
+    ): Document {
+        val (document, vault, pendingRedaction) = VaultPdfDocument.restore(context, snapshot, generation) { input, pdf, images ->
+            decode(input, pdf, images)
+        }
+        var transferred = false
+        try {
+            vault.retainSource().use { source ->
+                check(document.pdfFile?.let(source::owns) == true) { "The PDF source is outside its workspace." }
+            }
+            check(vault.isAvailable())
+            document.path = snapshot.source.uri
+            if (pendingRedaction) document.pdfRedaction = com.xnotes.core.model.PdfRedaction()
+            VaultPdfOwners.attach(document, vault)
+            transferred = true
+            return document
+        } finally {
+            if (!transferred) vault.close()
+        }
+    }
 
     /** Reads only from the authenticated source. [decode] must extract into the supplied directory. */
     fun read(
