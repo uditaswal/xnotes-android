@@ -101,6 +101,7 @@ object TemplatePackage {
         if (source.length() > MAX_BYTES) throw TemplateFormatException("template package is larger than 16 MiB")
         ZipFile(source).use { zip ->
             ZipOutputStream(FileOutputStream(out)).use { output ->
+                zip.comment?.let(output::setComment)
                 output.putNextEntry(ZipEntry(JSON_ENTRY))
                 output.write(bytes)
                 output.closeEntry()
@@ -111,9 +112,12 @@ object TemplatePackage {
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
                     if (++count > 1000) throw TemplateFormatException("too many package entries")
-                    if (entry.isDirectory || entry.name == JSON_ENTRY) continue
+                    if (entry.name == JSON_ENTRY) continue
                     if (!validSrc(entry.name)) throw TemplateFormatException("invalid package path")
-                    output.putNextEntry(ZipEntry(entry.name))
+                    output.putNextEntry(ZipEntry(entry.name).apply {
+                        if (entry.time >= 0) time = entry.time
+                        comment = entry.comment
+                    })
                     zip.getInputStream(entry).use { input ->
                         while (true) {
                             val n = input.read(buffer)

@@ -31,6 +31,11 @@ class DailyCalendarReachabilityTest {
         assertTrue(Reachability.mentions("TypedNotePane.kt", "DailyDayBar(editor)"))
     }
 
+    @Test fun theDailyNoteHeaderOffersHourEditing() {
+        assertTrue(Reachability.mentions("DailyNotes.kt", "if (editor.openIsMarkdown) DailyNoteHours(editor)"))
+        assertTrue(Reachability.mentions("DailyHoursControls.kt", "com.xnotes.core.calendar.DailyHoursFlow.change(doc.flow, next)"))
+    }
+
     @Test fun theToolTrayCanHoldACalendarCellThatOpensIt() {
         assertTrue(Reachability.mentions("Tray.kt", "CALENDAR(\"calendar\")"))
         assertTrue(Reachability.mentions("TrayBar.kt", "TrayItem.CALENDAR -> DailyCalendar.show()"))

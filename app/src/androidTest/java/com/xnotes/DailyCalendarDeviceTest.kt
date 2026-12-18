@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -110,6 +111,35 @@ class DailyCalendarDeviceTest {
             }
         } finally {
             settings.setDateHours(today, previous)
+        }
+    }
+
+    /** Reordering an overnight schedule keeps each filled plan beside its hour. */
+    @Test fun changingOvernightHoursKeepsPlansWithTheirTimes() = withFolder { folder ->
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val template = context.assets.open("md_templates/daily-timetable.md").bufferedReader().use { it.readText() }
+        val text = com.xnotes.core.calendar.DailyHoursMarkdown.fill(template, DailyHours(22, 2))
+            .replace("| 22:00 | |", "| 22:00 | Start shift |")
+            .replace("| 01:00 | |", "| 01:00 | Break |")
+        val note = File(folder, "Daily/${LocalDate.now()}.md")
+        note.parentFile!!.mkdirs()
+        note.writeText(text)
+        ActivityScenario.launch(EditorActivity::class.java).use {
+            compose.runOnUiThread { DailyNotes.today() }
+            compose.waitUntil(20_000) { compose.onAllNodesWithTag("daily-day-bar").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithContentDescription(context.getString(R.string.daily_hours_title)).performClick()
+            compose.onNodeWithTag("daily-hour-wake").performClick()
+            compose.onNodeWithTag("daily-hour-option-0").performClick()
+            compose.onNodeWithTag("daily-hour-sleep").performClick()
+            compose.onNodeWithTag("daily-hour-option-23").performScrollTo().performClick()
+            compose.onNodeWithText(context.getString(R.string.save)).performClick()
+            compose.waitUntil(20_000) {
+                runCatching { note.readText().contains("Waking hours 00:00–23:00") }.getOrDefault(false)
+            }
+            val saved = note.readText()
+            assertTrue(saved.contains("Start shift"))
+            assertTrue(saved.contains("Break"))
+            assertTrue(saved.indexOf("Break") < saved.indexOf("Start shift"))
         }
     }
 
