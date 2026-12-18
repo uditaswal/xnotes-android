@@ -34,6 +34,7 @@ internal object PdfPageOps {
         context: Context,
         tree: Uri,
         title: String,
+        library: String?,
         ranges: List<IntRange>,
         cancelled: () -> Boolean,
         onPart: (Int) -> Unit,
@@ -53,7 +54,7 @@ internal object PdfPageOps {
                     check(temp.length() > 0 && !cancelled())
                     val name = "$stem-p${range.first + 1}-${range.last + 1}.pdf"
                     val output = VaultFiles.withFolderPolicy {
-                        check(VaultFiles.allowsPlainPdf(context, tree.toString(), DocumentsContract.getTreeDocumentId(tree)))
+                        check(VaultFiles.allowsPlainPdfDestination(context, tree, library))
                         checkNotNull(DocumentsContract.createDocument(resolver, parent, "application/pdf", name))
                     }
                     created.add(output)
