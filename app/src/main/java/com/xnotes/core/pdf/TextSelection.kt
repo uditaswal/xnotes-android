@@ -123,11 +123,14 @@ object TextQuads {
         val t = text.top(i)
         val r = text.right(i)
         val b = text.bottom(i)
-        return when (text.readingQuarter(i)) {
-            1 -> if (atEnd) TextCaret(r, b, l, b) else TextCaret(r, t, l, t)
-            2 -> if (atEnd) TextCaret(l, b, l, t) else TextCaret(r, b, r, t)
-            3 -> if (atEnd) TextCaret(l, t, r, t) else TextCaret(l, b, r, b)
-            else -> if (atEnd) TextCaret(r, t, r, b) else TextCaret(l, t, l, b)
+        // Reading direction chooses the edge. Glyph rotation determines the caret's top and bottom.
+        val quarter = text.quarter(i)
+        val trailingEdge = if (text.readingQuarter(i) != quarter) !atEnd else atEnd
+        return when (quarter) {
+            1 -> if (trailingEdge) TextCaret(r, b, l, b) else TextCaret(r, t, l, t)
+            2 -> if (trailingEdge) TextCaret(l, b, l, t) else TextCaret(r, b, r, t)
+            3 -> if (trailingEdge) TextCaret(l, t, r, t) else TextCaret(l, b, r, b)
+            else -> if (trailingEdge) TextCaret(r, t, r, b) else TextCaret(l, t, l, b)
         }
     }
 
