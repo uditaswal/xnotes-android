@@ -7042,6 +7042,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         com.xnotes.platform.VaultPdfTransactions.pending(appContext, uri).isNotEmpty()
     }.getOrDefault(true)
 
+    /** The caller holds the PDF document lock. Unreadable journals block writes. */
+    private fun pdfNeedsRecoveryLocked(uri: String): Boolean = runCatching {
+        com.xnotes.platform.VaultPdfTransactions.pendingLocked(appContext, uri).isNotEmpty()
+    }.getOrDefault(true)
+
     /** Keep a vault PDF out of ordinary export and staging paths. */
     private fun checkOrdinaryPdfSource(doc: Document) {
         check(!VaultPdfOwners.contains(doc)) { "This PDF requires the vault export path." }
@@ -7506,7 +7511,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun writePdf(uri: String, doc: Document): Boolean = runCatching {
         // A PDF's seekable save path cannot write a vault envelope. An unreadable target is
         // also unsafe to truncate, even if the editor still has an older copy open.
-        if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@runCatching false
+        if (pdfNeedsRecoveryLocked(uri) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@runCatching false
         if (PdfPasswordSessions[doc] != null ||
             doc.pdfRedaction?.needsRewrite(com.xnotes.platform.PdfExports.keyOf(uri)) == true
         ) return@runCatching writePdfWhole(uri, doc)
@@ -7611,7 +7616,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Write the PDF at [uri], named [name] when the caller knows it, whole: [doc] exported with its note inside, copied over the file. */
     private fun writePdfWhole(uri: String, doc: Document, name: String? = null): Boolean {
-        if (pdfNeedsRecovery(uri) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return false
+        if (pdfNeedsRecoveryLocked(uri) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return false
         val pdfName = name ?: doc.displayName ?: queryDisplayName(android.net.Uri.parse(uri)) ?: return false
         val pdf = java.io.File.createTempFile("save", ".pdf", pdfScratch(doc))
         try {

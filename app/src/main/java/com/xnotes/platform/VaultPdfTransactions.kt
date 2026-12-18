@@ -35,9 +35,11 @@ object VaultPdfTransactions {
 
     /** Lists interrupted operations. An unreadable journal must block normal writes. */
     fun pending(context: Context, uri: String): List<VaultTransactionRecord> =
-        PdfExports.locked(uri) {
-            store(context).pending().filter { it.identity == PdfExports.keyOf(uri) }
-        }
+        PdfExports.locked(uri) { pendingLocked(context, uri) }
+
+    /** The caller holds the document lock. An unreadable journal throws. */
+    internal fun pendingLocked(context: Context, uri: String): List<VaultTransactionRecord> =
+        store(context).pending().filter { it.identity == PdfExports.keyOf(uri) }
 
     /** Fingerprints the complete source when opening it for editing. */
     fun fingerprint(context: Context, uri: String, vault: Vault, format: VaultDocumentFormat): DocumentFingerprint =
