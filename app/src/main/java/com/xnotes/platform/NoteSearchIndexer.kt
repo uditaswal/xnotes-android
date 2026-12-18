@@ -436,6 +436,27 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
             get(context).wake.trySend(Unit)
         }
 
+        /**
+         * Prevents an in-flight index extraction from restoring plaintext while a
+         * PDF is sealed. A failed purge prevents the provider write.
+         */
+        internal fun <T> withSealedPrivacy(context: Context, uri: String, write: () -> T): T {
+            val indexer = get(context)
+            return synchronized(indexer.indexWrites) {
+                fun purge() {
+                    indexer.index.removeAliases(uri)
+                    indexer.index.scrub(now = true, force = true)
+                }
+                purge()
+                try {
+                    write()
+                } finally {
+                    purge()
+                    indexer.changed()
+                }
+            }
+        }
+
         /** Purges cached plaintext immediately after the vault seals the document. IO. */
         fun forgetSealed(context: Context, uri: String) {
             val indexer = get(context)

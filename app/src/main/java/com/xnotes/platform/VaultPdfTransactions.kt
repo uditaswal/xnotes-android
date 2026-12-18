@@ -5,6 +5,7 @@ import android.net.Uri
 import com.xnotes.core.crypt.DocumentFingerprint
 import com.xnotes.core.crypt.Vault
 import com.xnotes.core.crypt.VaultDocumentFormat
+import com.xnotes.core.crypt.VaultPdfConversion
 import com.xnotes.core.crypt.VaultDocumentTransaction
 import com.xnotes.core.crypt.VaultTransactionContents
 import com.xnotes.core.crypt.VaultTransactionChoice
@@ -76,6 +77,13 @@ object VaultPdfTransactions {
     fun inspect(context: Context, record: VaultTransactionRecord): VaultTransactionContents =
         PdfExports.locked(record.uri) { store(context).inspect(record, document(context, record.uri)) }
 
+    /** The caller holds the folder policy and document locks. */
+    internal fun convertLocked(
+        context: Context, uri: String, vault: Vault, from: VaultDocumentFormat, to: VaultDocumentFormat,
+        authorized: () -> Boolean,
+    ): DocumentFingerprint =
+        VaultPdfConversion(store(context)).convert(document(context, uri), vault, from, to, authorized)
+
     /** Reads the current bytes even if a failed write left an invalid vault envelope. */
     fun currentFingerprint(context: Context, uri: String): DocumentFingerprint =
         PdfExports.locked(uri) { store(context).currentFingerprint(document(context, uri)) }
@@ -92,7 +100,40 @@ object VaultPdfTransactions {
         choice: VaultTransactionChoice,
         expectedCurrent: DocumentFingerprint,
         mayWrite: () -> Boolean = { true },
-    ) = PdfExports.locked(record.uri) {
-        store(context).recover(record, document(context, record.uri), vault, choice, expectedCurrent, mayWrite)
+    ) = VaultFiles.withFolderPolicy {
+        PdfExports.locked(record.uri) {
+            val saved = pendingLocked(context, record.uri).singleOrNull { it.id == record.id }
+            check(saved == record) { "The recovery record changed." }
+            val format = if (choice == VaultTransactionChoice.ORIGINAL) record.originalFormat else record.replacementFormat
+            if (format == VaultDocumentFormat.PLAIN) {
+                VaultFiles.requirePlainAllowed(context, Uri.parse(record.uri))
+            }
+            val target = document(context, record.uri)
+            val guarded = object : VaultTransactionDocument {
+                override val uri = target.uri
+                override val identity = target.identity
+                override fun read(): InputStream = target.read()
+                override fun replace(): java.io.OutputStream {
+                    check(mayWrite()) { "The vault session has ended." }
+                    return object : java.io.FilterOutputStream(target.replace()) {
+                        override fun write(b: Int) {
+                            check(mayWrite()) { "The vault session has ended." }
+                            out.write(b)
+                        }
+                        override fun write(b: ByteArray, off: Int, len: Int) {
+                            check(mayWrite()) { "The vault session has ended." }
+                            out.write(b, off, len)
+                        }
+                    }
+                }
+            }
+            val recover = { store(context).recover(record, guarded, vault, choice, expectedCurrent, mayWrite) }
+            if (format == VaultDocumentFormat.SEALED) {
+                withSealedPdfPrivacy(context, record.uri, recover)
+            } else {
+                recover()
+                NoteSearchIndexer.saved(context, record.uri)
+            }
+        }
     }
 }

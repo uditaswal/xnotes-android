@@ -197,6 +197,36 @@ object VaultFiles {
         findChild(context, Uri.parse(tree), folderDocId, FOLDER_MARKER, directory = false) != null
     }.getOrDefault(false)
 
+    /**
+     * Requires a fully resolved, unmarked ancestor path before exposing plaintext.
+     * Call while holding [withFolderPolicy] so a marker cannot change locally.
+     */
+    internal fun requirePlainAllowed(context: Context, document: Uri) {
+        val tree = checkNotNull(treeOf(document)) { "The document has no library." }
+        val treeUri = Uri.parse(tree)
+        val root = DocumentsContract.getTreeDocumentId(treeUri)
+        val id = DocumentsContract.getDocumentId(document)
+        val path = folderPath(context, tree, id)
+        check(path.firstOrNull() == id && path.lastOrNull() == root && id != root) {
+            "The document's folder policy could not be determined."
+        }
+        for (parent in path.drop(1)) {
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parent)
+            val cursor = context.contentResolver.query(
+                children,
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE),
+                null, null, null,
+            ) ?: error("The folder policy could not be read.")
+            cursor.use {
+                while (it.moveToNext()) {
+                    check(it.getString(0) != FOLDER_MARKER ||
+                        it.getString(1) == DocumentsContract.Document.MIME_TYPE_DIR
+                    ) { "Remove the parent folder lock first." }
+                }
+            }
+        }
+    }
+
     /** Folder policy includes marked ancestors, including providers with opaque document IDs. */
     fun folderOrAncestorLocked(context: Context, tree: String, folderDocId: String, excluding: String? = null): Boolean {
         if (folderDocId.isEmpty()) return false
