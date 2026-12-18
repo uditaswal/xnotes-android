@@ -60,6 +60,7 @@ internal enum class VaultManagement(val title: Int) {
 @Composable
 internal fun VaultSecuritySection(editor: Editor) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val root = editor.browseRoot
     val prompt = editor.vaultPrompt
     val unlockedRoot by VaultSession.unlockedRoot.collectAsState()
@@ -101,7 +102,11 @@ internal fun VaultSecuritySection(editor: Editor) {
                 }
                 VaultAutoLockPicker()
                 SheetButton(stringResource(R.string.vault_lock_now), Modifier.fillMaxWidth(), enabled = unlockedRoot == root) {
-                    VaultSession.lock()
+                    val ticket = VaultSession.ticket()
+                    scope.launch {
+                        if (root != null && editor.saveVaultPdfsBeforeLock() && VaultSession.isCurrent(root, ticket)) VaultSession.lock()
+                        else editor.say(context.getString(R.string.err_save_note))
+                    }
                 }
             }
         }
