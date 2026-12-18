@@ -136,6 +136,7 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, allPages: Boolean, on
  * with no text layer that was never offered, shows the one-time "make it searchable?" chip.
  */
 internal fun Editor.ocrOnOpen() {
+    if (VaultPdfOwners.contains(state.document)) return
     val file = state.document.pdfFile ?: return
     val src = ocrSource ?: return
     autosaveScope.launch {
