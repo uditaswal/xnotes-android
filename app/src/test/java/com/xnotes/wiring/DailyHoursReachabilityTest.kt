@@ -16,5 +16,7 @@ class DailyHoursReachabilityTest {
         assertTrue(Reachability.mentions("Editor.kt", "dailyTimetableStyle(appContext, rawName, setup.style)"))
         assertTrue(Reachability.mentions("Editor.kt", "dailyMarkdownHours(appContext, rawName, initial)"))
         assertTrue(Reachability.mentions("TypedNoteActions.kt", "dailyMarkdownHours(appContext, name, initial)"))
+        assertTrue(Reachability.mentions("Toolbar.kt", "if (editor.canUseHandwrittenTools) DailyHandwrittenHours(editor)"))
+        assertTrue(Reachability.mentions("DailyHandwrittenHours.kt", "editor.setDocumentStyle(DailyTemplateHours.apply(doc.style, next), overrides)"))
     }
 }

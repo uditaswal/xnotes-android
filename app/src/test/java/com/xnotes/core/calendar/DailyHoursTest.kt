@@ -5,6 +5,7 @@ import com.xnotes.core.template.TemplateEval
 import com.xnotes.core.template.TemplatePage
 import com.xnotes.core.template.TemplateValues
 import com.xnotes.core.model.Rgba
+import com.xnotes.core.model.PageStyle
 import com.xnotes.format.TemplateReader
 import java.io.File
 import java.time.DayOfWeek
@@ -78,6 +79,16 @@ class DailyHoursTest {
         assertEquals(overnight, flow.plainText())
         first.undo()
         assertEquals(original, flow.plainText())
+    }
+
+    @Test fun handwrittenHoursPreserveOtherPageSettings() {
+        val original = PageStyle(template = "daily", spacing = 40.0, params = mapOf("water" to 3.0))
+        val updated = DailyTemplateHours.apply(original, DailyHours(22, 2))
+        assertEquals(DailyHours(22, 2), DailyTemplateHours.read(updated.params.orEmpty()))
+        assertEquals(3.0, updated.params?.get("water"))
+        assertEquals(original.spacing, updated.spacing)
+        assertEquals(original.template, updated.template)
+        assertTrue(DailyTemplateHours.hasOverride(updated))
     }
 
     @Test fun handwrittenTimetableAcceptsOvernightParameters() {

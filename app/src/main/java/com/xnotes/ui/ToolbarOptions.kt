@@ -1,5 +1,6 @@
 package com.xnotes.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,8 +72,14 @@ internal fun ToolbarColorPreferences(editor: Editor) {
 /** The pinned tool name and cancel action remain available when the rail scrolls. */
 @Composable
 internal fun ActiveToolStatus(tool: Tool, onCancel: () -> Unit) {
+    ActiveToolbarStatus(tool.labelRes, tool != Tool.PAN, onCancel)
+}
+
+/** A hidden mode still needs a visible way to cancel it. */
+@Composable
+internal fun ActiveToolbarStatus(@StringRes labelRes: Int, canCancel: Boolean, onCancel: () -> Unit) {
     val palette = LocalPalette.current
-    val name = stringResource(tool.labelRes)
+    val name = stringResource(labelRes)
     val active = stringResource(R.string.toolbar_active_tool, name)
     val cancel = stringResource(R.string.toolbar_cancel_tool)
     val vertical = LocalBar.current.vertical
@@ -84,7 +91,7 @@ internal fun ActiveToolStatus(tool: Tool, onCancel: () -> Unit) {
         )
     }
     val button: @Composable () -> Unit = {
-        if (tool != Tool.PAN) {
+        if (canCancel) {
             Box(
                 Modifier.size(32.dp).clickable(role = Role.Button, onClick = onCancel),
                 contentAlignment = Alignment.Center,
