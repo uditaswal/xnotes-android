@@ -10,6 +10,8 @@ import java.io.RandomAccessFile
 import java.nio.channels.FileLock
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 
 /**
  * Private, process-owned files for seekable vault PDF sources. The caller must keep a lease
@@ -19,6 +21,7 @@ internal class VaultPdfWorkspace(
     private val directory: File,
     private val authorized: (String, Long) -> Boolean,
     private val maxBytes: Long = 1024L * 1024 * 1024,
+    private val cleanup: Executor = cleanupExecutor,
 ) : Closeable {
     private val owner: Owner
     private var closed = false
@@ -45,11 +48,11 @@ internal class VaultPdfWorkspace(
     }
 
     /** Reads through authenticated EOF before making a source available to a caller. */
-    @Synchronized
     fun open(root: String, generation: Long, vault: Vault, source: InputStream): Lease {
-        check(!closed && authorized(root, generation)) { "The vault is locked." }
-        val folder = Files.createTempDirectory(directory.toPath(), "session-").toFile()
+        reserve(root, generation)
+        var folder: File? = null
         try {
+            folder = Files.createTempDirectory(directory.toPath(), "session-").toFile()
             val file = File(folder, "source.pdf")
             val borrowed = object : FilterInputStream(source) {
                 override fun read(): Int {
@@ -90,10 +93,15 @@ internal class VaultPdfWorkspace(
             }
             check(header.contentEquals("%PDF-".toByteArray())) { "The locked file is not a PDF." }
             check(authorized(root, generation)) { "The vault is locked." }
-            sessions++
             return Lease(Session(root, generation, folder, file))
         } catch (e: Throwable) {
-            if (!removeTree(folder)) e.addSuppressed(IllegalStateException("Cannot remove the private PDF session."))
+            try {
+                if (folder != null && !removeTree(folder)) {
+                    e.addSuppressed(IllegalStateException("Cannot remove the private PDF session."))
+                }
+            } finally {
+                synchronized(this) { sessions-- }
+            }
             throw e
         }
     }
@@ -103,11 +111,11 @@ internal class VaultPdfWorkspace(
      * [write] must finish authentication before returning. No lease is published
      * if copying fails or the session is revoked.
      */
-    @Synchronized
     fun restoreBundle(root: String, generation: Long, write: (OutputStream) -> Unit): Lease {
-        check(!closed && authorized(root, generation)) { "The vault is locked." }
-        val folder = Files.createTempDirectory(directory.toPath(), "session-").toFile()
+        reserve(root, generation)
+        var folder: File? = null
         try {
+            folder = Files.createTempDirectory(directory.toPath(), "session-").toFile()
             val file = File(folder, "source.xnote")
             file.outputStream().use { disk ->
                 var size = 0L
@@ -130,11 +138,38 @@ internal class VaultPdfWorkspace(
                 write(output)
             }
             check(authorized(root, generation)) { "The vault is locked." }
-            sessions++
             return Lease(Session(root, generation, folder, file))
         } catch (e: Throwable) {
-            if (!removeTree(folder)) e.addSuppressed(IllegalStateException("Cannot remove the private PDF session."))
+            try {
+                if (folder != null && !removeTree(folder)) {
+                    e.addSuppressed(IllegalStateException("Cannot remove the private PDF session."))
+                }
+            } finally {
+                synchronized(this) { sessions-- }
+            }
             throw e
+        }
+    }
+
+    // Reserve ownership before doing IO so close cannot release the process lock mid-open.
+    @Synchronized
+    private fun reserve(root: String, generation: Long) {
+        check(!closed && authorized(root, generation)) { "The vault is locked." }
+        sessions++
+    }
+
+    private fun dispose(session: Session) {
+        // Keep the process lock until deletion has finished. Close may run on the UI thread.
+        cleanup.execute {
+            try {
+                if (!removeTree(session.folder)) {
+                    // Startup retries removal while holding the process lock.
+                    java.util.logging.Logger.getLogger("VaultPdfWorkspace")
+                        .warning("Could not remove a private PDF session.")
+                }
+            } finally {
+                synchronized(this) { sessions-- }
+            }
         }
     }
 
@@ -182,16 +217,13 @@ internal class VaultPdfWorkspace(
         }
 
         override fun close() {
-            synchronized(this@VaultPdfWorkspace) {
-                if (!released) {
-                    released = true
-                    session.references--
-                    if (session.references == 0) {
-                        sessions--
-                        check(removeTree(session.folder)) { "Cannot remove the private PDF session." }
-                    }
-                }
+            val last = synchronized(this@VaultPdfWorkspace) {
+                if (released) return
+                released = true
+                session.references--
+                session.references == 0
             }
+            if (last) dispose(session)
         }
     }
 
@@ -223,6 +255,10 @@ internal class VaultPdfWorkspace(
     }
 
     private companion object {
+        val cleanupExecutor: Executor = Executors.newSingleThreadExecutor { task ->
+            Thread(task, "vault-pdf-cleanup").apply { isDaemon = true }
+        }
+
         // Opening and closing another channel to the same file can release a process's locks.
         val owners = mutableSetOf<String>()
 

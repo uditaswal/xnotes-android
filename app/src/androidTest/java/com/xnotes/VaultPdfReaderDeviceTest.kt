@@ -9,6 +9,7 @@ import com.xnotes.core.model.Document
 import com.xnotes.platform.PdfNote
 import com.xnotes.platform.AppStorageDocumentsProvider
 import com.xnotes.platform.VaultSession
+import com.xnotes.platform.VaultPdfDocument
 import com.xnotes.ui.VaultPdfOwners
 import com.xnotes.ui.VaultPdfReader
 import java.io.File
@@ -53,6 +54,56 @@ class VaultPdfReaderDeviceTest {
             folder.deleteRecursively()
             key.fill(0)
         }
+    }
+
+    @Test fun lockingDrainsVisibleParkedAndNativeOwners() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tree = AppStorageDocumentsProvider.treeUri(context)
+        val folder = File(AppStorageDocumentsProvider.rootDir(context), "vault-revoke-${UUID.randomUUID()}").apply { mkdir() }
+        val key = ByteArray(32) { it.toByte() }
+        val target = File(folder, "Private.pdf").apply {
+            writeBytes(Vault.fromKey(key).use { it.lock(TestDocs.fixture("text3.pdf").readBytes()) })
+        }
+        val uri = DocumentsContract.buildDocumentUriUsingTree(
+            tree, "${DocumentsContract.getTreeDocumentId(tree)}/${folder.name}/${target.name}",
+        ).toString()
+        val visible = Document(path = uri)
+        val parked = Document(path = uri)
+        var renderer: com.xnotes.platform.PdfSource? = null
+        try {
+            VaultSession.lock()
+            assertTrue(VaultSession.unlocked(tree.toString(), Vault.fromKey(key), VaultSession.ticket()))
+            val first = VaultPdfDocument.open(context, uri)
+            val second = VaultPdfDocument.open(context, uri)
+            val firstFile = first.retainSource().use { it.source }
+            val secondFile = second.retainSource().use { it.source }
+            renderer = first.openRenderer(firstFile)
+            VaultPdfOwners.attach(visible, first)
+            VaultPdfOwners.attach(parked, second)
+            VaultSession.lock()
+            assertTrue(VaultPdfOwners.revoked(visible))
+            assertTrue(VaultPdfOwners.revoked(parked))
+            // Both owner identities remain available to the secure lock screen.
+            awaitPrivateCleanup(firstFile)
+            awaitPrivateCleanup(secondFile)
+            assertTrue(VaultPdfOwners.contains(visible))
+            assertTrue(VaultPdfOwners.contains(parked))
+        } finally {
+            renderer?.close()
+            VaultPdfOwners.release(visible)
+            VaultPdfOwners.release(parked)
+            VaultSession.lock()
+            folder.deleteRecursively()
+            key.fill(0)
+        }
+    }
+
+    private fun awaitPrivateCleanup(file: File) {
+        val deadline = android.os.SystemClock.elapsedRealtime() + 10_000
+        while (file.exists() && android.os.SystemClock.elapsedRealtime() < deadline) {
+            Thread.sleep(20)
+        }
+        assertFalse(file.exists())
     }
 
     @Test fun innerPasswordPdfCannotFallBackToTheOrdinaryPasswordWorkspace() {
@@ -118,7 +169,7 @@ class VaultPdfReaderDeviceTest {
             } finally {
                 VaultPdfOwners.release(doc)
             }
-            assertFalse(requireNotNull(extracted).exists())
+            awaitPrivateCleanup(requireNotNull(extracted))
         } finally {
             VaultSession.lock()
             folder.deleteRecursively()

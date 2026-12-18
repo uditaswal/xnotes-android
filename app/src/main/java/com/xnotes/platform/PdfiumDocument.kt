@@ -40,6 +40,8 @@ class PdfiumDocument private constructor(
 
     init {
         live.add(this)
+        // Revocation may have happened between retaining the lease and registering here.
+        if (!available()) close()
     }
 
     /** The page count, 0 when the PDF did not open. Waits for the open. */
@@ -228,6 +230,11 @@ class PdfiumDocument private constructor(
                 file, PdfiumThread.shared, null,
                 available = lease::isAvailable, afterClose = lease::close,
             )
+
+        /** Queues closure of native handles whose vault generation has ended. */
+        internal fun closeRevokedVaultDocuments() {
+            for (doc in live) if (!doc.available()) doc.close()
+        }
 
         /** Frees every open document's pages, fonts and glyphs, for when the app is hidden or short on memory. */
         fun trimAll() {

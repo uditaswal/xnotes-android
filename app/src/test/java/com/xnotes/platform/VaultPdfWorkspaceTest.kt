@@ -21,7 +21,7 @@ class VaultPdfWorkspaceTest {
     fun leasesKeepFilesUntilTheLastConsumerCloses() {
         val dir = temporary.newFolder()
         vault().use { vault ->
-            VaultPdfWorkspace(dir, { _, _ -> true }).use { workspace ->
+            testWorkspace(dir, { _, _ -> true }).use { workspace ->
                 val lease = workspace.open("root", 1, vault, ByteArrayInputStream(vault.lock(pdf())))
                 val file = lease.source
                 val assets = lease.assets
@@ -42,12 +42,65 @@ class VaultPdfWorkspaceTest {
     }
 
     @Test
+    fun lastCloseQueuesCleanupAndKeepsWorkspaceLockedUntilItFinishes() {
+        val dir = temporary.newFolder()
+        val tasks = mutableListOf<Runnable>()
+        vault().use { vault ->
+            val workspace = VaultPdfWorkspace(dir, { _, _ -> true }, cleanup = java.util.concurrent.Executor { tasks.add(it) })
+            val lease = workspace.open("root", 1, vault, ByteArrayInputStream(vault.lock(pdf())))
+            val file = lease.source
+            val retained = lease.retain()
+            lease.close()
+            assertTrue(tasks.isEmpty())
+            retained.close()
+            assertTrue(file.exists())
+            assertTrue(tasks.size == 1)
+            try {
+                workspace.close()
+                fail("The workspace closed before cleanup")
+            } catch (_: IllegalStateException) {
+            }
+            tasks.single().run()
+            assertFalse(file.exists())
+            workspace.close()
+        }
+    }
+
+    @Test
+    fun slowRestoreDoesNotHoldTheLeaseLock() {
+        val dir = temporary.newFolder()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val resume = java.util.concurrent.CountDownLatch(1)
+        val workers = java.util.concurrent.Executors.newFixedThreadPool(2)
+        vault().use { vault ->
+            testWorkspace(dir, { _, _ -> true }).use { workspace ->
+                val lease = workspace.open("root", 1, vault, ByteArrayInputStream(vault.lock(pdf())))
+                val restore = workers.submit<VaultPdfWorkspace.Lease> {
+                    workspace.restoreBundle("root", 1) {
+                        entered.countDown()
+                        check(resume.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                        it.write(1)
+                    }
+                }
+                try {
+                    assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                    workers.submit { lease.close() }.get(2, java.util.concurrent.TimeUnit.SECONDS)
+                } finally {
+                    resume.countDown()
+                    restore.get(5, java.util.concurrent.TimeUnit.SECONDS).close()
+                    workers.shutdownNow()
+                }
+            }
+        }
+    }
+
+    @Test
     fun damagedAndOversizedStreamsLeaveNoSessionFiles() {
         val dir = temporary.newFolder()
         vault().use { vault ->
             val sealed = vault.lock(pdf())
             val damaged = sealed.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
-            VaultPdfWorkspace(dir, { _, _ -> true }).use { workspace ->
+            testWorkspace(dir, { _, _ -> true }).use { workspace ->
                 for (bytes in listOf(damaged, sealed.copyOf(sealed.size - 1))) {
                     try {
                         workspace.open("root", 1, vault, ByteArrayInputStream(bytes)).close()
@@ -57,7 +110,7 @@ class VaultPdfWorkspaceTest {
                     assertFalse(dir.listFiles()!!.any { it.name.startsWith("session-") })
                 }
             }
-            VaultPdfWorkspace(dir, { _, _ -> true }, maxBytes = 10).use { workspace ->
+            testWorkspace(dir, { _, _ -> true }, maxBytes = 10).use { workspace ->
                 try {
                     workspace.open("root", 1, vault, ByteArrayInputStream(sealed)).close()
                     fail("Oversized content was published")
@@ -73,7 +126,7 @@ class VaultPdfWorkspaceTest {
         val dir = temporary.newFolder()
         var current = true
         vault().use { vault ->
-            VaultPdfWorkspace(dir, { _, _ -> current }).use { workspace ->
+            testWorkspace(dir, { _, _ -> current }).use { workspace ->
                 val lease = workspace.open("root", 1, vault, ByteArrayInputStream(vault.lock(pdf())))
                 val file = lease.source
                 current = false
@@ -96,7 +149,7 @@ class VaultPdfWorkspaceTest {
         val dir = temporary.newFolder()
         vault().use { vault ->
             val sealed = vault.lock(pdf())
-            VaultPdfWorkspace(dir, { _, _ -> true }).use { workspace ->
+            testWorkspace(dir, { _, _ -> true }).use { workspace ->
                 Vault.fromKey(ByteArray(32) { 42 }).use { wrong ->
                     try {
                         workspace.open("root", 1, wrong, ByteArrayInputStream(sealed)).close()
@@ -107,7 +160,7 @@ class VaultPdfWorkspaceTest {
                 assertFalse(dir.listFiles()!!.any { it.name.startsWith("session-") })
             }
             var checks = 0
-            VaultPdfWorkspace(dir, { _, _ -> ++checks < 3 }).use { workspace ->
+            testWorkspace(dir, { _, _ -> ++checks < 3 }).use { workspace ->
                 try {
                     workspace.open("root", 1, vault, ByteArrayInputStream(sealed)).close()
                     fail("A revoked opening published a PDF")
@@ -123,13 +176,13 @@ class VaultPdfWorkspaceTest {
         val dir = temporary.newFolder()
         val stale = File(dir, "session-old").apply { mkdirs() }
         File(stale, "source.pdf").writeText("old")
-        VaultPdfWorkspace(dir, { _, _ -> true }).use { workspace ->
+        testWorkspace(dir, { _, _ -> true }).use { workspace ->
             assertFalse(stale.exists())
             vault().use { vault ->
                 val lease = workspace.open("root", 1, vault, ByteArrayInputStream(vault.lock(pdf())))
                 val file = lease.source
                 try {
-                    VaultPdfWorkspace(dir, { _, _ -> true }).close()
+                    testWorkspace(dir, { _, _ -> true }).close()
                     fail("A second owner acquired the workspace")
                 } catch (_: IllegalStateException) {
                 }
@@ -144,7 +197,7 @@ class VaultPdfWorkspaceTest {
         vault().use { vault ->
             val sealed = vault.lock(pdf())
             var current = true
-            VaultPdfWorkspace(dir, { _, _ -> current }).use { workspace ->
+            testWorkspace(dir, { _, _ -> current }).use { workspace ->
                 val stalled = object : java.io.InputStream() {
                     override fun read() = -1
                     override fun read(b: ByteArray, off: Int, len: Int) = 0
@@ -175,11 +228,17 @@ class VaultPdfWorkspaceTest {
             override fun listFiles(): Array<File>? = null
         }
         try {
-            VaultPdfWorkspace(unreadable, { _, _ -> true }).close()
+            testWorkspace(unreadable, { _, _ -> true }).close()
             fail("An uninspectable workspace was accepted")
         } catch (_: IllegalStateException) {
         }
-        VaultPdfWorkspace(dir, { _, _ -> true }).close()
+        testWorkspace(dir, { _, _ -> true }).close()
     }
 
 }
+
+private fun testWorkspace(
+    directory: File,
+    authorized: (String, Long) -> Boolean,
+    maxBytes: Long = 1024L * 1024 * 1024,
+) = VaultPdfWorkspace(directory, authorized, maxBytes, java.util.concurrent.Executor { it.run() })
