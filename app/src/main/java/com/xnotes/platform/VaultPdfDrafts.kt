@@ -20,9 +20,12 @@ object VaultPdfDrafts {
         File(context.applicationContext.noBackupFilesDir, "vault-pdf-drafts"),
     )
 
-    private fun <T> session(root: String, block: (Vault, () -> Boolean) -> T): T {
+    private fun <T> session(root: String, expectedGeneration: Long? = null, block: (Vault, () -> Boolean) -> T): T {
         val (generation, vault) = VaultSession.borrowSnapshot(root) ?: error("The vault is locked.")
-        return vault.use { block(it) { VaultSession.isCurrent(root, generation) } }
+        return vault.use {
+            check(expectedGeneration == null || expectedGeneration == generation) { "The vault session changed." }
+            block(it) { VaultSession.isCurrent(root, generation) }
+        }
     }
 
     fun list(context: Context, root: String): VaultPdfDraftListing =
@@ -34,7 +37,8 @@ object VaultPdfDrafts {
         source: VaultPdfDraftSource,
         previous: VaultPdfDraft?,
         input: () -> InputStream,
-    ): VaultPdfDraft = session(source.root) { vault, current ->
+        generation: Long? = null,
+    ): VaultPdfDraft = session(source.root, generation) { vault, current ->
         store(context).save(source, previous, vault, current, input)
     }
 
@@ -48,8 +52,8 @@ object VaultPdfDrafts {
             store(context).withVerifiedInput(draft, vault, current) { input -> block(vault, current, input) }
         }
 
-    fun discard(context: Context, draft: VaultPdfDraft) =
-        session(draft.source.root) { vault, current -> store(context).discard(draft, vault, current) }
+    fun discard(context: Context, draft: VaultPdfDraft, generation: Long? = null) =
+        session(draft.source.root, generation) { vault, current -> store(context).discard(draft, vault, current) }
 
     fun prune(context: Context, root: String) =
         session(root) { vault, current -> store(context).prune(vault, current) }

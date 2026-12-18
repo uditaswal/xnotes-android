@@ -376,6 +376,12 @@ class PdfSource private constructor(
         // [file] is owned by the caller (Document / import staging); deleting it here is not our job.
     }
 
+    /** Call on a worker before deleting files used by the native renderer. */
+    fun closeAndWait() {
+        close()
+        pdf.closeAndWait()
+    }
+
     companion object {
         private const val MAX_DIM = 4096
 

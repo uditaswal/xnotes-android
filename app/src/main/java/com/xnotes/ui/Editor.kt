@@ -4488,7 +4488,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             if (doc.markdownSource != null) selectTool(Tool.TEXT)
             state.openFileBytes = fileBytes
             state.lastSaveBytes = fileBytes // the on-disk size, until the first autosave rewrites it
-            if (!VaultPdfOwners.contains(doc)) bindAutosaveOffMain(uri, refresh = true) // ordinary autosave
+            if (VaultPdfOwners.contains(doc)) autosaveUri = uri
+            else bindAutosaveOffMain(uri, refresh = true)
             noteOpen = true // push the editor on top of backstage (only on a successful open)
             nowShowing()
             opened = true
@@ -5003,7 +5004,22 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun saveToThenChosen(uri: String, onDone: (Boolean) -> Unit) {
-        if (VaultPdfOwners.contains(state.document)) { onDone(false); return }
+        if (VaultPdfOwners.contains(state.document)) {
+            val doc = state.document
+            val vault = runCatching { VaultPdfOwners.retain(doc) }.getOrNull()
+            val allowed = vault?.use { it.uri == uri && it.isAvailable() } == true
+            if (!allowed) { onDone(false); return }
+            noteDebounceJob?.cancel()
+            val startNs = System.nanoTime()
+            val snapshot = doc.snapshot()
+            state.lastSaveSnapshotMs = msSince(startNs)
+            savingNote = true
+            startNoteWrite(uri, snapshot, doc.displayName ?: doc.title, startNs) {
+                savingNote = false
+                onDone(state.autosaveStatus == "done")
+            }
+            return
+        }
         noteDebounceJob?.cancel() // this write supersedes a pending debounce
         val doc = state.document
         val startNs = System.nanoTime()
@@ -5092,6 +5108,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * app's own writes (whatever path made them) can never look like someone else's.
      */
     private fun offerReloadIfChanged(uri: String) {
+        if (VaultPdfOwners.contains(state.document)) return
         if (!noteOpen || isPdfFile(uri) || dirty) return
         val doc = state.document
         autosaveScope.launch {
@@ -7173,6 +7190,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * under; its caller then runs [offerReloadIfChanged], and a changed file with edits forks on save.
      */
     private suspend fun bindAutosaveOffMain(uri: String?, refresh: Boolean) {
+        if (VaultPdfOwners.contains(state.document)) {
+            autosaveUri = uri
+            return
+        }
         autosaveUri = uri?.takeIf(::autosaves)
         val bound = autosaveUri ?: return
         withContext(Dispatchers.IO) { if (refresh || !knownStamps.containsKey(bound)) rememberStamp(bound) }
@@ -7577,6 +7598,40 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /**
+     * Render a retained vault snapshot entirely inside its private workspace. The
+     * encrypted checkpoint survives provider errors and can be recovered after a crash.
+     */
+    private fun writeVaultPdf(vault: com.xnotes.platform.VaultPdfDocument, doc: Document, title: String): Boolean {
+        return vault.retainSource().use { source ->
+            val work = java.nio.file.Files.createTempDirectory(source.assets.toPath(), "write-").toFile()
+            var canRemove = true
+            try {
+                check(vault.isAvailable()) { "The vault is locked." }
+                check(source.owns(checkNotNull(doc.pdfFile))) { "The PDF is outside its workspace." }
+                val note = java.io.File(work, "snapshot.xnote")
+                val output = java.io.File(work, "snapshot.pdf")
+                note.outputStream().use { codec.write(doc, it, isCancelled = { !vault.isAvailable() }) }
+                // If native cleanup fails, keep the files until the workspace is released.
+                canRemove = false
+                val exported = exportNoteFile(
+                    note, title, output, isCancelled = { !vault.isAvailable() },
+                    temp = work, vault = vault,
+                )
+                canRemove = true
+                if (!exported) return@use false
+                val draft = vault.checkpoint { output.inputStream() }
+                val removed = vault.commitCheckpoint(draft) { output.inputStream() }
+                val destination = com.xnotes.platform.PdfExports.keyOf(vault.uri)
+                doc.pdfRedaction?.takeIf { it.needsRewrite(destination) }?.saved(destination)
+                if (!removed) android.util.Log.w("xnotes.vault", "A committed PDF draft still needs cleanup.")
+                true
+            } finally {
+                if (canRemove) work.deleteRecursively()
+            }
+        }
+    }
+
+    /**
      * The bundle [note] as an xnotes PDF named [pdfName] in [to]: its pages drawn the way Export PDF
      * draws them, and [note] itself attached. The pages come from a private read of the bundle, so
      * a note being edited is never drawn from while it changes. False when [isCancelled] stopped it.
@@ -7588,12 +7643,21 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
         temp: java.io.File? = null,
+        vault: com.xnotes.platform.VaultPdfDocument? = null,
     ): Boolean {
         // What the bundle unpacks to goes in [temp] when the caller brings one: an export that outlives
         // this editor's activity must not sit in the dirs the next editor empties.
         val doc = java.io.FileInputStream(note).use { codec.read(it, temp ?: pdfDir, temp ?: imageDir) }
         doc.pages.forEach { it.syncTextRuling(doc) }
-        val src = doc.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
+        val src = doc.pdfFile?.let { file ->
+            if (vault == null) com.xnotes.platform.PdfSource.create(file)
+            else vault.openRenderer(file).let {
+                if (it.pageCount > 0) it else {
+                    it.closeAndWait()
+                    error("The private PDF could not be rendered.")
+                }
+            }
+        }
         try {
             val stem = DocumentKind.stripSuffix(pdfName)
             return com.xnotes.platform.PdfExporter.exportWithNote(
@@ -7605,9 +7669,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 flow = flowExportHooks(doc),
                 title = stem,
                 headingBookmarks = settings.prefs.pdfHeadingBookmarks,
+                scratchDir = temp.takeIf { vault != null },
             )
         } finally {
-            src?.close()
+            if (vault == null) src?.close() else src?.closeAndWait()
             doc.pdfFile?.delete()
             deleteImageTemps(doc)
         }
@@ -7663,6 +7728,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onDone: (() -> Unit)? = null,
     ) {
         val doc = state.document
+        val isVault = VaultPdfOwners.contains(doc)
+        val vault = if (isVault) runCatching { VaultPdfOwners.retain(doc) }.getOrNull() else null
         // Clean from here, not once the bytes land: [snapshot] already holds these edits, so an edit
         // arriving mid-write has to mark the document again and be carried by the next autosave.
         // Clearing the flag afterwards instead would swallow that edit until something else set it.
@@ -7675,7 +7742,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         noteWriteJob = autosaveScope.launch {
             pending?.join()
             val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                saveNoteGuarded(uri, snapshot, title, doc)?.also { saved ->
+                if (isVault) {
+                    if (vault != null && vault.uri == uri && runCatching {
+                            writeVaultPdf(vault, snapshot, title)
+                        }.getOrDefault(false)
+                    ) SaveResult(uri, null) else null
+                } else saveNoteGuarded(uri, snapshot, title, doc)?.also { saved ->
                     if (saved.uri == uri) runCatching {
                         com.xnotes.platform.TaskReminders(appContext).reconcile(uri, snapshot.flow)
                     }
@@ -7690,13 +7762,15 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 // The note may have been closed or switched while the bytes were going out. The write
                 // still counts, but only the document it belongs to may have its flags touched.
                 if (state.document === doc) res.fork?.let { adoptNoteFork(it) }
-                invalidateThumb(res.uri) // file changed on disk; drop the stale tile so the grid re-renders it
-                com.xnotes.platform.PdfExports.kick() // nothing to do while the note is on screen, which holds its file
+                if (!isVault) {
+                    invalidateThumb(res.uri)
+                    com.xnotes.platform.PdfExports.kick()
+                }
             } else if (wasDirty) {
                 doc.dirty = true // nothing was written; the edits are still unsaved, on screen or set aside
                 if (state.document === doc) {
                     dirty = true
-                    if (doc.markdownSource != null || PdfPasswordSessions[doc] != null || doc.pdfRedaction != null) {
+                    if (isVault || doc.markdownSource != null || PdfPasswordSessions[doc] != null || doc.pdfRedaction != null) {
                         message = appContext.getString(R.string.err_save_note)
                     }
                 }
@@ -7714,6 +7788,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             )
             onDone?.invoke()
         }
+        noteWriteJob?.invokeOnCompletion { vault?.close() }
     }
 
     /**
@@ -12426,14 +12501,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // Nothing of the note shown before may be written over this one's file while the bind reads the provider.
         autosaveUri = null
         autosaveScope.launch {
-            val appended = path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
+            val appended = !VaultPdfOwners.contains(doc) && path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
             if (state.document !== doc || appended) return@launch
             bindAutosaveOffMain(path, refresh = false)
             if (state.document !== doc) return@launch
             autosaveUri?.let { offerReloadIfChanged(it) }
             if (doc.dirty) scheduleAutosave()
         }
-        if (path != null && openIsPdf) com.xnotes.platform.PdfExports.hold(path)
+        if (path != null && openIsPdf && !VaultPdfOwners.contains(doc)) com.xnotes.platform.PdfExports.hold(path)
         if (p.searchQuery != searchQuery) searchFor(p.searchQuery)
         noteOpen = true
         if (p.readOnly) toggleReadOnly()
