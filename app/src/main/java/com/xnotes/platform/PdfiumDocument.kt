@@ -31,6 +31,7 @@ class PdfiumDocument private constructor(
     /** Cancelled by [close], which drops this document's queued jobs. */
     private val lifetime = CancelToken()
     private val closed = AtomicBoolean(false)
+    private var closing: PdfiumTask<*>? = null
 
     /** The native document; read and written on the PDFium thread only. */
     private var handle = 0L
@@ -178,19 +179,28 @@ class PdfiumDocument private constructor(
     }
 
     /** Frees the native document once its running job, if any, ends. Never blocks. */
+    @Synchronized
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         live.remove(this)
         lifetime.cancel()
         // Behind what is on screen: freeing a big book takes tens of ms.
-        pdfium.submit(PdfPriority.THUMBNAIL) {
+        closing = pdfium.submit(PdfPriority.THUMBNAIL) {
             if (handle != 0L) {
                 PdfiumNative.nativeClose(handle)
                 handle = 0L
                 openCount.decrementAndGet()
             }
             afterClose?.invoke()
+            Unit
         }
+    }
+
+    /** Waits on a worker until the native handle has released its file. */
+    fun closeAndWait() {
+        close()
+        val task = synchronized(this) { closing }
+        checkNotNull(task?.await()) { "PDF renderer cleanup was interrupted." }
     }
 
     companion object {
