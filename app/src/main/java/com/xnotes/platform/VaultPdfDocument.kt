@@ -9,6 +9,7 @@ import com.xnotes.core.crypt.VaultPdfDraftSource
 import java.io.Closeable
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
 
@@ -48,6 +49,28 @@ internal class VaultPdfDocument private constructor(private val shared: Shared) 
     fun retainSource(): VaultPdfWorkspace.Lease = synchronized(shared) {
         check(!closed) { "The PDF document is closed." }
         shared.lease.retain()
+    }
+
+    /**
+     * Journals an editor snapshot against the current provider revision. The
+     * save lock keeps a concurrent PDF commit from advancing that revision
+     * while the snapshot is being published.
+     */
+    fun journal(
+        previous: VaultPdfEditorSnapshot?,
+        pendingRedaction: Boolean,
+        write: (OutputStream) -> Unit,
+    ): VaultPdfEditorSnapshot {
+        val operation = retain()
+        try {
+            return synchronized(shared.saveLock) {
+                check(VaultSession.isCurrent(shared.root, shared.generation)) { "The vault session changed." }
+                val source = VaultPdfDraftSource(shared.root, shared.uri, PdfExports.keyOf(shared.uri), shared.revision)
+                VaultPdfEditorJournal.save(shared.context, source, previous, shared.generation, pendingRedaction, write)
+            }
+        } finally {
+            operation.close()
+        }
     }
 
     /** Durably encrypts a complete private PDF before any provider write. */

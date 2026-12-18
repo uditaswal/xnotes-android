@@ -5,6 +5,7 @@ import java.io.Closeable
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.RandomAccessFile
 import java.nio.channels.FileLock
 import java.nio.file.Files
@@ -88,6 +89,46 @@ internal class VaultPdfWorkspace(
                 java.io.DataInputStream(input).readFully(header)
             }
             check(header.contentEquals("%PDF-".toByteArray())) { "The locked file is not a PDF." }
+            check(authorized(root, generation)) { "The vault is locked." }
+            sessions++
+            return Lease(Session(root, generation, folder, file))
+        } catch (e: Throwable) {
+            if (!removeTree(folder)) e.addSuppressed(IllegalStateException("Cannot remove the private PDF session."))
+            throw e
+        }
+    }
+
+    /**
+     * Restores an authenticated editor bundle into a scoped private workspace.
+     * [write] must finish authentication before returning. No lease is published
+     * if copying fails or the session is revoked.
+     */
+    @Synchronized
+    fun restoreBundle(root: String, generation: Long, write: (OutputStream) -> Unit): Lease {
+        check(!closed && authorized(root, generation)) { "The vault is locked." }
+        val folder = Files.createTempDirectory(directory.toPath(), "session-").toFile()
+        try {
+            val file = File(folder, "source.xnote")
+            file.outputStream().use { disk ->
+                var size = 0L
+                val output = object : OutputStream() {
+                    override fun write(b: Int) {
+                        check(authorized(root, generation)) { "The vault is locked." }
+                        check(size < maxBytes) { "The PDF snapshot exceeds the workspace limit." }
+                        disk.write(b)
+                        size++
+                    }
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        check(authorized(root, generation)) { "The vault is locked." }
+                        check(len.toLong() <= maxBytes - size) { "The PDF snapshot exceeds the workspace limit." }
+                        disk.write(b, off, len)
+                        size += len
+                    }
+                    override fun flush() = disk.flush()
+                    override fun close() = flush()
+                }
+                write(output)
+            }
             check(authorized(root, generation)) { "The vault is locked." }
             sessions++
             return Lease(Session(root, generation, folder, file))
