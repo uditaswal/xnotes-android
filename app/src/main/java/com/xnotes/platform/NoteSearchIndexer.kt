@@ -118,7 +118,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
 
     /** Every (tag, note address) pair in the library, for the drawer's tags. */
     fun tags(tree: String): List<Pair<String, String>> =
-        if (tree != root) emptyList() else index.tagPairs(tree).takeIf { tree == root }.orEmpty()
+        visible(tree, key = { it.second }) { index.tagPairs(tree) }
 
     /** The notes that carry [tag] or a tag nested under it, each with an excerpt. */
     fun tagNotes(tree: String, tag: String): List<TagNoteHit> =
@@ -360,7 +360,13 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
         else -> null
     }
 
-    private fun sealed(uri: String): Boolean? = VaultFiles.isSealed(resolver, uri)
+    private fun sealed(uri: String): Boolean? {
+        val sealed = VaultFiles.isSealed(resolver, uri) ?: return null
+        if (!sealed && DocumentKind.ofName(stat(uri)?.name.orEmpty()) == DocumentKind.PDF &&
+            !VaultFiles.plainPdfAllowed(context, uri)
+        ) return null
+        return sealed
+    }
 
     private fun files(root: String): Sequence<SearchFile> = sequence {
         val tree = Uri.parse(root)

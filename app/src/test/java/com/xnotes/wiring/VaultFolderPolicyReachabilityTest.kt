@@ -6,7 +6,7 @@ import org.junit.Test
 class VaultFolderPolicyReachabilityTest {
     @Test fun folderLockChecksDescendantsBeforeMarking() {
         assertTrue(Reachability.mentions("VaultActions.kt", "VaultFiles.markFolderSafely(context, tree, id)"))
-        assertTrue(Reachability.mentions("VaultFiles.kt", "VaultFolderPolicy.allowsPdfInFolder(isSealed(resolver, uri))"))
+        assertTrue(Reachability.mentions("VaultFiles.kt", "folderPdfs(context, tree, folderDocId).any { !it.sealed }"))
     }
 
     @Test fun allPdfCreationAndTransferPathsCheckTheFolder() {

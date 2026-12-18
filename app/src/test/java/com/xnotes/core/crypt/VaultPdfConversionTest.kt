@@ -76,6 +76,16 @@ class VaultPdfConversionTest {
         }
     }
 
+    @Test fun aChangedValidatedPdfCannotBeConverted() {
+        Vault.fromKey(key).use { vault ->
+            val document = Document(pdf.copyOf())
+            val expected = DocumentFingerprint(pdf.size.toLong(), "0".repeat(64))
+            fails { VaultPdfConversion(store()).convert(document, vault, plain, sealed, expected) { true } }
+            assertEquals(0, document.writes)
+            assertArrayEquals(pdf, document.bytes)
+        }
+    }
+
     @Test fun changedPlaintextDuringStagingNeverOpensTheProvider() {
         Vault.fromKey(key).use { vault ->
             val store = store()

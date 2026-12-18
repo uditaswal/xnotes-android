@@ -155,14 +155,15 @@ internal fun lockEntries(
 
 @Composable
 internal fun vaultEntryLocked(editor: Editor, entry: BrowseEntry): Boolean? {
-    if (!vaultCanLock(entry)) return false
+    if (!vaultCanLock(entry) && DocumentKind.ofName(entry.name) != DocumentKind.PDF) return false
     val context = LocalContext.current
     val root = editor.browseRoot
     return key(root, entry.documentUri, entry.modified, editor.treeVersion) {
         val sealed by produceState<Boolean?>(null) {
             value = withContext(Dispatchers.IO) {
                 if (entry.isDir) root != null && VaultFiles.folderOrAncestorLocked(context, root, editor.browseDocId(entry.documentUri))
-                else VaultFiles.isLocked(context, entry.documentUri)
+                else VaultFiles.isLocked(context, entry.documentUri) ||
+                    DocumentKind.ofName(entry.name) == DocumentKind.PDF && !VaultFiles.plainPdfAllowed(context, entry.documentUri)
             }
         }
         sealed
@@ -171,7 +172,7 @@ internal fun vaultEntryLocked(editor: Editor, entry: BrowseEntry): Boolean? {
 
 @Composable
 internal fun VaultBadge(editor: Editor, entry: BrowseEntry, modifier: Modifier = Modifier) {
-    if (vaultEntryLocked(editor, entry) != true) return
+    if (!vaultCanLock(entry) || vaultEntryLocked(editor, entry) != true) return
     val root by VaultSession.unlockedRoot.collectAsState()
     val open = root != null && root == VaultFiles.treeOf(Uri.parse(entry.documentUri))
     Icon(
@@ -191,7 +192,14 @@ internal fun VaultEntryMenu(editor: Editor, entry: BrowseEntry, onDismiss: () ->
     if (!vaultCanLock(entry)) {
         // A PDF is protected with its own password; point there instead of leaving Lock out silently.
         if (DocumentKind.ofName(entry.name) == DocumentKind.PDF) {
-            MenuItem(stringResource(R.string.ux_vault_pdf_lock_hint), XnotesIcons.lock, enabled = false, onClick = {})
+            val context = LocalContext.current
+            val legacy by produceState(false, entry.documentUri) {
+                value = withContext(Dispatchers.IO) {
+                    !VaultFiles.isLocked(context, entry.documentUri) && !VaultFiles.plainPdfAllowed(context, entry.documentUri)
+                }
+            }
+            MenuItem(stringResource(if (legacy) R.string.vault_legacy_pdf else R.string.ux_vault_pdf_lock_hint),
+                XnotesIcons.lock, enabled = false, onClick = {})
         }
         return
     }

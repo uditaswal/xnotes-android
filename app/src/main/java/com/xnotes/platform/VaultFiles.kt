@@ -193,6 +193,12 @@ object VaultFiles {
         readKeyFile(context, tree)?.byRecovery?.contentEquals(file.byRecovery) == true &&
             write(context, tree, RECOVERY, copy)
 
+    /** A plaintext PDF is usable only when its entire folder policy is readable and unmarked. */
+    internal fun plainPdfAllowed(context: Context, uri: String): Boolean = runCatching {
+        requirePlainAllowed(context, Uri.parse(uri))
+        true
+    }.getOrDefault(false)
+
     /** Whether folder [folderDocId] of [tree] is marked to keep its notes locked. IO. */
     fun folderIsLocked(context: Context, tree: String, folderDocId: String): Boolean = runCatching {
         findChild(context, Uri.parse(tree), folderDocId, FOLDER_MARKER, directory = false) != null

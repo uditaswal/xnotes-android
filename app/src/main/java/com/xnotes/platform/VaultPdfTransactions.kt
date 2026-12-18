@@ -80,9 +80,9 @@ object VaultPdfTransactions {
     /** The caller holds the folder policy and document locks. */
     internal fun convertLocked(
         context: Context, uri: String, vault: Vault, from: VaultDocumentFormat, to: VaultDocumentFormat,
-        authorized: () -> Boolean,
+        authorized: () -> Boolean, expectedPdf: DocumentFingerprint? = null,
     ): DocumentFingerprint =
-        VaultPdfConversion(store(context)).convert(document(context, uri), vault, from, to, authorized)
+        VaultPdfConversion(store(context)).convert(document(context, uri), vault, from, to, expectedPdf, authorized)
 
     /** Reads the current bytes even if a failed write left an invalid vault envelope. */
     fun currentFingerprint(context: Context, uri: String): DocumentFingerprint =
