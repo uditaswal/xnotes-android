@@ -64,6 +64,7 @@ import kotlinx.coroutines.withContext
 sealed class VaultPrompt {
     class Unlock(val uri: String?, val name: String?, val then: (() -> Unit)? = null) : VaultPrompt()
     class Setup(val then: (() -> Unit)? = null) : VaultPrompt()
+    internal class RecoverPdf(val root: String, val uri: String, val name: String) : VaultPrompt()
     internal class RemoveFolderLock(val confirm: () -> Unit) : VaultPrompt()
     internal class Manage(val action: VaultManagement) : VaultPrompt()
 }
@@ -117,6 +118,7 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
     key(root, visiblePrompt) {
         when (visiblePrompt) {
             is VaultPrompt.Setup -> if (root != null) VaultSetupDialog(owner, root, visiblePrompt)
+            is VaultPrompt.RecoverPdf -> VaultPdfRecoveryDialog(visiblePrompt) { owner.vaultPrompt = null }
             is VaultPrompt.Unlock -> {
                 val tree = visiblePrompt.uri?.let { VaultFiles.treeOf(Uri.parse(it)) } ?: root
                 VaultLockScreen(tree, visiblePrompt.name, { owner.vaultPrompt = null }, stillActive = { owner.vaultPrompt === visiblePrompt }) {
