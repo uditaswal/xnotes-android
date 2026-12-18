@@ -21,6 +21,8 @@ class VaultPdfProtectionReachabilityTest {
         assertTrue(Reachability.mentions("VaultPdfProtection.kt", "PdfOcr.withoutSourceCache(context, uri, hashes)"))
         assertTrue(Reachability.mentions("VaultPdfProtection.kt", "NoteSearchIndexer.withSealedPrivacy(context, uri, write)"))
         assertTrue(Reachability.mentions("PdfOcr.kt", "epoch != cacheEpoch"))
+        assertTrue(Reachability.mentions("PdfOcr.kt", "cacheVersions[key] = Math.incrementExact(cacheVersions[key] ?: 0L)"))
+        assertTrue(Reachability.mentions("PdfOcr.kt", "version != (cacheVersions[key] ?: 0L)"))
         assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "VaultPdfConsumers.acquire(uri).use"))
     }
 
