@@ -680,6 +680,8 @@ class OpenTabs internal constructor(private val app: Editor) {
             val parked = tab.parked
             val pane = paneOf(id)
             val needs = when {
+                parked is ParkedNote && VaultPdfOwners.contains(parked.document) -> false
+                pane != null && VaultPdfOwners.contains(pane.state.document) -> false
                 parked != null -> parked.dirty && !parked.autosaved
                 pane != null -> pane.pane == Pane.SECONDARY && pane.holdsUnsaved
                 else -> tab.session

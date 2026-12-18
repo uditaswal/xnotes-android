@@ -18,6 +18,9 @@ object VaultSession {
     private val expiry = Runnable { lock() }
     private val mutableRoot = MutableStateFlow<String?>(null)
     val unlockedRoot = mutableRoot.asStateFlow()
+    private val mutableGeneration = MutableStateFlow(0L)
+    /** Changes on every lock and authentication, including authentication of the same root. */
+    internal val sessionGeneration = mutableGeneration.asStateFlow()
     private var vault: Vault? = null
     private var activityAt = 0L
     private var policy = AutoLock.LEAVING_APP
@@ -61,6 +64,7 @@ object VaultSession {
         vault?.close()
         vault = v
         mutableRoot.value = root
+        mutableGeneration.value = generation
         activity()
         return true
     }
@@ -107,5 +111,6 @@ object VaultSession {
         vault?.close()
         vault = null
         mutableRoot.value = null
+        mutableGeneration.value = generation
     }
 }
