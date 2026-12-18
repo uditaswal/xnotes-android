@@ -42,6 +42,12 @@ object VaultPdfDrafts {
     fun restore(context: Context, draft: VaultPdfDraft, output: OutputStream) =
         session(draft.source.root) { vault, current -> store(context).restore(draft, vault, current, output) }
 
+    /** Runs a consumer with the authenticated draft and its live vault snapshot. */
+    internal fun <T> withInput(context: Context, draft: VaultPdfDraft, block: (Vault, () -> Boolean, InputStream) -> T): T =
+        session(draft.source.root) { vault, current ->
+            store(context).withVerifiedInput(draft, vault, current) { input -> block(vault, current, input) }
+        }
+
     fun discard(context: Context, draft: VaultPdfDraft) =
         session(draft.source.root) { vault, current -> store(context).discard(draft, vault, current) }
 

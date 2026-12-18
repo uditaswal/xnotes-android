@@ -52,9 +52,21 @@ object VaultPdfTransactions {
         originalFormat: VaultDocumentFormat,
         replacementFormat: VaultDocumentFormat,
         replacement: () -> InputStream,
+    ) = replaceIfCurrent(context, uri, vault, expectedOriginal, originalFormat, replacementFormat, { true }, replacement)
+
+    /** Checks authorization again immediately before opening the provider for writing. */
+    fun replaceIfCurrent(
+        context: Context,
+        uri: String,
+        vault: Vault,
+        expectedOriginal: DocumentFingerprint,
+        originalFormat: VaultDocumentFormat,
+        replacementFormat: VaultDocumentFormat,
+        mayWrite: () -> Boolean,
+        replacement: () -> InputStream,
     ) = PdfExports.locked(uri) {
         store(context).replace(
-            document(context, uri), vault, expectedOriginal, originalFormat, replacementFormat, replacement,
+            document(context, uri), vault, expectedOriginal, originalFormat, replacementFormat, mayWrite, replacement,
         )
     }
 
@@ -77,7 +89,8 @@ object VaultPdfTransactions {
         vault: Vault,
         choice: VaultTransactionChoice,
         expectedCurrent: DocumentFingerprint,
+        mayWrite: () -> Boolean = { true },
     ) = PdfExports.locked(record.uri) {
-        store(context).recover(record, document(context, record.uri), vault, choice, expectedCurrent)
+        store(context).recover(record, document(context, record.uri), vault, choice, expectedCurrent, mayWrite)
     }
 }

@@ -167,6 +167,9 @@ internal fun VaultBadge(editor: Editor, entry: BrowseEntry, modifier: Modifier =
 
 @Composable
 internal fun VaultEntryMenu(editor: Editor, entry: BrowseEntry, onDismiss: () -> Unit) {
+    if (!entry.isDir && DocumentKind.ofName(entry.name) == DocumentKind.PDF) {
+        VaultPdfRecoveryMenu(editor, entry, onDismiss)
+    }
     if (!vaultCanLock(entry)) {
         // A PDF is protected with its own password; point there instead of leaving Lock out silently.
         if (DocumentKind.ofName(entry.name) == DocumentKind.PDF) {

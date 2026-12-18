@@ -160,6 +160,52 @@ class VaultPdfDraftStore(
             current(isCurrent)
         }
 
+    /**
+     * Supplies an authenticated stream for a scoped operation. The consumer must
+     * read through EOF so the journal fingerprint is checked before it can commit.
+     */
+    fun <T> withVerifiedInput(
+        draft: VaultPdfDraft, vault: Vault, isCurrent: () -> Boolean, block: (InputStream) -> T,
+    ): T = synchronized(monitor) {
+        current(isCurrent)
+        check(readJournal(draft.id, vault) == draft) { "The draft changed before recovery." }
+        val file = stage(draft.id, draft.generation)
+        verifyStage(file, draft.content, vault, isCurrent)
+        file.inputStream().use { encrypted ->
+            vault.unlockingStream(encrypted).use { plain ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                var length = 0L
+                var finished = false
+                val checked = object : InputStream() {
+                    override fun read(): Int {
+                        val one = ByteArray(1)
+                        return if (read(one, 0, 1) < 0) -1 else one[0].toInt() and 255
+                    }
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (len == 0) return 0
+                        current(isCurrent)
+                        if (finished) return -1
+                        val n = plain.read(b, off, len)
+                        if (n < 0) {
+                            val hash = digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+                            check(DocumentFingerprint(length, hash) == draft.content) { "The draft changed." }
+                            finished = true
+                        } else {
+                            check(n > 0 && n.toLong() <= maxDraftBytes - length) { "Invalid PDF draft stream." }
+                            length += n
+                            digest.update(b, off, n)
+                        }
+                        return n
+                    }
+                }
+                val result = block(checked)
+                check(finished) { "The draft stream was not fully consumed." }
+                current(isCurrent)
+                result
+            }
+        }
+    }
+
     /** Removes exactly the authenticated revision the caller chose to discard. */
     fun discard(draft: VaultPdfDraft, vault: Vault, isCurrent: () -> Boolean) = synchronized(monitor) {
         current(isCurrent)

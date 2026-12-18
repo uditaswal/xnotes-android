@@ -82,6 +82,7 @@ class VaultDocumentTransaction(private val directory: File) {
         expectedOriginal: DocumentFingerprint,
         originalFormat: VaultDocumentFormat,
         replacementFormat: VaultDocumentFormat,
+        mayWrite: () -> Boolean = { true },
         replacement: () -> InputStream,
     ) = synchronized(monitor) {
         check(pending().none { it.identity == document.identity }) { "This document needs recovery first." }
@@ -105,7 +106,7 @@ class VaultDocumentTransaction(private val directory: File) {
             check(fingerprint(document, vault, originalFormat) == original) { "The document changed before writing." }
             record = record.copy(phase = VaultTransactionPhase.WRITING)
             save(record)
-            writeStage(document, vault, record, VaultTransactionChoice.REPLACEMENT, original)
+            writeStage(document, vault, record, VaultTransactionChoice.REPLACEMENT, original, mayWrite)
             complete(document, vault, record)
             record.replacement
         } catch (e: Exception) {
@@ -167,6 +168,7 @@ class VaultDocumentTransaction(private val directory: File) {
         vault: Vault,
         choice: VaultTransactionChoice,
         expectedCurrent: DocumentFingerprint,
+        mayWrite: () -> Boolean = { true },
     ) = synchronized(monitor) {
         var saved = checkedRecord(record.id, document)
         verifyStage(stage(saved.id, choice), expected(saved, choice), vault, format(saved, choice))
@@ -174,7 +176,7 @@ class VaultDocumentTransaction(private val directory: File) {
         check(actual == expectedCurrent) { "The document changed during recovery." }
         saved = saved.copy(phase = VaultTransactionPhase.WRITING, choice = choice)
         save(saved)
-        writeStage(document, vault, saved, choice, expectedCurrent)
+        writeStage(document, vault, saved, choice, expectedCurrent, mayWrite)
         complete(document, vault, saved)
     }
 
@@ -195,7 +197,7 @@ class VaultDocumentTransaction(private val directory: File) {
 
     private fun writeStage(
         document: VaultTransactionDocument, vault: Vault, record: VaultTransactionRecord,
-        choice: VaultTransactionChoice, expectedCurrent: DocumentFingerprint,
+        choice: VaultTransactionChoice, expectedCurrent: DocumentFingerprint, mayWrite: () -> Boolean,
     ) {
         val file = stage(record.id, choice)
         verifyStage(file, expected(record, choice), vault, format(record, choice))
@@ -204,6 +206,7 @@ class VaultDocumentTransaction(private val directory: File) {
                 // Stage verification and journal sync can take time. Check again
                 // immediately before opening the destructive provider stream.
                 check(currentFingerprint(document) == expectedCurrent) { "The document changed before writing." }
+                check(mayWrite()) { "The vault session has ended." }
                 document.replace().use { output -> copyFingerprint(input, output) }
             }
         }
