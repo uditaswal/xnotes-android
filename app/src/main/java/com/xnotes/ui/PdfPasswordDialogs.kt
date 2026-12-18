@@ -5,6 +5,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -34,7 +36,7 @@ internal fun PdfPasswordHost(editor: Editor) {
     val request = editor.pdfPasswordRequest
     if (request != null) key(request) {
         var password by remember { mutableStateOf("") }
-        var show by remember { mutableStateOf(false) }
+        var show by remember(request.verifying) { mutableStateOf(false) }
         var rememberOnDevice by remember { mutableStateOf(false) }
         val vaultLocked = request.usesVault && VaultSession.unlockedRoot.value == null
         val cancel: () -> Unit = { request.answer.complete(null) }
@@ -151,7 +153,6 @@ internal fun PdfPasswordOutputDialog(
     var protect by remember { mutableStateOf(forceProtection || initial != null) }
     var password by remember { mutableStateOf(initial?.password.orEmpty()) }
     var owner by remember { mutableStateOf(initial?.owner.orEmpty()) }
-    var show by remember { mutableStateOf(false) }
     var print by remember { mutableStateOf(initial == null || (initial.permissions and 4) != 0) }
     var copy by remember { mutableStateOf(initial == null || (initial.permissions and 16) != 0) }
     val samePermissions = initial != null && print == ((initial.permissions and 4) != 0) &&
@@ -163,7 +164,6 @@ internal fun PdfPasswordOutputDialog(
     SheetDialog(
         title = stringResource(request.title),
         onDismiss = cancel,
-        action = { if (protect) PdfPasswordVisibility(show) { show = !show } },
         foot = {
             ConfirmButtons(stringResource(confirm), cancel, enabled = canSave) {
                 onDismiss()
@@ -177,19 +177,32 @@ internal fun PdfPasswordOutputDialog(
     ) {
         if (!forceProtection) PanelSwitch(stringResource(R.string.pdf_password_switch), protect) { protect = it }
         if (protect) {
-            DialogField(
+            PdfOutputSecretField(
                 password, { password = it }, label = stringResource(R.string.pdf_password_open_label),
                 error = if (password.isNotEmpty() && !valid && owner.isEmpty()) stringResource(R.string.pdf_password_invalid) else null,
-                password = true, showPassword = show,
             )
             PanelSwitch(stringResource(R.string.pdf_password_print), print) { print = it }
             PanelSwitch(stringResource(R.string.pdf_password_copy), copy) { copy = it }
-            if (needsOwner || owner.isNotEmpty()) DialogField(
+            if (needsOwner || owner.isNotEmpty()) PdfOutputSecretField(
                 owner, { owner = it }, label = stringResource(R.string.pdf_password_owner),
                 error = if (owner.isNotEmpty() && password.isNotEmpty() && !valid) stringResource(R.string.pdf_password_invalid) else null,
-                password = true, showPassword = show,
             )
         }
+    }
+}
+
+/** Each output password can be inspected independently. */
+@Composable
+private fun PdfOutputSecretField(
+    value: String, onValueChange: (String) -> Unit, label: String, error: String?,
+) {
+    var show by remember { mutableStateOf(false) }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), color = LocalPalette.current.textDim.toComposeColor(), fontSize = 12.sp)
+            PdfPasswordVisibility(show) { show = !show }
+        }
+        DialogField(value, onValueChange, error = error, password = true, showPassword = show)
     }
 }
 

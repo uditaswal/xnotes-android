@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -127,7 +128,7 @@ private fun FieldEditor(editor: Editor, session: PdfFormSession, o: PdfFormOpen)
     val palette = LocalPalette.current
     val accent = palette.accent.toComposeColor()
     val field = o.field
-    var showPassword by remember(o) { mutableStateOf(false) }
+    var showPassword by remember(o, session.busy) { mutableStateOf(false) }
     val widget = o.stop.widget
 
     var toView by remember { mutableStateOf(session.pageToView(o.page)) }
@@ -241,10 +242,11 @@ private fun TypedField(session: PdfFormSession, o: PdfFormOpen, frame: Modifier,
                 val limit = field.maxLen
                 session.value = if (limit != null && v.text.length > limit) v.copy(text = v.text.take(limit)) else v
             },
+            enabled = !session.busy,
             textStyle = style,
             singleLine = !field.multiline,
             cursorBrush = SolidColor(palette.accent.toComposeColor()),
-            visualTransformation = if (field.password && !showPassword) PasswordVisualTransformation() else VisualTransformation.None,
+            visualTransformation = if (field.password && (!showPassword || session.busy)) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 autoCorrectEnabled = if (field.password) false else null,
                 keyboardType = when {
@@ -278,6 +280,13 @@ private fun FormBar(session: PdfFormSession, o: PdfFormOpen, showPassword: Boole
             .floatingBar()
             .testTag("pdf-form-bar"),
     ) {
+        if (session.busy) Row(
+            Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Text(stringResource(R.string.pdf_forms_saving), color = palette.textDim.toComposeColor(), fontSize = 13.sp)
+        }
         if (field.kind == FormFieldKind.COMBO || field.kind == FormFieldKind.LIST) ChoiceList(session, o)
         if (suggestions.isNotEmpty()) {
             Row(
@@ -302,7 +311,7 @@ private fun FormBar(session: PdfFormSession, o: PdfFormOpen, showPassword: Boole
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (field.password) IconButton(onClick = togglePassword) {
+            if (field.password) IconButton(onClick = togglePassword, enabled = !session.busy) {
                 Icon(
                     if (showPassword) XnotesIcons.eyeOff else XnotesIcons.eye,
                     stringResource(if (showPassword) R.string.pdf_password_hide else R.string.pdf_password_show),
