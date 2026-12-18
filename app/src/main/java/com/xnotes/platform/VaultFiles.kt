@@ -209,7 +209,11 @@ object VaultFiles {
      * Call while holding [withFolderPolicy] so a marker cannot change locally.
      */
     internal fun requirePlainAllowed(context: Context, document: Uri) {
-        val tree = checkNotNull(treeOf(document)) { "The document has no library." }
+        val tree = treeOf(document)
+        if (tree == null) {
+            requireExternalPlainAllowed(context, document)
+            return
+        }
         val treeUri = Uri.parse(tree)
         val root = DocumentsContract.getTreeDocumentId(treeUri)
         val id = DocumentsContract.getDocumentId(document)
@@ -231,6 +235,40 @@ object VaultFiles {
                     ) { "Remove the parent folder lock first." }
                 }
             }
+        }
+    }
+
+    /** External grants have no tree component; still honour any library policy we can resolve. */
+    private fun requireExternalPlainAllowed(context: Context, document: Uri) {
+        if (document.scheme == "file") {
+            val privateRoot = context.dataDir.canonicalFile
+            var parent = File(checkNotNull(document.path)).canonicalFile.parentFile
+            while (parent != null) {
+                check(parent.listFiles()?.none { it.name == FOLDER_MARKER && !it.isDirectory } == true) {
+                    "The document's folder policy could not be determined or is locked."
+                }
+                if (parent == privateRoot) break
+                parent = parent.parentFile
+            }
+            return
+        }
+        check(document.scheme == "content") { "Unsupported document address." }
+        if (!DocumentsContract.isDocumentUri(context, document)) return
+        val id = DocumentsContract.getDocumentId(document)
+        val trees = context.contentResolver.persistedUriPermissions.map { it.uri } +
+            AppStorageDocumentsProvider.treeUri(context)
+        for (candidate in trees.distinct()) {
+            if (candidate.authority != document.authority || !DocumentsContract.isTreeUri(candidate)) continue
+            val root = DocumentsContract.getTreeDocumentId(candidate)
+            val path = folderPath(context, candidate.toString(), id)
+            if (root in path) {
+                requirePlainAllowed(context, DocumentsContract.buildDocumentUriUsingTree(candidate, id))
+                return
+            }
+            // An opaque ID is safe to classify as external only when the provider supplies
+            // its full ancestry. An unavailable lookup must not bypass a known library lock.
+            val actual = DocumentsContract.findDocumentPath(context.contentResolver, document)?.path
+            check(actual != null && root !in actual) { "The document's folder policy could not be determined." }
         }
     }
 

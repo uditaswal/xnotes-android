@@ -47,6 +47,23 @@ import org.junit.runner.RunWith
 class PdfInlineEditTest {
     @get:Rule val ui = createAndroidComposeRule<EditorActivity>()
 
+    @Test fun opensPdfFromAContentGrantWithoutATreeComponent() {
+        val editor = openFixture()
+        val root = com.xnotes.platform.AppStorageDocumentsProvider.treeUri(ui.activity)
+        val file = File(com.xnotes.platform.AppStorageDocumentsProvider.rootDir(ui.activity), "external-${java.util.UUID.randomUUID()}.pdf")
+        val uri = android.provider.DocumentsContract.buildDocumentUri(
+            checkNotNull(root.authority), "${android.provider.DocumentsContract.getTreeDocumentId(root)}/${file.name}",
+        )
+        try {
+            TestDocs.fixture("text3.pdf").copyTo(file)
+            ui.runOnIdle { ui.activity.lifecycleScope.launch { editor.openAsync(uri.toString(), file.name) } }
+            ui.waitUntil(20_000) { ui.runOnIdle { editor.state.document.path == uri.toString() && editor.hasPdf } }
+            assertTrue(firstPageText(editor).contains("Hello page one"))
+        } finally {
+            file.delete()
+        }
+    }
+
     @Test fun editsTheTextOfThePdfInPlaceUndoesAndKeepsIt() {
         val editor = openFixture()
         ui.runOnIdle { editor.selectTool(Tool.TEXT) }
