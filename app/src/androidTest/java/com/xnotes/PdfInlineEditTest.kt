@@ -185,6 +185,50 @@ class PdfInlineEditTest {
         assertTrue(firstPageText(editor).contains("The quick brown fox"))
     }
 
+    @Test fun retriesDeletionAfterTheStagedSaveFails() {
+        val editor = openFixture()
+        ui.runOnIdle { editor.selectTool(Tool.TEXT) }
+        tapPdf(editor, 0, 110.0, 724.0)
+        ui.waitUntil(20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isNotEmpty() }
+        val file = ui.runOnIdle { checkNotNull(editor.state.document.pdfFile) }
+        // A nonempty directory prevents staging the replacement without changing the PDF.
+        val blockedStage = File(file.parentFile, file.name + ".edit")
+        check(blockedStage.mkdir())
+        File(blockedStage, "blocker").writeText("Keep staging blocked")
+        try {
+            ui.runOnIdle { editor.message = null }
+            ui.onNodeWithTag("pdf-inline-delete").performClick()
+            ui.waitUntil(20_000) { ui.runOnIdle { editor.message != null } }
+            ui.onNodeWithTag("pdf-inline-field").assertIsDisplayed()
+            assertTrue(firstPageText(editor).contains("Hello page one"))
+        } finally {
+            check(blockedStage.deleteRecursively())
+        }
+        ui.onNodeWithTag("pdf-inline-done").performClick()
+        ui.waitUntil(20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isEmpty() }
+        ui.waitUntil(20_000) { !firstPageText(editor).contains("Hello page one") }
+        assertTrue(firstPageText(editor).contains("The quick brown fox"))
+        tapToolbar(R.string.undo)
+        ui.waitUntil(20_000) { firstPageText(editor).contains("Hello page one") }
+        tapToolbar(R.string.redo)
+        ui.waitUntil(20_000) { !firstPageText(editor).contains("Hello page one") }
+    }
+
+    @Test fun aChangedFileCannotBeOverwrittenByRetryingDeletion() {
+        val editor = openFixture()
+        ui.runOnIdle { editor.selectTool(Tool.TEXT) }
+        tapPdf(editor, 0, 110.0, 724.0)
+        ui.waitUntil(20_000) { ui.onAllNodesWithTag("pdf-inline-field").fetchSemanticsNodes().isNotEmpty() }
+        val file = ui.runOnIdle { checkNotNull(editor.state.document.pdfFile) }
+        check(file.setLastModified(file.lastModified() + 10_000))
+        ui.runOnIdle { editor.message = null }
+        ui.onNodeWithTag("pdf-inline-delete").performClick()
+        ui.waitUntil(20_000) { ui.runOnIdle { editor.message == ui.activity.getString(R.string.pdf_inline_changed) } }
+        ui.onNodeWithTag("pdf-inline-field").assertIsDisplayed()
+        assertTrue(firstPageText(editor).contains("Hello page one"))
+        ui.onNodeWithTag("pdf-inline-cancel").performClick()
+    }
+
     @Test fun deletesType3ParagraphAndKeepsTheOtherTextAfterReopen() {
         val editor = openFixture("type3-text.pdf", 1)
         ui.runOnIdle { editor.selectTool(Tool.TEXT) }
