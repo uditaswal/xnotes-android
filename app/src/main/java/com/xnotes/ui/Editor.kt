@@ -4468,6 +4468,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             // Not opened yet: which version it opens as is the user's to say. A copy Compress made has nothing to choose.
             if (e.compressedCopy) autosaveScope.launch { pdfConflict = PdfConflict(uri, name, e.staged); keepOurPdf() }
             else pdfConflict = PdfConflict(uri, name, e.staged)
+        } catch (e: LegacyPdfInLockedFolder) {
+            message = appContext.getString(R.string.vault_legacy_pdf)
         } catch (e: NoteLocked) {
             // Not opened yet: the vault has to be unlocked first, and then the open is tried again.
             vaultPrompt = VaultPrompt.Unlock(uri, name)
@@ -4501,6 +4503,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The file at [uri] is a locked note and the vault is locked. */
     private class NoteLocked(val uri: String) : Exception()
+    private class LegacyPdfInLockedFolder : Exception()
 
     /** A vault dialog to show: unlock to open [uri] ([name]), or null. See [VaultDialogs]. */
     var vaultPrompt by mutableStateOf<VaultPrompt?>(null)
@@ -4642,7 +4645,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     throw PdfUnreadable(null)
                 }
                 null -> throw PdfUnreadable(null)
-                false -> Unit
+                false -> if (!com.xnotes.platform.VaultFiles.plainPdfAllowed(appContext, uri)) {
+                    throw LegacyPdfInLockedFolder()
+                }
             }
             // Another app's bytes after ours. An open asks which to keep; a tile or an export takes ours.
             if (ask && inspectPdf(uri) is XnotesPdf.Inspection.Appended) throw PdfChangedElsewhere(null)
@@ -5798,12 +5803,18 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         mime: String = "application/octet-stream",
         seal: Boolean = false,
         write: (OutputStream) -> Unit,
-    ): String? {
+    ): String? = com.xnotes.platform.VaultFiles.withFolderPolicy {
+        if (DocumentKind.ofName(name) == DocumentKind.PDF &&
+            !com.xnotes.platform.VaultFiles.allowsPlainPdf(appContext, treeUri, parentDocId)
+        ) {
+            say(appContext.getString(R.string.vault_folder_plain_pdf_destination))
+            return@withFolderPolicy null
+        }
         val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(android.net.Uri.parse(treeUri), parentDocId)
         val uri = runCatching {
             android.provider.DocumentsContract.createDocument(appContext.contentResolver, parent, mime, name)
-        }.getOrNull() ?: return null
-        return runCatching {
+        }.getOrNull() ?: return@withFolderPolicy null
+        runCatching {
             val folderLocked = DocumentKind.ofName(name) != DocumentKind.PDF &&
                 com.xnotes.platform.VaultFiles.folderOrAncestorLocked(appContext, treeUri, parentDocId)
             val vault = if (seal || folderLocked) requireNotNull(com.xnotes.platform.VaultSession.get(treeUri)) else null

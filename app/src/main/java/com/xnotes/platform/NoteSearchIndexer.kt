@@ -358,7 +358,13 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
         else -> null
     }
 
-    private fun sealed(uri: String): Boolean? = VaultFiles.isSealed(resolver, uri)
+    private fun sealed(uri: String): Boolean? {
+        val sealed = VaultFiles.isSealed(resolver, uri) ?: return null
+        if (!sealed && DocumentKind.ofName(stat(uri)?.name.orEmpty()) == DocumentKind.PDF &&
+            !VaultFiles.plainPdfAllowed(context, uri)
+        ) return null
+        return sealed
+    }
 
     private fun files(root: String): Sequence<SearchFile> = sequence {
         val tree = Uri.parse(root)
