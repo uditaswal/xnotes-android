@@ -57,7 +57,7 @@ internal object VaultPdfReader {
         context: Context,
         uri: String,
         dpi: Int = PageSize.DEFAULT_DPI,
-        decode: (InputStream, File) -> Document,
+        decode: (InputStream, File, () -> Boolean) -> Document,
         prepareNew: (Document, File) -> Document = { document, _ -> document },
     ): Document {
         val vault = VaultPdfDocument.open(context, uri)
@@ -71,7 +71,7 @@ internal object VaultPdfReader {
                         is XnotesPdf.Inspection.Ours -> {
                             val embedded = XnotesPdf.embedded(pdf.channel, inspection)
                                 ?: throw IOException("The embedded note is unreadable.")
-                            Channels.newInputStream(embedded).use { decode(it, assets) }
+                            Channels.newInputStream(embedded).use { decode(it, assets, vault::isAvailable) }
                         }
                         is XnotesPdf.Inspection.Appended, is XnotesPdf.Inspection.Torn ->
                             throw IOException("The PDF needs conflict recovery.")

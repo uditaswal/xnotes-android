@@ -37,7 +37,7 @@ class VaultPdfReaderDeviceTest {
         try {
             VaultSession.lock()
             assertTrue(VaultSession.unlocked(tree.toString(), Vault.fromKey(key), VaultSession.ticket()))
-            val doc = VaultPdfReader.read(context, uri, decode = { _, _ -> error("Unexpected embedded note") })
+            val doc = VaultPdfReader.read(context, uri, decode = { _, _, _ -> error("Unexpected embedded note") })
             try {
                 assertTrue(VaultPdfOwners.contains(doc))
                 val file = requireNotNull(doc.pdfFile)
@@ -121,7 +121,7 @@ class VaultPdfReaderDeviceTest {
             VaultSession.lock()
             assertTrue(VaultSession.unlocked(tree.toString(), Vault.fromKey(key), VaultSession.ticket()))
             try {
-                val doc = VaultPdfReader.read(context, uri, decode = { _, _ -> error("Unexpected embedded note") })
+                val doc = VaultPdfReader.read(context, uri, decode = { _, _, _ -> error("Unexpected embedded note") })
                 VaultPdfOwners.release(doc)
                 fail("A password PDF was opened without a private password session")
             } catch (_: IOException) {
@@ -157,7 +157,7 @@ class VaultPdfReaderDeviceTest {
             VaultSession.lock()
             assertTrue(VaultSession.unlocked(tree.toString(), Vault.fromKey(key), VaultSession.ticket()))
             var extracted: File? = null
-            val doc = VaultPdfReader.read(context, uri, decode = { input, assets ->
+            val doc = VaultPdfReader.read(context, uri, decode = { input, assets, _ ->
                 assertArrayEquals(payload, input.readBytes())
                 val image = File(assets, "image").apply { writeText("private image") }
                 extracted = image

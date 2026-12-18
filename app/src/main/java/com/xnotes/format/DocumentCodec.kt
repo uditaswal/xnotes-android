@@ -805,6 +805,41 @@ class DocumentCodec(
         imageDir: File? = null,
         timing: ReadTiming? = null,
     ): Document {
+        return readInternal(input, pdfDir, imageDir, timing, null, null)
+    }
+
+    /** Reads an untrusted vault bundle with bounded expansion and revocation checks. */
+    internal fun readVault(
+        input: InputStream,
+        pdfDir: File,
+        imageDir: File,
+        timing: ReadTiming? = null,
+        isCurrent: () -> Boolean,
+    ): Document {
+        val limits = VaultDecodeLimits(isCurrent)
+        val created = ArrayList<File>()
+        try {
+            val document = readInternal(input, pdfDir, imageDir, timing, limits, created)
+            limits.checkCurrent()
+            return document
+        } catch (failure: Throwable) {
+            for (file in created) {
+                if (file.exists() && !file.delete()) {
+                    failure.addSuppressed(java.io.IOException("Cannot remove a private extracted asset."))
+                }
+            }
+            throw failure
+        }
+    }
+
+    private fun readInternal(
+        input: InputStream,
+        pdfDir: File?,
+        imageDir: File?,
+        timing: ReadTiming?,
+        limits: VaultDecodeLimits?,
+        created: MutableList<File>?,
+    ): Document {
         var manifest: ParsedManifest? = null
         var flowBytes: ByteArray? = null
         var markupBytes: ByteArray? = null
@@ -813,7 +848,14 @@ class DocumentCodec(
         val imageFiles = HashMap<String, File>()
         val audioFiles = HashMap<String, File>()
         var pdfFile: File? = null
-        ZipInputStream(input).use { zis ->
+        val zip = if (limits == null) ZipInputStream(input) else VaultDecodeZip(input, limits)
+        fun asset(prefix: String, suffix: String?, directory: File): File {
+            val file = if (zip is VaultDecodeZip) zip.newAsset(prefix, suffix, directory)
+                else File.createTempFile(prefix, suffix, directory)
+            created?.add(file)
+            return file
+        }
+        zip.use { zis ->
             var entry: ZipEntry? = zis.nextEntry
             while (entry != null) {
                 if (!entry.isDirectory) {
@@ -826,7 +868,7 @@ class DocumentCodec(
                             val probe = InflateProbe(zis)
                             val started = System.nanoTime()
                             manifest = try {
-                                parseManifest(JsonPull(InputStreamReader(probe, Charsets.UTF_8)))
+                                parseManifest(JsonPull(InputStreamReader(probe, Charsets.UTF_8), limits))
                             } catch (_: JsonPullException) {
                                 throw XNoteFormatException(NOT_XNOTE)
                             }
@@ -837,7 +879,7 @@ class DocumentCodec(
                         // Never slurp the PDF into memory: stream it to disk (or skip it).
                         if (pdfDir != null) {
                             val started = System.nanoTime()
-                            val f = File.createTempFile("src", ".pdf", pdfDir)
+                            val f = asset("src", ".pdf", pdfDir)
                             FileOutputStream(f).use { zis.copyTo(it) }
                             pdfFile = f
                             timing?.assetsMs += (System.nanoTime() - started) / 1_000_000L
@@ -847,7 +889,7 @@ class DocumentCodec(
                         // load all their encoded bytes into the heap at once.
                         if (imageDir != null) {
                             val started = System.nanoTime()
-                            val f = File.createTempFile("img", null, imageDir)
+                            val f = asset("img", null, imageDir)
                             FileOutputStream(f).use { zis.copyTo(it) }
                             imageFiles[name] = f
                             timing?.assetsMs += (System.nanoTime() - started) / 1_000_000L
@@ -856,7 +898,7 @@ class DocumentCodec(
                         // A recording streams to disk beside the images; it is played from the file.
                         if (imageDir != null) {
                             val started = System.nanoTime()
-                            val f = File.createTempFile("aud", null, imageDir)
+                            val f = asset("aud", null, imageDir)
                             FileOutputStream(f).use { zis.copyTo(it) }
                             audioFiles[name] = f
                             timing?.assetsMs += (System.nanoTime() - started) / 1_000_000L
@@ -865,7 +907,7 @@ class DocumentCodec(
                         // A packaged template goes to disk like an image, so its pictures never sit in the heap.
                         val key = name.substring(TEMPLATE_ASSET.length, name.length - TEMPLATE_EXT.length)
                         if (imageDir != null && TEMPLATE_KEY.matches(key)) {
-                            val f = File.createTempFile("tpl", TEMPLATE_EXT, imageDir)
+                            val f = asset("tpl", TEMPLATE_EXT, imageDir)
                             FileOutputStream(f).use { zis.copyTo(it) }
                             packages[key] = f
                         }
@@ -903,7 +945,10 @@ class DocumentCodec(
         }
 
         doc.bookmarks.addAll(m.bookmarks)
-        flowBytes?.let { FlowXml.readInto(doc.flow, it, imageFiles) }
+        flowBytes?.let {
+            limits?.let { guard -> validateVaultXml(it, guard) }
+            FlowXml.readInto(doc.flow, it, imageFiles)
+        }
 
         if (m.pages.isEmpty()) {
             doc.pages.add(Page.blank(PageSize.A4, Orientation.PORTRAIT, m.dpi))
@@ -911,11 +956,15 @@ class DocumentCodec(
         }
         doc.pages.addAll(m.pages)
         if (m.writer < OWN_TEMPLATE_SETTINGS_SINCE) doc.keepBorrowedTemplateSettings()
-        markupBytes?.let { MarkupsXfdf.readInto(doc.pages, it) }
+        markupBytes?.let {
+            limits?.let { guard -> validateVaultXml(it, guard) }
+            MarkupsXfdf.readInto(doc.pages, it)
+        }
 
         // Image entries stream out of the zip after the manifest, so image items materialize only
         // now that their files exist; the recorded index restores each one's z-order slot.
         for ((page, specs, glue) in m.pageImages) {
+            limits?.checkCurrent()
             var dropped = 0
             for (spec in specs) {
                 val item = when (spec) {
@@ -1395,7 +1444,7 @@ class DocumentCodec(
                 }
             }
             // A box is dropped when left empty; one saved mid-typing with no words yet goes the same way.
-            TextItem.KIND -> buildText(s).takeIf { it.text.isNotBlank() }?.let { items.add(it) }
+            TextItem.KIND -> buildText(s, p.limits).takeIf { it.text.isNotBlank() }?.let { items.add(it) }
             ShapeItem.KIND, ShapeItem.GLYPHS_KIND, ShapeItem.FILL_KIND -> {
                 val c = s.connector
                 items.add(if (c != null && s.kind == ShapeItem.KIND) buildConnector(s, c, glue) else buildShape(s))
@@ -1860,12 +1909,14 @@ class DocumentCodec(
      * the flow beside them, read for its paragraphs alone. Without one, or with one that will not
      * parse, the plain words stand.
      */
-    private fun buildText(s: ItemScratch): TextItem {
+    private fun buildText(s: ItemScratch, limits: VaultDecodeLimits?): TextItem {
         val color = if (s.autoColor) null else s.rgba ?: TextItem.DEFAULT_COLOR
         val face = FontFace.fromId(s.fontFace)
         val rich = s.flowXml?.let { xml ->
             TextItem.boxFlow(color, s.pointSize, face).also { flow ->
-                FlowXml.readInto(flow, xml.toByteArray(Charsets.UTF_8))
+                val bytes = xml.toByteArray(Charsets.UTF_8)
+                if (limits != null) validateVaultXml(bytes, limits)
+                FlowXml.readInto(flow, bytes)
                 TextItem.boxFlow(color, s.pointSize, face).let {
                     flow.margins = it.margins
                     flow.defaultColor = it.defaultColor

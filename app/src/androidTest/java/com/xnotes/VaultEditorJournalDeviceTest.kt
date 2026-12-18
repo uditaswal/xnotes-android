@@ -69,7 +69,7 @@ class VaultEditorJournalDeviceTest {
         VaultSession.lock()
         try {
             assertTrue(VaultSession.unlocked(root, Vault.fromKey(key), VaultSession.ticket()))
-            val doc = VaultPdfReader.read(context, uri, decode = { _, _ -> error("Unexpected embedded note") })
+            val doc = VaultPdfReader.read(context, uri, decode = { _, _, _ -> error("Unexpected embedded note") })
             try {
                 VaultPdfDocument.open(context, uri).use { vault ->
                     snapshot = vault.journal(null, false) { codec.write(doc, it) }

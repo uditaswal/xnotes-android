@@ -4458,7 +4458,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         autosaveScope.launch {
             openFrom(snapshot.source.uri, name, unsaved = true, editorSnapshot = snapshot) {
                 VaultPdfReader.restore(appContext, snapshot, generation) { input, pdf, images ->
-                    codec.read(input, pdf, images)
+                    codec.readVault(input, pdf, images, isCurrent = {
+                        com.xnotes.platform.VaultSession.isCurrent(snapshot.source.root, generation)
+                    })
                 }
             }
         }
@@ -4764,7 +4766,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     if (!ask || !VaultPdfReader.editorReady()) throw PdfUnreadable(null)
                     return@locked VaultPdfReader.read(
                         appContext, uri,
-                        decode = { input, assets -> codec.read(input, assets, assets, timing) },
+                        decode = { input, assets, current -> codec.readVault(input, assets, assets, timing, current) },
                         prepareNew = { doc, assets -> stampNewNoteDefaults(doc, assets) },
                     )
                 }
