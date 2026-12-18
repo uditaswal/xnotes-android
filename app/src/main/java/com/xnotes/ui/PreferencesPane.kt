@@ -648,6 +648,8 @@ fun PreferencesPane(
                 steps = InkPalette.MAX_SWATCHES - 2,
                 modifier = Modifier.width(280.dp),
             )
+            FieldLabel(stringResource(R.string.editor_sidebar_tabs))
+            EditorSidebarPreferences(prefs.editorSidebarTabs) { update(prefs.copy(editorSidebarTabs = it)) }
             FieldLabel(stringResource(R.string.toolbar_edit_colours))
             ToolbarColorPreferences(editor)
             Row(

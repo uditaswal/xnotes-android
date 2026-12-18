@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_sidebar_tabs">Editor sidebar tabs</string>
+    <string name="editor_sidebar_help">Choose the tools shown in the side panel. Some tabs only apply to certain notes.</string>
+</resources>
