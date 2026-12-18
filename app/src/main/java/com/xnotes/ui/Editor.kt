@@ -3794,9 +3794,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** Stamp the saved new-note defaults (page style + flow config) onto a fresh [doc]. */
-    private fun stampNewNoteDefaults(doc: Document): Document {
+    private fun stampNewNoteDefaults(doc: Document, assets: java.io.File = imageDir): Document {
         doc.style = settings.newNoteStyle
-        TemplateLibrary.embed(doc, doc.style.template, imageDir)
+        TemplateLibrary.embed(doc, doc.style.template, assets)
         // A default whose template left the library falls back to the built-in ruling.
         doc.style.template?.let { key ->
             if (key != PageTemplates.NONE && !PageTemplates.isBuiltIn(key) && key !in doc.templates && key !in doc.templatePackages) {
@@ -4436,6 +4436,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         var readMs = -1L
         var opened = false
         var holding: String? = null
+        val pendingVault = java.util.concurrent.atomic.AtomicReference<Document?>(null)
         try {
             val readStart = System.nanoTime()
             var fileBytes = -1L
@@ -4449,9 +4450,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val doc = try {
                 withContext(Dispatchers.IO) {
                     read(timing)?.also {
-                        it.created = settleCreated(uri, it.created)
-                        // Pages already behind their note are drawn when this session closes.
-                        if (pdf && pagesBehind(uri)) com.xnotes.platform.PdfExports.stale(uri, name.orEmpty())
+                        if (VaultPdfOwners.contains(it)) pendingVault.set(it)
+                        else it.created = settleCreated(uri, it.created)
+                        // Vault PDFs never enter the ordinary export queue.
+                        if (pdf && !VaultPdfOwners.contains(it) && pagesBehind(uri)) com.xnotes.platform.PdfExports.stale(uri, name.orEmpty())
                     }
                 }
             } catch (e: PdfUnreadable) {
@@ -4470,22 +4472,27 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             )
             if (doc == null) { message = appContext.getString(R.string.err_open_that_note); return }
             if (openCancelled.get()) {
-                if (VaultPdfOwners.contains(doc)) VaultPdfOwners.release(doc) else doc.pdfFile?.delete()
-                deleteImageTemps(doc)
+                if (VaultPdfOwners.contains(doc)) VaultPdfOwners.release(doc)
+                else {
+                    doc.pdfFile?.delete()
+                    deleteImageTemps(doc)
+                }
                 return
             } // tapped Cancel mid-read; stay put
+            if (VaultPdfOwners.revoked(doc)) throw NoteLocked(uri)
             doc.path = uri
             doc.displayName = name ?: doc.displayName
             doc.dirty = false
             replaceDocument(doc)
+            pendingVault.set(null) // the editor now owns the handle
             if (doc.markdownSource != null) selectTool(Tool.TEXT)
             state.openFileBytes = fileBytes
             state.lastSaveBytes = fileBytes // the on-disk size, until the first autosave rewrites it
-            bindAutosaveOffMain(uri, refresh = true) // resume autosaving if this note lives in the granted folder
+            if (!VaultPdfOwners.contains(doc)) bindAutosaveOffMain(uri, refresh = true) // ordinary autosave
             noteOpen = true // push the editor on top of backstage (only on a successful open)
             nowShowing()
             opened = true
-            rememberOpened(uri, name)
+            if (!VaultPdfOwners.contains(doc)) rememberOpened(uri, name)
             if (unsaved) {
                 state.document.dirty = true
                 refreshContent() // which starts the save, for a note that autosaves
@@ -4514,6 +4521,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             state.lastOpenReadMs = readMs
             state.lastOpenTotalMs = (System.nanoTime() - t0) / 1_000_000
             opening = false
+            // Cancellation can discard the result of the IO context before it reaches the UI.
+            pendingVault.getAndSet(null)?.let(VaultPdfOwners::release)
             // An open that did not put the note on screen lets its file go again.
             if (!opened) holding?.let { com.xnotes.platform.PdfExports.release(it) }
         }
@@ -4668,7 +4677,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             when (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri)) {
                 true -> {
                     if (com.xnotes.platform.VaultSession.get(com.xnotes.platform.VaultFiles.treeOf(u)) == null) throw NoteLocked(uri)
-                    throw PdfUnreadable(null)
+                    if (!ask || !VaultPdfReader.editorReady()) throw PdfUnreadable(null)
+                    return@locked VaultPdfReader.read(
+                        appContext, uri,
+                        decode = { input, assets -> codec.read(input, assets, assets, timing) },
+                        prepareNew = { doc, assets -> stampNewNoteDefaults(doc, assets) },
+                    )
                 }
                 null -> throw PdfUnreadable(null)
                 false -> Unit

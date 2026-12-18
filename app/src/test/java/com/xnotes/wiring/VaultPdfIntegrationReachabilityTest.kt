@@ -22,4 +22,12 @@ class VaultPdfIntegrationReachabilityTest {
         assertTrue(Reachability.mentions("VaultDialogs.kt", "editor.suspendRevokedVaultPdf()"))
         assertTrue(Reachability.mentions("PdfiumDocument.kt", "afterClose?.invoke()"))
     }
+
+    @Test fun privateDecoderIsGatedAndTransfersOwnership() {
+        assertTrue(Reachability.mentions("Editor.kt", "if (!ask || !VaultPdfReader.editorReady())"))
+        assertTrue(Reachability.mentions("Editor.kt", "return@locked VaultPdfReader.read("))
+        assertTrue(Reachability.mentions("Editor.kt", "pendingVault.getAndSet(null)?.let(VaultPdfOwners::release)"))
+        assertTrue(Reachability.mentions("VaultPdfReader.kt", "VaultPdfOwners.attach(document, vault)"))
+        assertTrue(Reachability.mentions("VaultPdfReader.kt", "if (!transferred) vault.close()"))
+    }
 }
