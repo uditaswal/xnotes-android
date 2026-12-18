@@ -16,7 +16,7 @@ class VaultEditorWorkspaceTest {
     @Test fun restoredBundleAndAssetsLiveUntilTheLastLeaseCloses() {
         val directory = temporary.newFolder()
         val bundle = "editor bundle".toByteArray()
-        VaultPdfWorkspace(directory, { _, _ -> true }).use { workspace ->
+        editorTestWorkspace(directory, { _, _ -> true }).use { workspace ->
             val lease = workspace.restoreBundle("root", 1) { output ->
                 output.use { it.write(bundle) }
             }
@@ -36,7 +36,7 @@ class VaultEditorWorkspaceTest {
     @Test fun revokedOrOversizedRestorePublishesNoFiles() {
         val directory = temporary.newFolder()
         var current = true
-        VaultPdfWorkspace(directory, { _, _ -> current }, maxBytes = 4).use { workspace ->
+        editorTestWorkspace(directory, { _, _ -> current }, maxBytes = 4).use { workspace ->
             try {
                 workspace.restoreBundle("root", 1) { it.write(ByteArray(5)) }.close()
                 fail("An oversized bundle was accepted")
@@ -55,3 +55,9 @@ class VaultEditorWorkspaceTest {
         }
     }
 }
+
+private fun editorTestWorkspace(
+    directory: File,
+    authorized: (String, Long) -> Boolean,
+    maxBytes: Long = 1024L * 1024 * 1024,
+) = VaultPdfWorkspace(directory, authorized, maxBytes, java.util.concurrent.Executor { it.run() })
