@@ -97,11 +97,15 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
     )
     val status = rememberVaultProtectedDocuments(editor, visible)
     val protected = status.protected.filter { it in visible }
-    val covered = protected.firstOrNull { unlockedRoot == null || VaultFiles.treeOf(Uri.parse(it)) != unlockedRoot }
+    val revoked = listOfNotNull(editor, secondary).firstOrNull {
+        it.noteOpen && VaultPdfOwners.revoked(it.state.document)
+    }?.state?.document?.path
+    val covered = revoked ?: protected.firstOrNull { unlockedRoot == null || VaultFiles.treeOf(Uri.parse(it)) != unlockedRoot }
     // The password state is not observable, so the titles are read: a newly opened note recomposes this.
     editor.title
     secondary?.title
-    val sensitive = unlockedRoot != null || editor.holdsPasswordPdf || secondary?.holdsPasswordPdf == true
+    val sensitive = unlockedRoot != null || editor.holdsPasswordPdf || secondary?.holdsPasswordPdf == true ||
+        VaultPdfOwners.contains(editor.state.document) || secondary?.let { VaultPdfOwners.contains(it.state.document) } == true
     VaultNoteLifecycle(root, protected.firstOrNull(), visible, status.checked == visible, sensitive)
     key(root, prompt) {
         when (prompt) {
@@ -143,7 +147,7 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
                             leaveNote()
                         },
                         stillActive = { editor.browseRoot == root },
-                        onOpened = {},
+                        onOpened = { if (revoked == covered) leaveNote() },
                     )
                 }
             }

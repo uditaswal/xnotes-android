@@ -23,6 +23,8 @@ class PdfiumDocument private constructor(
     val file: File,
     private val pdfium: PdfiumThread,
     private var password: ByteArray?,
+    private val available: () -> Boolean = { true },
+    private val afterClose: (() -> Unit)? = null,
 ) : AutoCloseable {
     private class Opened(val pageCount: Int, val error: PdfOpenError?)
 
@@ -48,6 +50,11 @@ class PdfiumDocument private constructor(
     private fun opened(): Opened = opening.await() ?: NOT_OPENED
 
     private fun openNative(): Opened {
+        if (!available()) {
+            password?.fill(0)
+            password = null
+            return NOT_OPENED
+        }
         val secret = password
         password = null
         val t0 = System.nanoTime()
@@ -162,7 +169,7 @@ class PdfiumDocument private constructor(
     /** Runs [body] with the native document on the PDFium thread; null when it is not open. */
     private fun <T> withHandle(priority: PdfPriority, token: CancelToken? = null, body: (Long) -> T): T? {
         val tokens = if (token == null) arrayOf(lifetime) else arrayOf(lifetime, token)
-        return pdfium.call(priority, *tokens) { if (handle == 0L) null else body(handle) }
+        return pdfium.call(priority, *tokens) { if (handle == 0L || !available()) null else body(handle) }
     }
 
     /** Frees this document's loaded pages, fonts and cached glyphs, which reload when next used. Never blocks. */
@@ -182,6 +189,7 @@ class PdfiumDocument private constructor(
                 handle = 0L
                 openCount.decrementAndGet()
             }
+            afterClose?.invoke()
         }
     }
 
@@ -203,6 +211,13 @@ class PdfiumDocument private constructor(
 
         internal fun openWithPasswordBytes(file: File, password: ByteArray?): PdfiumDocument =
             PdfiumDocument(file, PdfiumThread.shared, password)
+
+        /** Keeps a vault lease until the native handle has actually closed. */
+        internal fun openWithLease(lease: VaultPdfWorkspace.Lease, file: File): PdfiumDocument =
+            PdfiumDocument(
+                file, PdfiumThread.shared, null,
+                available = lease::isAvailable, afterClose = lease::close,
+            )
 
         /** Frees every open document's pages, fonts and glyphs, for when the app is hidden or short on memory. */
         fun trimAll() {

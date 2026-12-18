@@ -538,6 +538,11 @@ class OpenTabs internal constructor(private val app: Editor) {
         pdfOf(parked)?.let { heldPdfs[tab.id] = it }
     }
 
+    /** Documents whose vault handles are held by parked tabs. */
+    internal fun parkedVaultDocuments() = tabs.values.mapNotNull {
+        (it.parked as? ParkedNote)?.document?.takeIf(VaultPdfOwners::contains)
+    }
+
     /** A document set aside for no tab: it goes, and its PDF may export. */
     private fun drop(parked: Parked) {
         app.dropParked(parked)

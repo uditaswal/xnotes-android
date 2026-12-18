@@ -35,21 +35,32 @@ class VaultPdfDocumentDeviceTest {
             VaultSession.lock()
             assertTrue(VaultSession.unlocked(tree.toString(), Vault.fromKey(key), VaultSession.ticket()))
             VaultPdfDocument.open(context, uri).use { document ->
-                document.retainSource().use { source ->
-                    assertArrayEquals(original, source.source.readBytes())
-                    document.save { updated.inputStream() }
-                    assertArrayEquals(updated, Vault.fromKey(key).use { it.unlock(target.readBytes()) })
-                    assertFalse(target.readBytes().contentEquals(updated))
-                    VaultSession.lock()
-                    try {
-                        document.save { original.inputStream() }
-                        fail("A revoked session saved a PDF")
-                    } catch (_: IllegalStateException) {
-                    }
-                    try {
-                        source.source
-                        fail("A revoked lease exposed its source")
-                    } catch (_: IllegalStateException) {
+                val tab = document.retain()
+                document.close()
+                tab.use {
+                    tab.retainSource().use { source ->
+                        assertArrayEquals(original, source.source.readBytes())
+                        val renderer = tab.openRenderer(source.source)
+                        try {
+                            assertTrue(renderer.pageCount > 0)
+                            tab.save { updated.inputStream() }
+                            assertArrayEquals(updated, Vault.fromKey(key).use { it.unlock(target.readBytes()) })
+                            assertFalse(target.readBytes().contentEquals(updated))
+                            VaultSession.lock()
+                            try {
+                                tab.save { original.inputStream() }
+                                fail("A revoked session saved a PDF")
+                            } catch (_: IllegalStateException) {
+                            }
+                            try {
+                                source.source
+                                fail("A revoked lease exposed its source")
+                            } catch (_: IllegalStateException) {
+                            }
+                            assertTrue(renderer.pageSizePoints(0) == null)
+                        } finally {
+                            renderer.close()
+                        }
                     }
                 }
             }

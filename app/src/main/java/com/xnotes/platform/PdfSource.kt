@@ -407,6 +407,17 @@ class PdfSource private constructor(
          */
         fun open(file: File): PdfSource = PdfSource(file, PdfiumDocument.open(file))
 
+        /** Takes ownership of [lease] through the asynchronous native close. */
+        internal fun openVault(lease: VaultPdfWorkspace.Lease, file: File): PdfSource {
+            return try {
+                check(lease.owns(file)) { "The PDF is outside its vault workspace." }
+                PdfSource(file, PdfiumDocument.openWithLease(lease, file))
+            } catch (e: Throwable) {
+                lease.close()
+                throw e
+            }
+        }
+
         /** Opens [file] and waits for it: null when it does not open or has no pages. Not on the main thread. */
         fun create(file: File): PdfSource? {
             val source = open(file)
