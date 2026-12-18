@@ -238,7 +238,7 @@ class PdfInlineEditTest {
         ui.waitUntil(10_000) { ui.runOnIdle { editor.view.onCheckIsTextEditor() } }
         ui.runOnIdle {
             val input = requireNotNull(editor.view.onCreateInputConnection(EditorInfo()))
-            assertTrue(input.setSelection(0, words.length))
+            assertTrue(input.performContextMenuAction(android.R.id.selectAll))
             assertTrue(input.commitText("", 1))
             editor.selectTool(Tool.SELECT)
             assertTrue(boxes().isEmpty())
@@ -248,6 +248,20 @@ class PdfInlineEditTest {
             assertTrue(boxes().isEmpty())
         }
         assertTrue(firstPageText(editor).contains("Hello page one"))
+
+        // Keyboard context-menu Cut must edit the model, not only the IME mirror.
+        ui.runOnIdle { editor.undo(); editor.selectTool(Tool.TEXT) }
+        tapPdf(editor, 0, at.x, at.y)
+        ui.waitUntil(10_000) { ui.runOnIdle { editor.view.onCheckIsTextEditor() } }
+        ui.runOnIdle {
+            val input = requireNotNull(editor.view.onCreateInputConnection(EditorInfo()))
+            assertTrue(input.performContextMenuAction(android.R.id.selectAll))
+            assertTrue(input.performContextMenuAction(android.R.id.cut))
+            editor.selectTool(Tool.SELECT)
+            assertTrue(boxes().isEmpty())
+            editor.undo()
+            assertEquals(words, boxes().single().text)
+        }
     }
 
     private fun EditorActivity.targetFile(name: String): File = File(cacheDir, name).also { it.delete() }

@@ -50,6 +50,12 @@ class PdfInlineEditReachabilityTest {
         assertTrue(Reachability.mentions("PdfInlineEdit.kt", "editor.history.push(written.step)"))
         assertTrue(Reachability.mentions("PdfInlineEdit.kt", "abandon = { written -> restore(o.pdfFile, written) }"))
     }
+    @Test fun keyboardSelectionAndCutReachTheTextModel() {
+        assertTrue(Reachability.mentions("FlowInput.kt", "android.R.id.selectAll -> session.selectAll()"))
+        assertTrue(Reachability.mentions("FlowInput.kt", "android.R.id.cut -> onCut()"))
+        assertTrue(Reachability.mentions("Editor.kt", "it.onCut = { flowCopySelection(cut = true) }"))
+    }
+
     @Test fun unsupportedFontDeletionIsReachable() {
         assertTrue(Reachability.mentions("PdfInlineEditOverlay.kt", "session.deleteParagraph()"))
         assertTrue(Reachability.mentions("PdfInlineEdit.kt", "fun deleteParagraph()"))

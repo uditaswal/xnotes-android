@@ -1306,6 +1306,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         .also {
             view.flowInput = it
             it.onPaste = { pastePlainAtCaret() }
+            it.onCut = { flowCopySelection(cut = true) }
+            it.onCopy = { flowCopySelection(cut = false) }
             it.onBackspaceSpecial = { flowBackspaceSpecial() }
             it.onForwardDeleteSpecial = { flowForwardDeleteSpecial() }
         }

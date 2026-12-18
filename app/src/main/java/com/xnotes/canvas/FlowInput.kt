@@ -358,11 +358,14 @@ class FlowInput(
         }
 
         override fun performContextMenuAction(id: Int): Boolean {
-            if (id == android.R.id.paste) {
-                onPaste()
-                return true
+            when (id) {
+                android.R.id.paste -> onPaste()
+                android.R.id.cut -> onCut()
+                android.R.id.copy -> onCopy()
+                android.R.id.selectAll -> session.selectAll()
+                else -> return super.performContextMenuAction(id)
             }
-            return super.performContextMenuAction(id)
+            return true
         }
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
@@ -383,6 +386,10 @@ class FlowInput(
 
     /** IME-menu paste lands here; the Editor routes it to the shared text-paste path. */
     var onPaste: () -> Unit = {}
+
+    /** IME context actions use the model selection, including text box selections. */
+    var onCut: () -> Unit = {}
+    var onCopy: () -> Unit = {}
 
     /** Backspace hook: returns true when a paragraph-property rule consumed the key. */
     var onBackspaceSpecial: () -> Boolean = { false }
