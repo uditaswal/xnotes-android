@@ -16,6 +16,7 @@ internal class VaultPdfConversion(private val transactions: VaultDocumentTransac
         vault: Vault,
         from: VaultDocumentFormat,
         to: VaultDocumentFormat,
+        expectedPdf: DocumentFingerprint? = null,
         authorized: () -> Boolean,
     ): DocumentFingerprint {
         fun checkAccess() = check(authorized()) { "The vault session has ended." }
@@ -40,6 +41,7 @@ internal class VaultPdfConversion(private val transactions: VaultDocumentTransac
             }
         }
         val source = inspect(guarded, vault, from)
+        check(expectedPdf == null || source.pdf == expectedPdf) { "The PDF changed after validation." }
         if (from == to) {
             checkAccess()
             return source.raw

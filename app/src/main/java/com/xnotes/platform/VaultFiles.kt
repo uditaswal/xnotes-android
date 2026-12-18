@@ -193,6 +193,12 @@ object VaultFiles {
         readKeyFile(context, tree)?.byRecovery?.contentEquals(file.byRecovery) == true &&
             write(context, tree, RECOVERY, copy)
 
+    /** A plaintext PDF is usable only when its entire folder policy is readable and unmarked. */
+    internal fun plainPdfAllowed(context: Context, uri: String): Boolean = runCatching {
+        requirePlainAllowed(context, Uri.parse(uri))
+        true
+    }.getOrDefault(false)
+
     /** Whether folder [folderDocId] of [tree] is marked to keep its notes locked. IO. */
     fun folderIsLocked(context: Context, tree: String, folderDocId: String): Boolean = runCatching {
         findChild(context, Uri.parse(tree), folderDocId, FOLDER_MARKER, directory = false) != null
@@ -291,40 +297,48 @@ object VaultFiles {
 
     internal enum class FolderCheck { MARKED, CONTAINS_PLAIN_PDF, UNAVAILABLE }
 
-    /** Inspect every descendant, including hidden folders, before enabling the policy. IO. */
+    internal data class FolderPdf(val uri: String, val sealed: Boolean)
+
+    /** Reads every descendant, including hidden folders. Provider failures abort the scan. */
+    internal fun folderPdfs(context: Context, tree: String, folderDocId: String): List<FolderPdf> {
+        val treeUri = Uri.parse(tree)
+        val resolver = context.contentResolver
+        val pending = ArrayDeque<String>().apply { add(folderDocId) }
+        val seen = HashSet<String>()
+        val pdfs = ArrayList<FolderPdf>()
+        while (pending.isNotEmpty()) {
+            val id = pending.removeLast()
+            if (!seen.add(id)) continue
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, id)
+            requireNotNull(resolver.query(children, arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+            ), null, null, null)).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val child = requireNotNull(cursor.getString(0))
+                    val name = requireNotNull(cursor.getString(1))
+                    val mime = requireNotNull(cursor.getString(2))
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR) pending.add(child)
+                    else if (DocumentKind.ofName(name) == DocumentKind.PDF || mime.equals("application/pdf", true)) {
+                        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, child).toString()
+                        pdfs.add(FolderPdf(uri, requireNotNull(isSealed(resolver, uri))))
+                    }
+                }
+            }
+        }
+        return pdfs
+    }
+
+    /** Rechecks the folder under the write lock before creating its marker. IO. */
     internal fun markFolderSafely(context: Context, tree: String, folderDocId: String): FolderCheck =
         withFolderPolicy {
             runCatching {
-                val treeUri = Uri.parse(tree)
-                val resolver = context.contentResolver
-                val pending = ArrayDeque<String>().apply { add(folderDocId) }
-                val seen = HashSet<String>()
-                while (pending.isNotEmpty()) {
-                    val id = pending.removeLast()
-                    if (!seen.add(id)) continue
-                    val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, id)
-                    val cursor = requireNotNull(resolver.query(children, arrayOf(
-                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                        DocumentsContract.Document.COLUMN_MIME_TYPE,
-                    ), null, null, null))
-                    cursor.use { c ->
-                        while (c.moveToNext()) {
-                            val child = requireNotNull(c.getString(0))
-                            val name = requireNotNull(c.getString(1))
-                            val mime = requireNotNull(c.getString(2))
-                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                                pending.add(child)
-                            } else if (DocumentKind.ofName(name) == DocumentKind.PDF || mime.equals("application/pdf", true)) {
-                                val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, child).toString()
-                                if (!VaultFolderPolicy.allowsPdfInFolder(isSealed(resolver, uri))) {
-                                    return@withFolderPolicy FolderCheck.CONTAINS_PLAIN_PDF
-                                }
-                            }
-                        }
-                    }
-                }
-                if (writeFolderMarker(context, tree, folderDocId, true)) FolderCheck.MARKED else FolderCheck.UNAVAILABLE
+                if (folderPdfs(context, tree, folderDocId).any { !it.sealed }) {
+                    FolderCheck.CONTAINS_PLAIN_PDF
+                } else if (writeFolderMarker(context, tree, folderDocId, true)) {
+                    FolderCheck.MARKED
+                } else FolderCheck.UNAVAILABLE
             }.getOrDefault(FolderCheck.UNAVAILABLE)
         }
 

@@ -19,6 +19,32 @@ internal object VaultPdfProtection {
     fun explorerEnabled(): Boolean = false
 
     /**
+     * Validate the exact bytes in a private lease before sealing. Password-protected
+     * PDFs cannot yet be opened by the private editor, so keep their original bytes.
+     */
+    private fun validateForEditor(context: Context, uri: String, root: String, generation: Long): DocumentFingerprint {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var length = 0L
+        val workspace = VaultPdfSessions.initialize(context)
+        workspace.restoreBundle(root, generation) { output ->
+            checkNotNull(context.contentResolver.openInputStream(Uri.parse(uri))).use { input ->
+                java.security.DigestInputStream(input, digest).use { length = it.copyTo(output, 64 * 1024) }
+            }
+        }.use { lease ->
+            val pdf = PdfiumDocument.open(lease.source)
+            try {
+                check(pdf.pageCount > 0) {
+                    if (pdf.error == PdfOpenError.PASSWORD) "Remove the PDF password before using the vault."
+                    else "The PDF cannot be opened for editing."
+                }
+            } finally {
+                pdf.closeAndWait()
+            }
+        }
+        return DocumentFingerprint(length, digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) })
+    }
+
+    /**
      * The supplied generation binds the request to the session that authorized it.
      * [canConvert] must be safe to call on the worker and reject open editors or
      * other consumers that cannot be suspended.
@@ -62,7 +88,8 @@ internal object VaultPdfProtection {
                     if (!seal) VaultFiles.requirePlainAllowed(context, target)
                     val from = if (sealed) VaultDocumentFormat.SEALED else VaultDocumentFormat.PLAIN
                     val to = if (seal) VaultDocumentFormat.SEALED else VaultDocumentFormat.PLAIN
-                    val convert = { VaultPdfTransactions.convertLocked(context, uri, vault, from, to, ::authorized) }
+                    val expectedPdf = if (seal && !sealed) validateForEditor(context, uri, root, ticket) else null
+                    val convert = { VaultPdfTransactions.convertLocked(context, uri, vault, from, to, ::authorized, expectedPdf) }
                     val revision = if (seal && !sealed) {
                         val hashes = VaultPdfOcrPrivacy.hashes(context, uri, ::authorized)
                         withSealedPdfPrivacy(context, uri, convert, hashes)

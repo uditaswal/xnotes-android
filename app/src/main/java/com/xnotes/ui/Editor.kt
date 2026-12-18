@@ -4582,6 +4582,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             // Not opened yet: which version it opens as is the user's to say. A copy Compress made has nothing to choose.
             if (e.compressedCopy) autosaveScope.launch { pdfConflict = PdfConflict(uri, name, e.staged); keepOurPdf() }
             else pdfConflict = PdfConflict(uri, name, e.staged)
+        } catch (e: LegacyPdfInLockedFolder) {
+            message = appContext.getString(R.string.vault_legacy_pdf)
         } catch (e: NoteLocked) {
             // Not opened yet: the vault has to be unlocked first, and then the open is tried again.
             vaultPrompt = VaultPrompt.Unlock(uri, name)
@@ -4619,6 +4621,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The file at [uri] is a locked note and the vault is locked. */
     private class NoteLocked(val uri: String) : Exception()
+    private class LegacyPdfInLockedFolder : Exception()
 
     /** A vault dialog to show: unlock to open [uri] ([name]), or null. See [VaultDialogs]. */
     var vaultPrompt by mutableStateOf<VaultPrompt?>(null)
@@ -4801,7 +4804,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                         )
                     }
                     null -> throw PdfUnreadable(null)
-                    false -> Unit
+                    false -> if (!com.xnotes.platform.VaultFiles.plainPdfAllowed(appContext, uri)) {
+                        throw LegacyPdfInLockedFolder()
+                    }
                 }
                 // Another app's bytes after ours. An open asks which to keep; a tile or an export takes ours.
                 if (ask && inspectPdf(uri) is XnotesPdf.Inspection.Appended) throw PdfChangedElsewhere(null)
