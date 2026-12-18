@@ -25,7 +25,7 @@ class PdfPasswordReachabilityTest {
         assertTrue(Reachability.mentions("Editor.kt", "PdfPassword.protect(to, protection)"))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "else PdfToolsPasswordDialog("))
         assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "editor.changePdfProtection("))
-        assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.SAVE_AS -> onSaveAs(editor)"))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.SAVE_AS -> if (editor.canUseHandwrittenTools) onSaveEditable(editor) else onSaveAs(editor)"))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.EXPORT -> onExport(editor)"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "PdfPasswordOutputDialog(request"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "PdfPassword.protect(temp, protection)"))
