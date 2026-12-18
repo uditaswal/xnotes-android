@@ -66,4 +66,10 @@ class PdfFormsReachabilityTest {
         assertTrue(java.io.File(crate, "src/lib.rs").readText().contains("mod forms;"))
         assertTrue(java.io.File(crate, "Cargo.toml").readText().contains("pdfcraft-forms"))
     }
+
+    @Test fun formInputsAreLockedAndMaskedWhileSaving() {
+        assertTrue(Reachability.mentions("PdfFormOverlay.kt", "enabled = !session.busy,\n            textStyle = style"))
+        assertTrue(Reachability.mentions("PdfFormOverlay.kt", "field.password && (!showPassword || session.busy)"))
+        assertTrue(Reachability.mentions("PdfFormOverlay.kt", "if (session.busy) Row("))
+    }
 }

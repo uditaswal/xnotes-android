@@ -102,6 +102,19 @@ class PdfPasswordDeviceTest {
                 openFromLibrary(name)
                 waitForEditor()
                 assertFalse(ui.onAllNodesWithText(label(R.string.pdf_password_open_title)).fetchSemanticsNodes().isNotEmpty())
+
+                // Each password in the output dialog has its own visibility control.
+                tapTool(R.string.save_as)
+                waitForText(R.string.pdf_password_switch)
+                ui.onNodeWithText(label(R.string.pdf_password_switch)).performClick()
+                ui.onNodeWithText(label(R.string.pdf_password_print)).performClick()
+                waitForText(R.string.pdf_password_owner)
+                val showButtons = ui.onAllNodesWithContentDescription(label(R.string.pdf_password_show))
+                assertTrue(showButtons.fetchSemanticsNodes().size == 2)
+                showButtons[0].performClick()
+                ui.onNodeWithContentDescription(label(R.string.pdf_password_hide)).performClick()
+                assertTrue(showButtons.fetchSemanticsNodes().size == 2)
+                ui.onNodeWithText(label(R.string.cancel)).performClick()
             }
         } finally {
             repository.save(previous)

@@ -12,6 +12,14 @@ class PdfPasswordReachabilityTest {
         assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "request.submit(PdfPasswordEntry("))
     }
 
+    @Test fun outputPasswordsHaveIndependentVisibilityControls() {
+        assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "PdfOutputSecretField(\n                password,"))
+        assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "PdfOutputSecretField(\n                owner,"))
+        assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "PdfPasswordVisibility(show) { show = !show }"))
+        assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "enabled = !request.verifying"))
+        assertTrue(Reachability.mentions("PdfPasswordDialogs.kt", "if (request.verifying) Row("))
+    }
+
     @Test fun autosaveAndPdfToolsUseTheProtectedWriter() {
         assertTrue(Reachability.mentions("Editor.kt", "withPdfSaveChoice(doc)"))
         assertTrue(Reachability.mentions("Editor.kt", "PdfPassword.protect(to, protection)"))
