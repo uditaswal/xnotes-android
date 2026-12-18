@@ -21,6 +21,8 @@ data class TextSelection(val start: TextPos, val end: TextPos) {
         require(start <= end) { "selection ends before it starts" }
     }
 
+    @Volatile private var columnParts: Pair<PageText, List<IntRange>?>? = null
+
     val isEmpty: Boolean get() = start == end
 
     /** Note page [page]'s share of the selection as character indices, empty when it has none. */
@@ -38,12 +40,30 @@ data class TextSelection(val start: TextPos, val end: TextPos) {
     fun text(textOf: (Int) -> PageText?): String = (start.page..end.page).mapNotNull { page ->
         val text = textOf(page) ?: return@mapNotNull null
         val range = rangeOn(page, text)
-        if (range.isEmpty()) null else text.text(range.first, range.last + 1)
+        if (range.isEmpty()) null else textOn(page, text)
     }.joinToString("\n")
+
+    /** The selected spans, keeping separate columns apart when their lines are interleaved. */
+    private fun partsOn(page: Int, text: PageText): List<IntRange> {
+        val range = rangeOn(page, text)
+        if (range.isEmpty()) return emptyList()
+        if (start.page == end.page) {
+            val cached = columnParts
+            val parts = if (cached != null && cached.first === text) cached.second else {
+                PdfSelectionColumns.parts(text, range).also { columnParts = text to it }
+            }
+            if (parts != null) return parts
+        }
+        return listOf(range)
+    }
+
+    /** The selected text on one page, with separate physical lines joined by a line break. */
+    fun textOn(page: Int, text: PageText): String =
+        partsOn(page, text).joinToString("\n") { text.text(it.first, it.last + 1) }
 
     /** The boxes of the selection on note page [page], one per line run. */
     fun quads(page: Int, text: PageText): List<TextQuad> =
-        rangeOn(page, text).let { TextQuads.of(text, it.first, it.last + 1) }
+        partsOn(page, text).flatMap { TextQuads.of(text, it.first, it.last + 1) }
 
     /** Where the selection starts on its first page: the leading edge of its first glyph; null when it has none there. */
     fun startCaret(text: PageText): TextCaret? = rangeOn(start.page, text).let { TextQuads.caret(text, it.first, it.last + 1, false) }

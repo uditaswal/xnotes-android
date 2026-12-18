@@ -25,9 +25,9 @@ object Markups {
             val text = textOf(page) ?: continue
             val range = sel.rangeOn(page, text)
             if (range.isEmpty()) continue
-            val quads = TextQuads.of(text, range.first, range.last + 1)
+            val quads = sel.quads(page, text)
             if (quads.isEmpty()) continue
-            val marked = text.text(range.first, range.last + 1)
+            val marked = sel.textOn(page, text)
             out += page to TextMarkup(TextMarkup.newId(), type, color.withAlpha(255), intensity, quads, marked, null, now, now)
         }
         return out
