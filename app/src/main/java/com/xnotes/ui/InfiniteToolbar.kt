@@ -87,6 +87,9 @@ fun InfiniteToolbar(
     ToolbarFrame(
         trailing = {
             ActiveToolStatus(editor.tool) { editor.armTool(Tool.PAN) }
+            if (editor.wandEnabled && !editor.toolbarLayout.isVisible(ToolbarItem.WAND)) {
+                ActiveToolbarStatus(R.string.tool_wand, true) { editor.toggleWand() }
+            }
             onClosePane?.let {
                 ClosePaneButton(it)
                 BarEndGap()

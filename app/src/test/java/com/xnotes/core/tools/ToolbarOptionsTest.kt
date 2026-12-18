@@ -9,6 +9,8 @@ class ToolbarOptionsTest {
     @Test fun toolVisibilityChangesKeepOrderAndRoundTrip() {
         val before = ToolbarLayout.DEFAULT
         val hidden = before.setVisible(ToolbarItem.PEN, false)
+        assertFalse(hidden.isVisible(ToolbarItem.PEN))
+        assertTrue(before.isVisible(ToolbarItem.PEN))
         assertFalse(hidden.toolEntries.first { it.item == ToolbarItem.PEN }.visible)
         assertEquals(before.toolEntries.map { it.item }, hidden.toolEntries.map { it.item })
         val raw = hidden.sections.map { section -> section.entries.map { it.item.id to it.visible } }
@@ -23,5 +25,9 @@ class ToolbarOptionsTest {
             assertFalse(layout.toolEntries.any { it.item == ToolbarItem.COLORS || it.item == ToolbarItem.IMAGE })
         }
         assertFalse(ToolbarLayout.CANVAS_DEFAULT.toolEntries.any { it.item == ToolbarItem.TEXT })
+        assertTrue(ToolbarLayout.DEFAULT.toolEntries.any { it.item == ToolbarItem.RULER })
+        assertTrue(ToolbarLayout.DEFAULT.toolEntries.any { it.item == ToolbarItem.WAND })
+        assertTrue(ToolbarLayout.CANVAS_DEFAULT.toolEntries.any { it.item == ToolbarItem.WAND })
+        assertFalse(ToolbarLayout.CANVAS_DEFAULT.toolEntries.any { it.item == ToolbarItem.RULER })
     }
 }

@@ -64,6 +64,10 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
     /** Sections that paint on the real bar; a separator goes between consecutive ones. */
     val visibleSections: List<ToolbarSection> get() = sections.filter { it.hasVisible }
 
+    fun isVisible(item: ToolbarItem): Boolean = sections.any { section ->
+        section.entries.any { it.item == item && it.visible }
+    }
+
     fun addSection(): ToolbarLayout = copy(sections = sections + ToolbarSection(emptyList()))
 
     /**
@@ -107,10 +111,11 @@ data class ToolbarLayout(val sections: List<ToolbarSection>) {
         },
     )
 
-    /** Tool buttons available on this bar, in their saved order. Insert opens a menu. */
+    /** Drawing tools and tool modes available on this bar, in their saved order. */
     val toolEntries: List<ToolbarEntry>
         get() = sections.flatMap { it.entries }.filter {
-            it.item != ToolbarItem.IMAGE && Tool.fromId(it.item.id) != null
+            it.item == ToolbarItem.WAND || it.item == ToolbarItem.RULER ||
+                (it.item != ToolbarItem.IMAGE && Tool.fromId(it.item.id) != null)
         }
 
     /**

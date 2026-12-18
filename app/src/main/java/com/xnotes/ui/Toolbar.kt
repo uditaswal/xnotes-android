@@ -116,6 +116,13 @@ fun Toolbar(
     ToolbarFrame(
         trailing = {
             if (!editor.openIsMarkdown) ActiveToolStatus(editor.tool) { editor.selectTool(Tool.PAN) }
+            if (!editor.openIsMarkdown && editor.wandEnabled && !editor.toolbarLayout.isVisible(ToolbarItem.WAND)) {
+                ActiveToolbarStatus(R.string.tool_wand, true) { editor.toggleWand() }
+            }
+            if (!editor.openIsMarkdown && editor.rulerVisible && !editor.toolbarLayout.isVisible(ToolbarItem.RULER)) {
+                ActiveToolbarStatus(R.string.tool_ruler, true) { editor.toggleRuler() }
+            }
+            if (editor.canUseHandwrittenTools) DailyHandwrittenHours(editor)
             if (editor.hasPdf || editor.canUseHandwrittenTools) PdfToolsButton(editor)
             onClosePane?.let {
                 ClosePaneButton(it)
