@@ -38,6 +38,14 @@ class HandwrittenToolsDeviceTest {
         ui.waitUntil(20_000) {
             ui.runOnIdle { original.pages.any { page -> page.items.filterIsInstance<TextItem>().any { it.text == "REVIEW" } } }
         }
+        ui.runOnIdle { editor.undo() }
+        ui.waitUntil(20_000) {
+            ui.runOnIdle { original.pages.none { page -> page.items.filterIsInstance<TextItem>().any { it.text == "REVIEW" } } }
+        }
+        ui.runOnIdle { editor.redo() }
+        ui.waitUntil(20_000) {
+            ui.runOnIdle { original.pages.any { page -> page.items.filterIsInstance<TextItem>().any { it.text == "REVIEW" } } }
+        }
         val bytes = ByteArrayOutputStream()
         editor.exportPdf(bytes)
         assertTrue(bytes.size() > 0)
