@@ -138,4 +138,48 @@ class VaultPdfWorkspaceTest {
             }
         }
     }
+    @Test
+    fun stalledOrRevokedProviderReadsLeaveNoWorkspace() {
+        val dir = temporary.newFolder()
+        vault().use { vault ->
+            val sealed = vault.lock(pdf())
+            var current = true
+            VaultPdfWorkspace(dir, { _, _ -> current }).use { workspace ->
+                val stalled = object : java.io.InputStream() {
+                    override fun read() = -1
+                    override fun read(b: ByteArray, off: Int, len: Int) = 0
+                }
+                try {
+                    workspace.open("root", 1, vault, stalled).close()
+                    fail("A stalled source was published")
+                } catch (_: Exception) {
+                }
+                val revoked = object : ByteArrayInputStream(sealed) {
+                    override fun read(b: ByteArray, off: Int, len: Int): Int =
+                        super.read(b, off, len).also { current = false }
+                }
+                try {
+                    workspace.open("root", 1, vault, revoked).close()
+                    fail("A revoked source was published")
+                } catch (_: Exception) {
+                }
+                assertFalse(dir.listFiles()!!.any { it.name.startsWith("session-") })
+            }
+        }
+    }
+
+    @Test
+    fun failedStartupInspectionReleasesTheProcessLock() {
+        val dir = temporary.newFolder()
+        val unreadable = object : File(dir.path) {
+            override fun listFiles(): Array<File>? = null
+        }
+        try {
+            VaultPdfWorkspace(unreadable, { _, _ -> true }).close()
+            fail("An uninspectable workspace was accepted")
+        } catch (_: IllegalStateException) {
+        }
+        VaultPdfWorkspace(dir, { _, _ -> true }).close()
+    }
+
 }

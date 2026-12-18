@@ -45,6 +45,13 @@ class VaultPdfDocumentDeviceTest {
                         val renderer = tab.openRenderer(source.source)
                         try {
                             assertTrue(renderer.pageCount > 0)
+                            val draft = tab.checkpoint { updated.inputStream() }
+                            try {
+                                tab.commitCheckpoint(draft) { original.inputStream() }
+                                fail("A different snapshot was committed")
+                            } catch (_: IllegalStateException) {
+                            }
+                            assertArrayEquals(original, Vault.fromKey(key).use { it.unlock(target.readBytes()) })
                             tab.save { updated.inputStream() }
                             assertArrayEquals(updated, Vault.fromKey(key).use { it.unlock(target.readBytes()) })
                             assertFalse(target.readBytes().contentEquals(updated))
