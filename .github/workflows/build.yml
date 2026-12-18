@@ -45,6 +45,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Fetch pinned offline OCR models
+        run: tools/fetch-ocr-models.sh
+
       - name: Rust tests
         working-directory: rust/xnotes-pdfkit
         run: cargo test --locked -j 2
@@ -65,9 +68,10 @@ jobs:
               echo "::error::Missing PDF engine in $flavor"
               exit 1
             }
-            for model in text-detection.rten text-recognition.rten; do
+            for model in text-detection.onnx text-recognition.onnx; do
               if ! grep -Fxq "assets/ocr/$model" "$RUNNER_TEMP/$flavor-files.txt"; then
-                echo "::warning::Missing $model in $flavor. Offline OCR will be unavailable."
+                echo "::error::Missing $model in $flavor"
+                exit 1
               fi
             done
           done

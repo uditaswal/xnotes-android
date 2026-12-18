@@ -20,7 +20,7 @@ pub struct WordOut {
 
 /// Load the detection and recognition models from their bytes, replacing any engine already held.
 pub fn load(detection: Vec<u8>, recognition: Vec<u8>) -> Result<bool, String> {
-    let engine = Ocr::from_installed_bytes("ocrs", detection, recognition).map_err(|e| e.to_string())?;
+    let engine = Ocr::from_bytes(detection, recognition).map_err(|e| e.to_string())?;
     // A panic in an earlier run poisons the lock; the engine is replaced whole, so take it anyway.
     *ENGINE.lock().unwrap_or_else(|e| e.into_inner()) = Some(engine);
     Ok(true)
@@ -89,7 +89,7 @@ mod tests {
     #[test]
     fn finds_a_known_word_on_a_scanned_page() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src/main/assets/ocr");
-        let (Ok(det), Ok(rec)) = (std::fs::read(dir.join("text-detection.rten")), std::fs::read(dir.join("text-recognition.rten"))) else {
+        let (Ok(det), Ok(rec)) = (std::fs::read(dir.join("text-detection.onnx")), std::fs::read(dir.join("text-recognition.onnx"))) else {
             eprintln!("OCR models are not in app/src/main/assets/ocr; run tools/fetch-ocr-models.sh");
             return;
         };

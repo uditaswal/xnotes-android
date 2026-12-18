@@ -43,9 +43,9 @@ class OcrLiveReachabilityTest {
 
     @Test fun modelsArePackedInBothFlavours() {
         val assets = listOf(java.io.File("src/main/assets/ocr"), java.io.File("app/src/main/assets/ocr")).first { it.parentFile.exists() }
-        // The model files are fetched by hand (tools/fetch-ocr-models.sh --from DIR); until then this check is skipped, not failed.
-        assumeTrue("OCR models not downloaded yet", listOf("text-detection.rten", "text-recognition.rten").all { java.io.File(assets, it).exists() })
-        for (name in listOf("text-detection.rten", "text-recognition.rten")) {
+        // Local builds may omit models. CI fetches and verifies them before building.
+        assumeTrue("OCR models not downloaded yet", listOf("text-detection.onnx", "text-recognition.onnx").all { java.io.File(assets, it).exists() })
+        for (name in listOf("text-detection.onnx", "text-recognition.onnx")) {
             assertTrue("$name is missing; run tools/fetch-ocr-models.sh", java.io.File(assets, name).length() > 1_000_000)
         }
     }
