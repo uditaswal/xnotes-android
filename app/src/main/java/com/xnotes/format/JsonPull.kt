@@ -11,7 +11,8 @@ internal class JsonPullException(message: String) : Exception(message)
  * straight off the zip stream: the old org.json DOM held a boxed wrapper for every
  * number, which cost a 58 MB manifest ~150 MB of heap and tens of seconds to open.
  */
-internal class JsonPull(private val reader: Reader) {
+internal class JsonPull(private val reader: Reader, internal val limits: VaultDecodeLimits? = null) {
+    private var consumedTokens = 0L
 
     enum class Token { BEGIN_OBJECT, END_OBJECT, BEGIN_ARRAY, END_ARRAY, NAME, STRING, NUMBER, BOOLEAN, NULL, END_DOCUMENT }
 
@@ -277,6 +278,11 @@ internal class JsonPull(private val reader: Reader) {
     }
 
     private fun expect(t: Token) {
+        if (limits != null) {
+            consumedTokens++
+            check(consumedTokens <= 4_000_000) { "The vault manifest contains too many tokens." }
+            if (consumedTokens % 1024L == 0L) limits.checkCurrent()
+        }
         if (peek() != t) throw JsonPullException("Expected $t but was $peeked")
         peeked = null
     }
@@ -299,6 +305,7 @@ internal class JsonPull(private val reader: Reader) {
     }
 
     private fun push(isObject: Boolean) {
+        check(limits == null || depth < 64) { "The vault manifest is nested too deeply." }
         if (depth == stack.size) {
             stack = stack.copyOf(depth * 2)
             had = had.copyOf(depth * 2)
@@ -367,6 +374,9 @@ internal class JsonPull(private val reader: Reader) {
                 if (c == '"' || c == '\\') break
                 i++
             }
+            check(limits == null || i - pos <= 4 * 1024 * 1024 - sb.length) {
+                "The vault manifest contains an oversized string."
+            }
             sb.append(buf, pos, i - pos)
             pos = i
             if (pos < limit) {
@@ -375,6 +385,7 @@ internal class JsonPull(private val reader: Reader) {
                     return sb.toString()
                 }
                 pos++
+                check(limits == null || sb.length < 4 * 1024 * 1024) { "The vault manifest contains an oversized string." }
                 sb.append(readEscape())
             } else if (!ensure()) {
                 throw JsonPullException("Unterminated string")
@@ -413,6 +424,7 @@ internal class JsonPull(private val reader: Reader) {
         while (true) {
             var i = pos
             while (i < limit && isNumberChar(buf[i])) i++
+            check(limits == null || i - pos <= 1024 - sb.length) { "The vault manifest contains an oversized number." }
             sb.append(buf, pos, i - pos)
             pos = i
             if (i < limit || !ensure()) break
