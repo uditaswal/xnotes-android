@@ -3444,8 +3444,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Apply edited preferences live and persist (used by the Preferences dialog). */
     fun applyPreferences(p: Preferences) {
         val marginChanged = p.sideMargin != settings.prefs.sideMargin
+        val sidebarChanged = p.editorSidebarTabs != settings.prefs.editorSidebarTabs
         settings = settings.copy(prefs = p)
         for (editor in listOfNotNull(this, sibling)) {
+            if (sidebarChanged) {
+                if (editor !== this) editor.settings = editor.settings.copy(prefs = p)
+                if (editor.sidePanelTab != SidePanelTab.SEARCH) editor.sidePanelTab = shownTabs(editor).first()
+            }
             editor.fullscreen = p.startFullscreen ?: !editor.deviceHasDisplayCutout
             editor.applyPagePrefsToState(p)
             editor.republishFlow(invalidate = true)
@@ -10544,7 +10549,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     fun toggleSidebar() {
-        if (!sidebarVisible) sidePanelTab = SidePanelTab.PAGES
+        if (!sidebarVisible) sidePanelTab = shownTabs(this).first()
         sidebarVisible = !sidebarVisible
     }
 
