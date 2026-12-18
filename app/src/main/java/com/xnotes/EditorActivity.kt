@@ -479,11 +479,15 @@ private fun EditorScreen(
     val createLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
-        uri?.let {
-            runCatching { resolver.takePersistableUriPermission(it, rwFlags) }
-            val name = displayNameOf(resolver, it)
-            // Off the main thread; the action waiting on the save runs only once the note has landed.
-            savePane.saveAs(it.toString(), name) { ok ->
+        val doc = saveAsDocument
+        saveAsDocument = null
+        if (uri == null || savePane.state.document !== doc) {
+            pendingAfterSave = null
+        } else {
+            runCatching { resolver.takePersistableUriPermission(uri, rwFlags) }
+            val name = displayNameOf(resolver, uri)
+            // The action waiting on the save runs only once the note has landed.
+            savePane.saveAs(uri.toString(), name) { ok ->
                 val p = pendingAfterSave
                 pendingAfterSave = null
                 if (ok) p?.invoke()
@@ -785,8 +789,10 @@ private fun EditorScreen(
                     } else pendingAfterSave = null
                 }
             }
-            target.openIsMarkdown -> createLauncher.launch("${target.title}.md")
-            else -> createLauncher.launch("${target.title}.xnote")
+            else -> {
+                saveAsDocument = target.state.document
+                createLauncher.launch("${target.title}.${if (target.openIsMarkdown) "md" else "xnote"}")
+            }
         }
     }
 

@@ -14,6 +14,8 @@ class HandwrittenToolsReachabilityTest {
         assertTrue(Reachability.mentions("Editor.kt", "if (!canUsePageMarks || readOnly || labels.isEmpty())"))
         assertTrue(Reachability.mentions("Editor.kt", "if (!canUsePageMarks || readOnly) return false"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "launchSaveAs(pane, asPdf = false)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "if (uri == null || savePane.state.document !== doc)"))
+        assertTrue(Reachability.mentions("EditorActivity.kt", "saveAsDocument = target.state.document"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "exportCompressedHandwrittenPdf(context, from, preset, out, progress, cancelled)"))
     }
 }
