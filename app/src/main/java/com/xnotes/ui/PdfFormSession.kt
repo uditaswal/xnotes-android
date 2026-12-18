@@ -99,7 +99,7 @@ internal class PdfFormSession(private val editor: Editor) {
     var profile by mutableStateOf(FormProfile())
         private set
 
-    private fun enabled(): Boolean = PdfForms.available && !editor.readOnly && !VaultPdfOwners.contains(editor.state.document)
+    private fun enabled(): Boolean = PdfForms.available && !editor.readOnly
 
     private fun string(id: Int, vararg args: Any): String = editor.appContext.getString(id, *args)
 

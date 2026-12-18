@@ -28,9 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal fun vaultCanLock(entry: BrowseEntry): Boolean =
-    entry.isDir || DocumentKind.ofName(entry.name)?.let {
-        it != DocumentKind.PDF || com.xnotes.platform.VaultPdfProtection.explorerEnabled()
-    } == true
+    entry.isDir || DocumentKind.ofName(entry.name)?.let { it != DocumentKind.PDF } == true
 
 private val vaultEntryWrites = Mutex()
 
@@ -69,7 +67,6 @@ internal fun lockEntries(
             return@launch
         }
         var inherited = false
-        val generation = VaultSession.ticket()
         var plainPdf = false
         val changed = withContext(Dispatchers.IO) {
             vaultEntryWrites.withLock {
@@ -78,18 +75,7 @@ internal fun lockEntries(
                     val supported = entries.filter(::vaultCanLock)
                     val sidecars = com.xnotes.platform.CommentSidecarStore(context, editor.markdownNotes)
                     fun rewriteWithComments(entry: BrowseEntry, seal: Boolean): Boolean {
-                        fun change(protect: Boolean): Boolean {
-                            if (DocumentKind.ofName(entry.name) == DocumentKind.PDF) {
-                                if (!com.xnotes.platform.VaultPdfProtection.explorerEnabled()) return false
-                                return runCatching {
-                                    com.xnotes.platform.VaultPdfProtection.change(
-                                        context, entry.documentUri, protect, generation,
-                                    ) { true }
-                                    true
-                                }.getOrDefault(false)
-                            }
-                            return editor.rewriteNoteLock(entry.documentUri, vault, protect)
-                        }
+                        fun change(protect: Boolean) = editor.rewriteNoteLock(entry.documentUri, vault, protect)
                         return if (DocumentKind.ofName(entry.name) == DocumentKind.MARKDOWN)
                             sidecars.changeProtection(entry.documentUri, vault, seal, ::change)
                         else change(seal)
@@ -155,15 +141,14 @@ internal fun lockEntries(
 
 @Composable
 internal fun vaultEntryLocked(editor: Editor, entry: BrowseEntry): Boolean? {
-    if (!vaultCanLock(entry) && DocumentKind.ofName(entry.name) != DocumentKind.PDF) return false
+    if (!vaultCanLock(entry)) return false
     val context = LocalContext.current
     val root = editor.browseRoot
     return key(root, entry.documentUri, entry.modified, editor.treeVersion) {
         val sealed by produceState<Boolean?>(null) {
             value = withContext(Dispatchers.IO) {
                 if (entry.isDir) root != null && VaultFiles.folderOrAncestorLocked(context, root, editor.browseDocId(entry.documentUri))
-                else VaultFiles.isLocked(context, entry.documentUri) ||
-                    DocumentKind.ofName(entry.name) == DocumentKind.PDF && !VaultFiles.plainPdfAllowed(context, entry.documentUri)
+                else VaultFiles.isLocked(context, entry.documentUri)
             }
         }
         sealed
@@ -172,7 +157,7 @@ internal fun vaultEntryLocked(editor: Editor, entry: BrowseEntry): Boolean? {
 
 @Composable
 internal fun VaultBadge(editor: Editor, entry: BrowseEntry, modifier: Modifier = Modifier) {
-    if (!vaultCanLock(entry) || vaultEntryLocked(editor, entry) != true) return
+    if (vaultEntryLocked(editor, entry) != true) return
     val root by VaultSession.unlockedRoot.collectAsState()
     val open = root != null && root == VaultFiles.treeOf(Uri.parse(entry.documentUri))
     Icon(
@@ -186,9 +171,6 @@ internal fun VaultBadge(editor: Editor, entry: BrowseEntry, modifier: Modifier =
 
 @Composable
 internal fun VaultEntryMenu(editor: Editor, entry: BrowseEntry, onDismiss: () -> Unit) {
-    if (!entry.isDir && DocumentKind.ofName(entry.name) == DocumentKind.PDF) {
-        VaultPdfRecoveryMenu(editor, entry, onDismiss)
-    }
     if (!vaultCanLock(entry)) {
         // A PDF is protected with its own password; point there instead of leaving Lock out silently.
         if (DocumentKind.ofName(entry.name) == DocumentKind.PDF) {

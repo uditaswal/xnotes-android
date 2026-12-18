@@ -231,17 +231,17 @@ internal class NoteSearchIndex(context: Context) :
      * at most every [SCRUB_INTERVAL_MS]; a seal, a removal or a library scan merges at once.
      * Not on the UI thread.
      */
-    fun scrub(now: Boolean, force: Boolean = false) {
-        if (!force && !scrubPending && !vacuumPending) return
+    fun scrub(now: Boolean) {
+        if (!scrubPending && !vacuumPending) return
         val time = SystemClock.elapsedRealtime()
         if (!now && !vacuumPending && time - lastScrub < SCRUB_INTERVAL_MS) return
         lastScrub = time
+        scrubPending = false
         val db = writableDatabase
         db.execSQL("INSERT INTO pages(pages) VALUES('optimize')")
-        scrubPending = false
         if (vacuumPending) {
-            db.execSQL("VACUUM")
             vacuumPending = false
+            db.execSQL("VACUUM")
         }
     }
 

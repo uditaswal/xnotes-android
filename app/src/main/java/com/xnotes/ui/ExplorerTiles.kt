@@ -217,10 +217,8 @@ internal fun EntryThumb(editor: Editor, entry: BrowseEntry, shape: ThumbShape, m
 /** The top of [entry]'s first page as a square, or with [whole] the page entire; seeded from memory, null until loaded. */
 @Composable
 internal fun rememberThumb(editor: Editor, entry: BrowseEntry, whole: Boolean): ImageBitmap? {
-    val conversionVersion by com.xnotes.platform.VaultPdfConsumers.changes.collectAsState()
-    if (com.xnotes.platform.VaultPdfConsumers.isConverting(entry.documentUri)) return null
     if (vaultEntryLocked(editor, entry) != false) return null
-    return key(editor, editor.thumbnailVersion, editor.treeVersion, conversionVersion) {
+    return key(editor, editor.thumbnailVersion, editor.treeVersion) {
         val thumb by produceState<ImageBitmap?>(
             if (whole) editor.cachedPageThumb(entry.documentUri, entry.name, entry.modified) else editor.cachedNoteTile(entry.documentUri, entry.name, entry.modified),
             entry.documentUri, entry.modified, whole,

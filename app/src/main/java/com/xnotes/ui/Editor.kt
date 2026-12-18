@@ -471,8 +471,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The temp PDF file backing the currently open document, tracked so it's deleted when the note
      *  is swapped out (transient docs used for export/thumbnails manage their own files locally). */
     private var openPdfTemp: java.io.File? = null
-    private var openVaultPdfOwner: Document? = null
-    private var openPdfConsumerOwner: Document? = null
 
     val state = CanvasState(
         blankDocument().also { stampNewNoteDefaults(it) },
@@ -1059,7 +1057,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         if (canvasAutosaveUri == null) return
         canvasDebounceJob?.cancel()
         canvasDebounceJob = autosaveScope.launch {
-            kotlinx.coroutines.delay(if (VaultPdfOwners.contains(state.document)) 0L else 1200L) // Vault writes begin as soon as possible.
+            kotlinx.coroutines.delay(1200L) // debounce: write after a short idle
             canvasWriteJob?.join() // wait out a write already going out rather than racing it
             val uri = canvasAutosaveUri ?: return@launch // as in [scheduleAutosave]
             val canvas = infiniteOrNull ?: return@launch
@@ -1543,7 +1541,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Copies the text the menu's markup marks, as it was when marked. */
     fun copyMarkupText() {
-        if (VaultPdfOwners.contains(state.document)) return
         val menu = markupMenu ?: return
         markupMenu = null
         com.xnotes.platform.SystemClipboard.putText(appContext, appContext.getString(R.string.copy), menu.markup.text, mayShowPrivate)
@@ -1644,7 +1641,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Copies the PDF text selection, raw: the PDF's own order, line breaks and hyphens. */
     fun copyPdfText() {
-        if (VaultPdfOwners.contains(state.document)) return
         withPdfSelectionText { text ->
             com.xnotes.platform.SystemClipboard.putText(appContext, "xnotes text", text, mayShowPrivate)
         }
@@ -1666,7 +1662,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Hands the PDF text selection to [app] read-only, as a read-only text field would. */
     fun processPdfText(app: android.content.ComponentName) {
-        if (VaultPdfOwners.contains(state.document)) return
         withPdfSelectionText { text ->
             val intent = android.content.Intent(android.content.Intent.ACTION_PROCESS_TEXT)
                 .setType("text/plain")
@@ -2010,7 +2005,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Start recording in this pane, on the canvas when one is open; the microphone is already granted. */
     fun startRecording() {
-        if (VaultPdfOwners.contains(state.document)) return
         if (canvasOpen) AudioRecording.start(infinite) else AudioRecording.start(this)
     }
 
@@ -2175,8 +2169,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     override val hasClipboardItems: Boolean get() = controller.hasClipboardItems()
     override val clipboardHasImage: Boolean get() = com.xnotes.platform.SystemClipboard.hasImage(appContext)
 
-    override fun copySelection() { if (!VaultPdfOwners.contains(state.document)) controller.copySelection() }
-    override fun cutSelection() { if (!VaultPdfOwners.contains(state.document)) controller.cutSelection() }
+    override fun copySelection() = controller.copySelection()
+    override fun cutSelection() = controller.cutSelection()
     override fun duplicateSelection() = controller.duplicateSelection()
     override fun lockSelection() = controller.lockSelection()
     override fun unlockItem(item: com.xnotes.core.model.CanvasItem) = controller.unlockItem(item)
@@ -2186,7 +2180,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Render the screenshot tool's capture rectangle to a PNG and put it on the system clipboard. */
     fun copyScreenshotAsImage() {
-        if (VaultPdfOwners.contains(state.document)) return
         val rect = controller.screenshotRect ?: return
         val bmp = renderRegionBitmap(rect)
         val ok = bmp != null && com.xnotes.platform.SystemClipboard.putImage(appContext, bmp, "xnotes capture")
@@ -2201,10 +2194,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val bmp = renderRegionBitmap(rect)
         val file = bmp?.let { b ->
             runCatching {
-                withDocumentAssets(state.document) { dir ->
-                    java.io.File.createTempFile("img", ".png", dir).also { f ->
-                        java.io.FileOutputStream(f).use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-                    }
+                java.io.File.createTempFile("img", ".png", imageDir).also { f ->
+                    java.io.FileOutputStream(f).use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                 }
             }.getOrNull()
         }
@@ -2277,7 +2268,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     override fun finishCrop(part: Rect?) {
-        if (VaultPdfOwners.contains(state.document)) { cropping = null; cropFrame = null; return }
         val item = cropping ?: return
         cropping = null
         cropFrame = null
@@ -2302,14 +2292,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     override fun copySelectionAsImage() {
-        if (VaultPdfOwners.contains(state.document)) return
         val bmp = renderSelectionBitmap()
         val ok = bmp != null && com.xnotes.platform.SystemClipboard.putImage(appContext, bmp, "xnotes selection")
         message = appContext.getString(if (ok) R.string.image_copied else R.string.err_copy_image)
     }
 
     override fun selectionImageForShare(): java.io.File? {
-        if (VaultPdfOwners.contains(state.document)) return null
         val file = renderSelectionBitmap()?.let { com.xnotes.platform.ShareFiles.png(appContext, it, state.document.title) }
         if (file == null) message = appContext.getString(R.string.err_share_image)
         return file
@@ -2418,7 +2406,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** The note's PDF file and the PDF page that note page [notePage] shows, null for a page of no PDF. */
     fun pdfEditTarget(notePage: Int): Pair<java.io.File, Int>? {
-        if (VaultPdfOwners.contains(state.document)) return null
         val doc = state.document
         return doc.pdfFile?.let { file -> doc.pages.getOrNull(notePage)?.pdfPage?.let { file to it } }
     }
@@ -2426,7 +2413,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Replace the revision the PDF editor opened. IO, with [pdfReplaced] following on the main thread. */
     internal fun writeEditedPdf(file: java.io.File, expected: PdfFileStamp, bytes: ByteArray): Boolean =
         runCatching {
-            check(!VaultPdfOwners.contains(state.document))
             val staged = java.io.File.createTempFile("pdf-edit-", ".pdf", file.parentFile)
             try {
                 staged.writeBytes(bytes)
@@ -2438,7 +2424,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Adopt a redacted source at a new path, beyond the reach of old PDF undo commands. Main thread. */
     internal fun adoptRedactedPdf(doc: Document, file: java.io.File, expected: PdfFileStamp, redacted: java.io.File): Boolean {
-        if (VaultPdfOwners.contains(doc)) return false
         if (state.document !== doc || doc.pdfFile != file || PdfFileStamp.of(file) != expected) return false
         doc.pdfRedaction = PdfRedaction()
         doc.pdfFile = redacted
@@ -2456,24 +2441,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         view.requestRender()
     }
 
-    /** Stop native work and discard cached PDF content after a vault generation is revoked. */
-    internal fun suspendRevokedVaultPdf() {
-        if (!VaultPdfOwners.revoked(state.document)) return
-        pdfSource?.close()
-        pdfSource = null
-        hasPdf = false
-        pdfText.clear()
-        closeSearchSession()
-        state.invalidateAllCaches()
-        view.requestRender()
-    }
-
     private fun rebuildPdfSource(opened: Boolean = true) {
         pdfText.clear()
         // Opening never waits, and queued first it runs before the old document's close.
         val old = pdfSource
-        pdfSource = if (VaultPdfOwners.contains(state.document)) runCatching { VaultPdfOwners.renderer(state.document) }.getOrNull()
-        else state.document.pdfFile?.let { com.xnotes.platform.PdfSource.open(it) }
+        pdfSource = state.document.pdfFile?.let { com.xnotes.platform.PdfSource.open(it) }
         old?.close()
         hasPdf = pdfSource != null
         // Asked for again: it rests on a note without a PDF, and wakes on the next one with a PDF.
@@ -2546,21 +2518,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // The outgoing note's flush is still streaming this file into its bundle, so the delete waits
         // that write out rather than pulling the source out from under it.
         val pending = noteWriteJob
-        val previousConsumer = openPdfConsumerOwner
-        val nextConsumer = doc.takeIf(VaultPdfEditorConsumers::contains)
-        if (previousConsumer != null && previousConsumer !== nextConsumer) {
-            autosaveScope.launch { pending?.join(); VaultPdfEditorConsumers.release(previousConsumer) }
-        }
-        openPdfConsumerOwner = nextConsumer
-        val previousVault = openVaultPdfOwner
-        val nextVault = doc.takeIf(VaultPdfOwners::contains)
-        if (previousVault != null && previousVault !== nextVault) {
-            autosaveScope.launch { pending?.join(); VaultPdfOwners.release(previousVault) }
-        }
         openPdfTemp?.let { old ->
-            if (old != keep && previousVault == null) autosaveScope.launch { pending?.join(); old.delete() }
+            if (old != keep) autosaveScope.launch { pending?.join(); old.delete() }
         }
-        openVaultPdfOwner = nextVault
         openPdfTemp = keep
     }
 
@@ -2952,7 +2912,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun importFlowImage(request: FlowImageRequest, open: () -> InputStream?) {
-        if (VaultPdfOwners.contains(state.document)) return
         autosaveScope.launch {
             val image = withContext(Dispatchers.IO) {
                 com.xnotes.platform.readFlowImage(imageDir, imageCodec, open = open)
@@ -2964,19 +2923,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 flowText.requestIme()
             } else {
                 image.source.file.delete()
-            }
-        }
-    }
-
-    /** Vault assets stay with the document and are removed when its last lease closes. */
-    private fun <T> withDocumentAssets(doc: Document, block: (java.io.File) -> T): T {
-        if (!VaultPdfOwners.contains(doc)) return block(imageDir)
-        val vault = checkNotNull(VaultPdfOwners.retain(doc))
-        return vault.use {
-            it.retainSource().use { source ->
-                val result = block(source.assets)
-                check(it.isAvailable()) { "The vault is locked." }
-                result
             }
         }
     }
@@ -3003,9 +2949,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             return
         }
         val file = runCatching {
-            withDocumentAssets(state.document) { dir ->
-                java.io.File.createTempFile("img", null, dir).apply { writeBytes(bytes) }
-            }
+            java.io.File.createTempFile("img", null, imageDir).apply { writeBytes(bytes) }
         }.getOrNull()
         val size = file?.let { imageCodec.probeFile(it.path) }
         if (file == null || size == null || size.width <= 0 || size.height <= 0) {
@@ -3051,7 +2995,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * The file is copied and checked off the main thread, and its waveform is read after it lands.
      */
     fun attachAudio(uri: android.net.Uri) {
-        if (VaultPdfOwners.contains(state.document)) return
         if (openIsMarkdown) {
             attachMarkdownFile(uri)
             return
@@ -3123,7 +3066,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Save an encoded image into the on-disk sticker library (validated by a probe decode). */
     fun addSticker(bytes: ByteArray) {
-        if (VaultPdfOwners.contains(state.document)) return
         val file = runCatching {
             java.io.File.createTempFile("stamp-${System.currentTimeMillis()}-", null, stickerDir)
                 .apply { writeBytes(bytes) }
@@ -3225,7 +3167,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
     ) {
-        checkOrdinaryPdfSource(state.document)
         // A private PdfSource, not the live [pdfSource], which a note switch mid-export would
         // close. A plain note has no PDF and renders identically.
         val doc = state.document.let {
@@ -3596,14 +3537,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun retire() {
         secondary?.retire()
         com.xnotes.platform.PdfExports.forget(pdfReplaced)
-        val vaultDocs = listOfNotNull(openVaultPdfOwner) + tabsOrNull?.parkedVaultDocuments().orEmpty()
-        if (vaultDocs.isNotEmpty()) {
-            val renderer = pdfSource.takeIf { openVaultPdfOwner != null }
-            background.invokeOnCompletion {
-                renderer?.close()
-                vaultDocs.forEach(VaultPdfOwners::release)
-            }
-        }
         RetiredEditors.inProcess.add(background)
     }
 
@@ -3624,7 +3557,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      *  reopens this note where the user left off, unsaved edits included. */
     private fun saveSession() {
         if (!sessionLoaded) return // don't overwrite the saved note before restore has applied
-        if (!noteOpen || canvasOpen || VaultPdfOwners.contains(state.document) || PdfPasswordSessions[state.document]?.protection != null) {
+        if (!noteOpen || canvasOpen || PdfPasswordSessions[state.document]?.protection != null) {
             session.clear()
             return
         }
@@ -3839,9 +3772,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** Stamp the saved new-note defaults (page style + flow config) onto a fresh [doc]. */
-    private fun stampNewNoteDefaults(doc: Document, assets: java.io.File = imageDir): Document {
+    private fun stampNewNoteDefaults(doc: Document): Document {
         doc.style = settings.newNoteStyle
-        TemplateLibrary.embed(doc, doc.style.template, assets)
+        TemplateLibrary.embed(doc, doc.style.template, imageDir)
         // A default whose template left the library falls back to the built-in ruling.
         doc.style.template?.let { key ->
             if (key != PageTemplates.NONE && !PageTemplates.isBuiltIn(key) && key !in doc.templates && key !in doc.templatePackages) {
@@ -3856,7 +3789,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     fun setDocumentStyle(style: PageStyle, pages: Map<Page, PageStyle> = emptyMap()) {
         val prev = state.document.style
         if (prev == style && pages.isEmpty()) return
-        withDocumentAssets(state.document) { TemplateLibrary.embed(state.document, style.template, it) }
+        TemplateLibrary.embed(state.document, style.template, imageDir)
         state.document.style = style
         if (openIsMarkdown && prev != style) {
             state.document.markdownPaperEdited = true
@@ -3895,7 +3828,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val page = currentPage ?: return
         val prev = page.style
         if (prev == style) return
-        withDocumentAssets(state.document) { TemplateLibrary.embed(state.document, style.template, it) }
+        TemplateLibrary.embed(state.document, style.template, imageDir)
         page.style = style
         applyStyleChange(prev, style, listOf(page))
     }
@@ -4001,9 +3934,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         dirty = state.document.dirty
         title = state.document.title
         contentVersion++
-        if (state.document.dirty && VaultPdfOwners.contains(state.document)) {
-            VaultEditorJournals.changed(state.document, codec)
-        }
         AudioPlayback.closeIfGone(this)
         refreshView()
         refreshSearch()
@@ -4367,7 +4297,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * reorder keeps it; dropped wholesale when [contentVersion] moves (see [cachedPageThumbnail]).
      */
     suspend fun pageThumbnail(page: Page, widthPx: Int): ImageBitmap? {
-        val generation = currentThumbnailGeneration()
+        val generation = thumbnailGeneration
         val version = contentVersion
         cachedPageThumbnail(page)?.let { return it }
         return withContext(Dispatchers.Default) {
@@ -4463,23 +4393,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         openAsyncNote(uri, name)
     }
 
-    /** Opens a selected authenticated editor snapshot after explicit recovery confirmation. */
-    internal fun recoverVaultEditor(snapshot: com.xnotes.platform.VaultPdfEditorSnapshot, generation: Long, name: String) {
-        if (VaultPdfOwners.isOpen(snapshot.source.uri)) {
-            message = appContext.getString(R.string.vault_pdf_editor_already_open)
-            return
-        }
-        autosaveScope.launch {
-            openFrom(snapshot.source.uri, name, unsaved = true, editorSnapshot = snapshot) {
-                VaultPdfReader.restore(appContext, snapshot, generation) { input, pdf, images ->
-                    codec.readVault(input, pdf, images, isCurrent = {
-                        com.xnotes.platform.VaultSession.isCurrent(snapshot.source.root, generation)
-                    })
-                }
-            }
-        }
-    }
-
     private suspend fun openAsyncNote(uri: String, name: String?) =
         openFrom(uri, name, askPdfPassword = true) { timing -> readStoredNote(uri, name, timing, ask = true) }
 
@@ -4492,7 +4405,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         name: String?,
         unsaved: Boolean = false,
         askPdfPassword: Boolean = false,
-        editorSnapshot: com.xnotes.platform.VaultPdfEditorSnapshot? = null,
         read: (com.xnotes.format.DocumentCodec.ReadTiming) -> Document?,
     ) {
         if (opening) return
@@ -4502,30 +4414,22 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         var readMs = -1L
         var opened = false
         var holding: String? = null
-        var consumer: java.io.Closeable? = null
-        var pendingConsumer: Document? = null
-        val pendingVault = java.util.concurrent.atomic.AtomicReference<Document?>(null)
         try {
             val readStart = System.nanoTime()
             var fileBytes = -1L
             val timing = com.xnotes.format.DocumentCodec.ReadTiming()
-            val displayName = name ?: withContext(Dispatchers.IO) { queryDisplayName(android.net.Uri.parse(uri)) }
-            val pdf = DocumentKind.ofName(displayName.orEmpty()) == DocumentKind.PDF
+            val pdf = DocumentKind.ofName(name.orEmpty()) == DocumentKind.PDF
             // On screen from here: an export of this file that is running is dropped, and none starts.
-            if (pdf) {
-                consumer = com.xnotes.platform.VaultPdfConsumers.acquire(uri)
-                com.xnotes.platform.PdfExports.hold(uri)
-            }
+            if (pdf) com.xnotes.platform.PdfExports.hold(uri)
             opened = false
             holding = uri.takeIf { pdf }
             withContext(Dispatchers.IO) { fileBytes = fileSizeOf(uri) }
             val doc = try {
                 withContext(Dispatchers.IO) {
                     read(timing)?.also {
-                        if (VaultPdfOwners.contains(it)) pendingVault.set(it)
-                        else it.created = settleCreated(uri, it.created)
-                        // Vault PDFs never enter the ordinary export queue.
-                        if (pdf && !VaultPdfOwners.contains(it) && pagesBehind(uri)) com.xnotes.platform.PdfExports.stale(uri, name.orEmpty())
+                        it.created = settleCreated(uri, it.created)
+                        // Pages already behind their note are drawn when this session closes.
+                        if (pdf && pagesBehind(uri)) com.xnotes.platform.PdfExports.stale(uri, name.orEmpty())
                     }
                 }
             } catch (e: PdfUnreadable) {
@@ -4543,37 +4447,19 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                     " + assets ${timing.assetsMs} + compact ${timing.compactMs}, $fileBytes bytes",
             )
             if (doc == null) { message = appContext.getString(R.string.err_open_that_note); return }
-            if (openCancelled.get()) {
-                if (VaultPdfOwners.contains(doc)) VaultPdfOwners.release(doc)
-                else {
-                    doc.pdfFile?.delete()
-                    deleteImageTemps(doc)
-                }
-                return
-            } // tapped Cancel mid-read; stay put
-            if (VaultPdfOwners.revoked(doc)) throw NoteLocked(uri)
+            if (openCancelled.get()) { doc.pdfFile?.delete(); deleteImageTemps(doc); return } // tapped Cancel mid-read; stay put
             doc.path = uri
             doc.displayName = name ?: doc.displayName
             doc.dirty = false
-            if (!VaultPdfOwners.contains(doc)) consumer?.let {
-                VaultPdfEditorConsumers.attach(doc, it)
-                pendingConsumer = doc
-                consumer = null
-            }
-            if (VaultPdfOwners.contains(doc) && pdf) com.xnotes.platform.PdfExports.release(uri)
             replaceDocument(doc)
-            pendingConsumer = null
-            pendingVault.set(null) // the editor now owns the handle
-            if (editorSnapshot != null) VaultEditorJournals.seed(doc, editorSnapshot)
             if (doc.markdownSource != null) selectTool(Tool.TEXT)
             state.openFileBytes = fileBytes
             state.lastSaveBytes = fileBytes // the on-disk size, until the first autosave rewrites it
-            if (VaultPdfOwners.contains(doc)) autosaveUri = uri
-            else bindAutosaveOffMain(uri, refresh = true)
+            bindAutosaveOffMain(uri, refresh = true) // resume autosaving if this note lives in the granted folder
             noteOpen = true // push the editor on top of backstage (only on a successful open)
             nowShowing()
             opened = true
-            if (!VaultPdfOwners.contains(doc)) rememberOpened(uri, name)
+            rememberOpened(uri, name)
             if (unsaved) {
                 state.document.dirty = true
                 refreshContent() // which starts the save, for a note that autosaves
@@ -4604,10 +4490,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             state.lastOpenReadMs = readMs
             state.lastOpenTotalMs = (System.nanoTime() - t0) / 1_000_000
             opening = false
-            // Cancellation can discard the result of the IO context before it reaches the UI.
-            pendingVault.getAndSet(null)?.let(VaultPdfOwners::release)
-            consumer?.close()
-            pendingConsumer?.let(VaultPdfEditorConsumers::release)
             // An open that did not put the note on screen lets its file go again.
             if (!opened) holding?.let { com.xnotes.platform.PdfExports.release(it) }
         }
@@ -4652,37 +4534,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
     }
 
-    /**
-     * Finish pending vault PDF saves before an explicit lock. A failed save keeps
-     * the session open so the user can retry or recover its encrypted checkpoint.
-     */
-    internal suspend fun saveVaultPdfsBeforeLock(): Boolean {
-        val panes = listOfNotNull(this, secondary)
-        panes.forEach { it.awaitNoteWrite() }
-        for (pane in panes) {
-            if (!VaultPdfOwners.contains(pane.state.document)) continue
-            pane.commitText()
-            pane.flowText.endSession()
-            val doc = pane.state.document
-            pane.awaitNoteWrite()
-            if (pane.state.document !== doc || !VaultPdfOwners.contains(doc)) return false
-            if (doc.dirty) {
-                pane.flushAutosave()
-                pane.awaitNoteWrite()
-            }
-            if (pane.state.document !== doc || doc.dirty || VaultPdfOwners.revoked(doc)) return false
-        }
-        val parked = app.tabsOrNull?.parkedVaultDocuments().orEmpty()
-        for (doc in parked) {
-            if (!doc.dirty) continue
-            val result = kotlinx.coroutines.CompletableDeferred<Boolean>()
-            saveParkedVaultDocument(doc) { result.complete(it) }
-            if (!result.await()) return false
-        }
-        return panes.none { VaultPdfOwners.contains(it.state.document) && (it.state.document.dirty || it.writingNote) } &&
-            parked.none { it.dirty }
-    }
-
     /** Wait for a scheduled write even if its note has been set aside. Main thread. */
     internal suspend fun awaitNoteWrite() {
         do {
@@ -4694,7 +4545,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Save the identified open PDF before reading its provider copy. The result checks the same
      * revision again just before it is handed off. Main thread. */
     internal suspend fun preparePdfHandoff(uri: String, doc: Document): (() -> Boolean)? {
-        if (VaultPdfOwners.contains(doc)) return null
         fun isCurrent() = noteOpen && openIsPdf && state.document === doc &&
             currentUri?.let { isSameDocument(it, uri) } == true
 
@@ -4788,33 +4638,23 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
         }
         // Under the file's lock, so a read never meets an export being copied over the file.
-        return com.xnotes.platform.VaultPdfConsumers.acquire(uri).use {
-            com.xnotes.platform.PdfExports.locked(uri) {
-                if (pdfNeedsRecovery(uri)) throw PdfUnreadable(null)
-                // Vault PDFs require a scoped source and a dedicated editor transaction.
-                // Keep the ordinary reader closed until that lifecycle is installed.
-                when (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri)) {
-                    true -> {
-                        if (com.xnotes.platform.VaultSession.get(com.xnotes.platform.VaultFiles.treeOf(u)) == null) throw NoteLocked(uri)
-                        if (!ask || !VaultPdfReader.editorReady()) throw PdfUnreadable(null)
-                        return@locked VaultPdfReader.read(
-                            appContext, uri,
-                            decode = { input, assets, current -> codec.readVault(input, assets, assets, timing, current) },
-                            prepareNew = { doc, assets -> stampNewNoteDefaults(doc, assets) },
-                        )
-                    }
-                    null -> throw PdfUnreadable(null)
-                    false -> if (!com.xnotes.platform.VaultFiles.plainPdfAllowed(appContext, uri)) {
-                        throw LegacyPdfInLockedFolder()
-                    }
+        return com.xnotes.platform.PdfExports.locked(uri) {
+            when (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri)) {
+                true -> {
+                    if (com.xnotes.platform.VaultSession.get(com.xnotes.platform.VaultFiles.treeOf(u)) == null) throw NoteLocked(uri)
+                    throw PdfUnreadable(null)
                 }
-                // Another app's bytes after ours. An open asks which to keep; a tile or an export takes ours.
-                if (ask && inspectPdf(uri) is XnotesPdf.Inspection.Appended) throw PdfChangedElsewhere(null)
-                withNoteInside(u) { note ->
-                    val input = java.io.BufferedInputStream(java.nio.channels.Channels.newInputStream(note), 64 * 1024)
-                    codec.read(input, pdfDir, imageDir, timing)
-                } ?: pagesOfPdf(u, ask)
+                null -> throw PdfUnreadable(null)
+                false -> if (!com.xnotes.platform.VaultFiles.plainPdfAllowed(appContext, uri)) {
+                    throw LegacyPdfInLockedFolder()
+                }
             }
+            // Another app's bytes after ours. An open asks which to keep; a tile or an export takes ours.
+            if (ask && inspectPdf(uri) is XnotesPdf.Inspection.Appended) throw PdfChangedElsewhere(null)
+            withNoteInside(u) { note ->
+                val input = java.io.BufferedInputStream(java.nio.channels.Channels.newInputStream(note), 64 * 1024)
+                codec.read(input, pdfDir, imageDir, timing)
+            } ?: pagesOfPdf(u, ask)
         }
     }
 
@@ -5059,7 +4899,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * go on to an action that drops the document.
      */
     fun saveAs(uri: String, name: String?, onDone: (Boolean) -> Unit) {
-        if (VaultPdfOwners.contains(state.document)) { onDone(false); return }
         noteDebounceJob?.cancel()
         val doc = state.document
         val snapshot = doc.snapshot() // main thread: its own page lists over the live items
@@ -5072,7 +4911,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching {
                     synchronized(saveLock) {
-                        checkOrdinaryPdfSource(snapshot)
                         val tmp = java.io.File.createTempFile("saveas", ".tmp", saveTmpDir)
                         try {
                             val markdown = if (snapshot.markdownSource != null) requireNotNull(markdownText(snapshot)) else null
@@ -5125,22 +4963,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun saveToThenChosen(uri: String, onDone: (Boolean) -> Unit) {
-        if (VaultPdfOwners.contains(state.document)) {
-            val doc = state.document
-            val vault = runCatching { VaultPdfOwners.retain(doc) }.getOrNull()
-            val allowed = vault?.use { it.uri == uri && it.isAvailable() } == true
-            if (!allowed) { onDone(false); return }
-            noteDebounceJob?.cancel()
-            val startNs = System.nanoTime()
-            val snapshot = doc.snapshot()
-            state.lastSaveSnapshotMs = msSince(startNs)
-            savingNote = true
-            startNoteWrite(uri, snapshot, doc.displayName ?: doc.title, startNs) {
-                savingNote = false
-                onDone(state.autosaveStatus == "done")
-            }
-            return
-        }
         noteDebounceJob?.cancel() // this write supersedes a pending debounce
         val doc = state.document
         val startNs = System.nanoTime()
@@ -5190,7 +5012,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The open note's file, when it is a PDF, is off the screen: its export may run. */
     private fun releaseOpenPdf(afterMs: Long = 0L) {
         val uri = state.document.path ?: return
-        if (openIsPdf && !VaultPdfOwners.contains(state.document)) com.xnotes.platform.PdfExports.release(uri, afterMs)
+        if (openIsPdf) com.xnotes.platform.PdfExports.release(uri, afterMs)
     }
 
     /**
@@ -5204,7 +5026,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         secondary?.leftApp()
         setAutoScroll(false)
         val uri = state.document.path ?: return
-        if (!noteOpen || canvasOpen || !openIsPdf || VaultPdfOwners.contains(state.document)) return
+        if (!noteOpen || canvasOpen || !openIsPdf) return
         releaseOpenPdf(com.xnotes.platform.PdfExports.LEAVE_HOLD_MS)
         // The save the pause began may still be on its way to leaving the pages behind.
         val saving = state.document.dirty || noteWriteJob?.isActive == true
@@ -5217,7 +5039,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         secondary?.returnedToApp()
         val uri = state.document.path ?: return
         offerReloadIfChanged(uri)
-        if (noteOpen && !canvasOpen && openIsPdf && !VaultPdfOwners.contains(state.document)) com.xnotes.platform.PdfExports.hold(uri)
+        if (noteOpen && !canvasOpen && openIsPdf) com.xnotes.platform.PdfExports.hold(uri)
     }
 
     /** What the last reload offer was about, so one outside change is offered once, not on every return to the app. */
@@ -5229,7 +5051,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * app's own writes (whatever path made them) can never look like someone else's.
      */
     private fun offerReloadIfChanged(uri: String) {
-        if (VaultPdfOwners.contains(state.document)) return
         if (!noteOpen || isPdfFile(uri) || dirty) return
         val doc = state.document
         autosaveScope.launch {
@@ -5269,7 +5090,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * too, written whole, and the open note follows it there. [onDone] gets whether it landed.
      */
     internal fun savePdfAs(uri: String, name: String?, protection: PdfProtection? = null, onDone: (Boolean) -> Unit = {}) {
-        if (VaultPdfOwners.contains(state.document)) { onDone(false); return }
         noteDebounceJob?.cancel()
         val doc = state.document
         val snapshot = doc.snapshot() // main thread: its own page lists over the live items
@@ -5451,7 +5271,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The square thumbnail for the canvas at [uri]; null when it is not a readable canvas. */
     suspend fun canvasTileThumbnail(uri: String): ImageBitmap? {
         if (withContext(Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
-        val generation = currentThumbnailGeneration()
+        val generation = thumbnailGeneration
         synchronized(noteThumbs) { noteThumbs.get(uri)?.let { return it } }
         return withContext(thumbDispatcher) {
             delay(150)
@@ -5473,16 +5293,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
             publishThumbnail(uri, bmp, generation)
         }
-    }
-
-    /** A seal invalidates the disk cache for every pane, including its memory tiles. */
-    private fun currentThumbnailGeneration(): Long = synchronized(noteThumbs) {
-        val current = thumbCache.generation()
-        if (thumbnailGeneration != current) {
-            thumbnailGeneration = current
-            noteThumbs.evictAll()
-        }
-        current
     }
 
     private fun isCurrentThumbnail(generation: Long): Boolean =
@@ -5523,11 +5333,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private val pageThumbPx = 600
 
     /** An already-loaded tile for [uri] at its current content, to seed the grid instantly. */
-    fun cachedNoteTile(uri: String, name: String, modified: Long): ImageBitmap? {
-        if (com.xnotes.platform.VaultPdfConsumers.isConverting(uri)) return null
-        currentThumbnailGeneration()
-        return synchronized(noteThumbs) { noteThumbs.get(thumbKey(uri, name, modified)) }
-    }
+    fun cachedNoteTile(uri: String, name: String, modified: Long): ImageBitmap? =
+        synchronized(noteThumbs) { noteThumbs.get(thumbKey(uri, name, modified)) }
 
     /**
      * The square thumbnail for the note at [uri], for the explorer grid. Returns a cached hit
@@ -5537,15 +5344,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * change drops it ([invalidateThumb]) so it re-renders, and closing a note regenerates it.
      */
     private suspend fun noteTileThumbnail(uri: String, name: String, modified: Long): ImageBitmap? {
-        val consumer = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(uri) }.getOrNull() ?: return null
-        return consumer.use { noteTileThumbnailWithConsumer(uri, name, modified) }
-    }
-
-    private suspend fun noteTileThumbnailWithConsumer(uri: String, name: String, modified: Long): ImageBitmap? {
-        if (withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false
-            }) return null
-        val generation = currentThumbnailGeneration()
+        if (withContext(kotlinx.coroutines.Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
+        val generation = thumbnailGeneration
         val key = thumbKey(uri, name, modified)
         synchronized(noteThumbs) { noteThumbs.get(key)?.let { return it } }
         return withContext(thumbDispatcher) {
@@ -5558,17 +5358,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 if (key != uri) countPages(uri, doc, modified)
                 try {
                     val vs = viewSettingsFor(uri)
-                    renderDocThumbnailSquare(doc, tilePx, pdfPageFilterFor(vs), vs.rotation)?.also {
-                        if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) == false)
-                            thumbCache.store(key, it, generation)
-                    } ?: return@withContext null
+                    renderDocThumbnailSquare(doc, tilePx, pdfPageFilterFor(vs), vs.rotation)?.also { thumbCache.store(key, it, generation) } ?: return@withContext null
                 } finally {
                     doc.pdfFile?.delete() // transient doc loaded just for a thumbnail; drop its extracts
                     deleteImageTemps(doc)
                 }
             }
-            if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false)
-                return@withContext null
             publishThumbnail(key, bmp, generation)
         }
     }
@@ -5578,40 +5373,28 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * cached tile is carried over to it, where drawing it again would mean reading the whole note.
      */
     private fun carryTile(uri: String, name: String, before: Long, after: Long) {
-        val consumer = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(uri) }.getOrNull() ?: return
-        consumer.use {
-            if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return
-            if (before < 0L || after < 0L || before == after) return
-            val generation = currentThumbnailGeneration()
-            val old = thumbKey(uri, name, before)
-            val new = thumbKey(uri, name, after)
-            if (old == new) return
-            for ((from, to) in listOf(old to new, pageThumbKey(old) to pageThumbKey(new))) {
-                val bmp = runCatching { thumbCache.load(from, generation) }.getOrNull() ?: continue
-                thumbCache.store(to, bmp, generation)
-                publishThumbnail(to, bmp, generation)
-            }
+        if (before < 0L || after < 0L || before == after) return
+        val generation = thumbnailGeneration
+        val old = thumbKey(uri, name, before)
+        val new = thumbKey(uri, name, after)
+        if (old == new) return
+        for ((from, to) in listOf(old to new, pageThumbKey(old) to pageThumbKey(new))) {
+            val bmp = runCatching { thumbCache.load(from, generation) }.getOrNull() ?: continue
+            thumbCache.store(to, bmp, generation)
+            publishThumbnail(to, bmp, generation)
         }
     }
 
     /** A converted file shows the first page it showed before: its cached tile goes with it to the new file. */
     private fun carryTileAcross(oldUri: String, oldName: String, oldModified: Long, newUri: String, newName: String) {
-        val source = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(oldUri) }.getOrNull() ?: return
-        source.use {
-            val target = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(newUri) }.getOrNull() ?: return
-            target.use {
-                if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, oldUri) != false ||
-                    com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, newUri) != false) return
-                val generation = currentThumbnailGeneration()
-                val newModified = stampOf(newUri)?.modified ?: return
-                val old = thumbKey(oldUri, oldName, oldModified)
-                val new = thumbKey(newUri, newName, newModified)
-                for ((from, to) in listOf(old to new, pageThumbKey(old) to pageThumbKey(new))) {
-                    val bmp = runCatching { thumbCache.load(from, generation) }.getOrNull() ?: continue
-                    thumbCache.store(to, bmp, generation)
-                    publishThumbnail(to, bmp, generation)
-                }
-            }
+        val generation = thumbnailGeneration
+        val newModified = stampOf(newUri)?.modified ?: return
+        val old = thumbKey(oldUri, oldName, oldModified)
+        val new = thumbKey(newUri, newName, newModified)
+        for ((from, to) in listOf(old to new, pageThumbKey(old) to pageThumbKey(new))) {
+            val bmp = runCatching { thumbCache.load(from, generation) }.getOrNull() ?: continue
+            thumbCache.store(to, bmp, generation)
+            publishThumbnail(to, bmp, generation)
         }
     }
 
@@ -5619,11 +5402,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun pageThumbKey(tile: String): String = "$tile#page"
 
     /** An already-rendered whole-page thumbnail for [uri], to seed a tile instantly. */
-    fun cachedPageThumb(uri: String, name: String, modified: Long): ImageBitmap? {
-        if (com.xnotes.platform.VaultPdfConsumers.isConverting(uri)) return null
-        currentThumbnailGeneration()
-        return synchronized(noteThumbs) { noteThumbs.get(pageThumbKey(thumbKey(uri, name, modified))) }
-    }
+    fun cachedPageThumb(uri: String, name: String, modified: Long): ImageBitmap? =
+        synchronized(noteThumbs) { noteThumbs.get(pageThumbKey(thumbKey(uri, name, modified))) }
 
     /**
      * The first page whole, for Gallery and the "Whole page" tiles: [pageThumbPx] tall at the page's own shape,
@@ -5631,15 +5411,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * with them when the document changes.
      */
     suspend fun pageThumbnail(uri: String, name: String, modified: Long): ImageBitmap? {
-        val consumer = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(uri) }.getOrNull() ?: return null
-        return consumer.use { pageThumbnailWithConsumer(uri, name, modified) }
-    }
-
-    private suspend fun pageThumbnailWithConsumer(uri: String, name: String, modified: Long): ImageBitmap? {
-        if (withContext(kotlinx.coroutines.Dispatchers.IO) {
-                com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false
-            }) return null
-        val generation = currentThumbnailGeneration()
+        if (withContext(kotlinx.coroutines.Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
+        val generation = thumbnailGeneration
         val key = pageThumbKey(thumbKey(uri, name, modified))
         synchronized(noteThumbs) { noteThumbs.get(key)?.let { return it } }
         return withContext(thumbDispatcher) {
@@ -5666,28 +5439,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                         deleteImageTemps(doc)
                     }
                 } ?: return@withContext null
-                rendered.also {
-                    if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) == false)
-                        thumbCache.store(key, it, generation)
-                }
+                rendered.also { thumbCache.store(key, it, generation) }
             }
-            if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false)
-                return@withContext null
             publishThumbnail(key, bmp, generation)
         }
     }
 
     /** The first [max] pages of the note at [uri], each [heightPx] tall, for a preview's page strip; empty for a canvas. */
     suspend fun pageStrip(uri: String, name: String, max: Int, heightPx: Int): List<ImageBitmap> {
-        val consumer = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(uri) }.getOrNull() ?: return emptyList()
-        return consumer.use { pageStripWithConsumer(uri, name, max, heightPx) }
-    }
-
-    private suspend fun pageStripWithConsumer(uri: String, name: String, max: Int, heightPx: Int): List<ImageBitmap> {
-        if (withContext(Dispatchers.IO) {
-                com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false
-            }) return emptyList()
-        val generation = currentThumbnailGeneration()
+        if (withContext(Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return emptyList()
+        val generation = thumbnailGeneration
         if (DocumentKind.ofName(name) == DocumentKind.CANVAS) return emptyList()
         return withContext(thumbDispatcher) {
             val doc = runCatching { readStoredNote(uri, name) }.getOrNull() ?: return@withContext emptyList()
@@ -5742,27 +5503,23 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * rather than caching the wrong pixels. Called from [goHome] — never during editing.
      */
     private suspend fun regenerateClosedNoteThumb(uri: String) {
-        val consumer = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(uri) }.getOrNull() ?: return
-        consumer.use {
-            if (VaultPdfOwners.contains(state.document)) return
-            val generation = currentThumbnailGeneration()
-            val doc = state.document
-            if (PdfPasswordSessions[doc]?.protection != null) return
-            // The save's modified time is used for the next explorer request.
-            val key = thumbKey(uri, doc.displayName, knownStamps[uri]?.modified ?: -1L)
-            val filter = pdfPageFilter()
-            val rotation = viewSettings.rotation
-            withContext(thumbDispatcher) {
-                if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@withContext
-                if (state.document !== doc) return@withContext
-                val bmp = runCatching { renderDocThumbnailSquare(doc, tilePx, filter, rotation) }.getOrNull()
-                    ?: return@withContext
-                if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@withContext
-                thumbCache.store(key, bmp, generation)
-                synchronized(noteThumbs) { noteThumbs.remove(pageThumbKey(key)) }
-                thumbCache.remove(pageThumbKey(key))
-                publishThumbnail(key, bmp, generation)
-            }
+        val generation = thumbnailGeneration
+        val doc = state.document
+        if (PdfPasswordSessions[doc]?.protection != null) return
+        // A PDF's tile is asked for by the file's modified time, which the save just made has set.
+        val key = thumbKey(uri, doc.displayName, knownStamps[uri]?.modified ?: -1L)
+        // The closing note's own filter + rotation, captured before any swap.
+        val filter = pdfPageFilter()
+        val rotation = viewSettings.rotation
+        withContext(thumbDispatcher) {
+            if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return@withContext
+            if (state.document !== doc) return@withContext // a new note was opened; don't cache stale pixels
+            val bmp = runCatching { renderDocThumbnailSquare(doc, tilePx, filter, rotation) }.getOrNull() ?: return@withContext
+            thumbCache.store(key, bmp, generation)
+            // The whole-page tile is drawn again the next time it's shown.
+            synchronized(noteThumbs) { noteThumbs.remove(pageThumbKey(key)) }
+            thumbCache.remove(pageThumbKey(key))
+            publishThumbnail(key, bmp, generation)
         }
     }
 
@@ -6458,12 +6215,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     /** [convertDocument]'s work; [version] is as for [noteToMake], which throws for the user to be asked. IO. */
-    private fun convertFile(root: String, uri: String, name: String, toPdf: Boolean, version: PdfVersion?): String? =
-        com.xnotes.platform.VaultPdfConsumers.acquire(uri).use {
-            convertFileWithConsumer(root, uri, name, toPdf, version)
-        }
-
-    private fun convertFileWithConsumer(root: String, uri: String, name: String, toPdf: Boolean, version: PdfVersion?): String? {
+    private fun convertFile(root: String, uri: String, name: String, toPdf: Boolean, version: PdfVersion?): String? {
         val parentId = parentDocIdOf(uri) ?: return null
         val kind = if (toPdf) DocumentKind.PDF else DocumentKind.NOTE
         val newName = uniqueDocumentName(root, parentId, DocumentKind.stripSuffix(name), kind)
@@ -6829,9 +6581,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val srcName = queryDisplayName(src) ?: return@folderWrite null
         val isDir = appContext.contentResolver.getType(src) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR
         if (!com.xnotes.platform.VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId, sourceUri, srcName, isDir)) {
-            if (!isDir && DocumentKind.ofName(srcName) == DocumentKind.PDF) {
-                say(appContext.getString(R.string.vault_folder_plain_pdf_destination))
-            }
             return@folderWrite null
         }
         // Native copy first: it succeeds outright when there's no name clash (e.g. a different folder).
@@ -6994,9 +6743,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     ): String? = com.xnotes.platform.VaultFiles.folderWrite {
         if (sourceParentDocId == targetParentDocId) return@folderWrite name
         if (!com.xnotes.platform.VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId, sourceUri, name, isDir)) {
-            if (!isDir && DocumentKind.ofName(name) == DocumentKind.PDF) {
-                say(appContext.getString(R.string.vault_folder_plain_pdf_destination))
-            }
             return@folderWrite null
         }
         val tree = android.net.Uri.parse(treeUri)
@@ -7174,26 +6920,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         return false
     }
 
-    /** An interrupted vault transaction must be resolved before ordinary PDF access. */
-    private fun pdfNeedsRecovery(uri: String): Boolean = runCatching {
-        com.xnotes.platform.VaultPdfTransactions.pending(appContext, uri).isNotEmpty()
-    }.getOrDefault(true)
-
-    /** The caller holds the PDF document lock. Unreadable journals block writes. */
-    private fun pdfNeedsRecoveryLocked(uri: String): Boolean = runCatching {
-        com.xnotes.platform.VaultPdfTransactions.pendingLocked(appContext, uri).isNotEmpty()
-    }.getOrDefault(true)
-
-    /** Keep a vault PDF out of ordinary export and staging paths. */
-    private fun checkOrdinaryPdfSource(doc: Document) {
-        check(!VaultPdfOwners.contains(doc)) { "This PDF requires the vault export path." }
-        val path = doc.path ?: return
-        val pdf = doc.displayName?.let { DocumentKind.ofName(it) == DocumentKind.PDF } ?: isPdfFile(path)
-        if (pdf && (pdfNeedsRecovery(path) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, path) != false)) {
-            throw java.io.IOException("This PDF requires the vault export path.")
-        }
-    }
-
     /** Whether the stored file at [uri] is a `.pdf`, by its name. */
     private fun isPdfFile(uri: String): Boolean {
         val u = android.net.Uri.parse(uri)
@@ -7302,11 +7028,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Autosave [owner]'s [doc] to [uri], or to the fork [owner] already moved to, forking when that file moved under us. IO. */
     private fun saveNoteGuarded(uri: String, doc: Document, title: String, owner: Document): SaveResult? = synchronized(saveLock) {
-        if (VaultPdfOwners.contains(owner)) return null
         val target = followMoves(forks.target(uri, owner))
-        // A sealed or unreadable PDF cannot be forked to an ordinary file.
-        if (isPdfFile(target) && (pdfNeedsRecovery(target) ||
-                com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, target) != false)) return null
         val original = doc.markdownSource
         if (original != null) {
             val latest = readMarkdownForSave(target)
@@ -7396,10 +7118,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * under; its caller then runs [offerReloadIfChanged], and a changed file with edits forks on save.
      */
     private suspend fun bindAutosaveOffMain(uri: String?, refresh: Boolean) {
-        if (VaultPdfOwners.contains(state.document)) {
-            autosaveUri = uri
-            return
-        }
         autosaveUri = uri?.takeIf(::autosaves)
         val bound = autosaveUri ?: return
         withContext(Dispatchers.IO) { if (refresh || !knownStamps.containsKey(bound)) rememberStamp(bound) }
@@ -7648,7 +7366,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun writePdf(uri: String, doc: Document): Boolean = runCatching {
         // A PDF's seekable save path cannot write a vault envelope. An unreadable target is
         // also unsafe to truncate, even if the editor still has an older copy open.
-        if (pdfNeedsRecoveryLocked(uri) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@runCatching false
+        if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@runCatching false
         if (PdfPasswordSessions[doc] != null ||
             doc.pdfRedaction?.needsRewrite(com.xnotes.platform.PdfExports.keyOf(uri)) == true
         ) return@runCatching writePdfWhole(uri, doc)
@@ -7753,7 +7471,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Write the PDF at [uri], named [name] when the caller knows it, whole: [doc] exported with its note inside, copied over the file. */
     private fun writePdfWhole(uri: String, doc: Document, name: String? = null): Boolean {
-        if (pdfNeedsRecoveryLocked(uri) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return false
         val pdfName = name ?: doc.displayName ?: queryDisplayName(android.net.Uri.parse(uri)) ?: return false
         val pdf = java.io.File.createTempFile("save", ".pdf", pdfScratch(doc))
         try {
@@ -7791,7 +7508,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** [doc] as an xnotes PDF named [pdfName] in [to]. False when it could not be written, with nothing left in [to]. */
     private fun writeXnotesPdf(doc: Document, pdfName: String, to: java.io.File): Boolean {
-        checkOrdinaryPdfSource(doc)
         val protection = PdfPasswordSessions[doc]?.protection
         val note = java.io.File.createTempFile("note", ".xnote", pdfScratch(doc))
         try {
@@ -7800,40 +7516,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             return protection == null || runCatching { PdfPassword.protect(to, protection) }.isSuccess
         } finally {
             note.delete()
-        }
-    }
-
-    /**
-     * Render a retained vault snapshot entirely inside its private workspace. The
-     * encrypted checkpoint survives provider errors and can be recovered after a crash.
-     */
-    private fun writeVaultPdf(vault: com.xnotes.platform.VaultPdfDocument, doc: Document, title: String): Boolean {
-        return vault.retainSource().use { source ->
-            val work = java.nio.file.Files.createTempDirectory(source.assets.toPath(), "write-").toFile()
-            var canRemove = true
-            try {
-                check(vault.isAvailable()) { "The vault is locked." }
-                check(source.owns(checkNotNull(doc.pdfFile))) { "The PDF is outside its workspace." }
-                val note = java.io.File(work, "snapshot.xnote")
-                val output = java.io.File(work, "snapshot.pdf")
-                note.outputStream().use { codec.write(doc, it, isCancelled = { !vault.isAvailable() }) }
-                // If native cleanup fails, keep the files until the workspace is released.
-                canRemove = false
-                val exported = exportNoteFile(
-                    note, title, output, isCancelled = { !vault.isAvailable() },
-                    temp = work, vault = vault,
-                )
-                canRemove = true
-                if (!exported) return@use false
-                val draft = vault.checkpoint { output.inputStream() }
-                val removed = vault.commitCheckpoint(draft) { output.inputStream() }
-                val destination = com.xnotes.platform.PdfExports.keyOf(vault.uri)
-                doc.pdfRedaction?.takeIf { it.needsRewrite(destination) }?.saved(destination)
-                if (!removed) android.util.Log.w("xnotes.vault", "A committed PDF draft still needs cleanup.")
-                true
-            } finally {
-                if (canRemove) work.deleteRecursively()
-            }
         }
     }
 
@@ -7849,21 +7531,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
         temp: java.io.File? = null,
-        vault: com.xnotes.platform.VaultPdfDocument? = null,
     ): Boolean {
         // What the bundle unpacks to goes in [temp] when the caller brings one: an export that outlives
         // this editor's activity must not sit in the dirs the next editor empties.
         val doc = java.io.FileInputStream(note).use { codec.read(it, temp ?: pdfDir, temp ?: imageDir) }
         doc.pages.forEach { it.syncTextRuling(doc) }
-        val src = doc.pdfFile?.let { file ->
-            if (vault == null) com.xnotes.platform.PdfSource.create(file)
-            else vault.openRenderer(file).let {
-                if (it.pageCount > 0) it else {
-                    it.closeAndWait()
-                    error("The private PDF could not be rendered.")
-                }
-            }
-        }
+        val src = doc.pdfFile?.let { com.xnotes.platform.PdfSource.create(it) }
         try {
             val stem = DocumentKind.stripSuffix(pdfName)
             return com.xnotes.platform.PdfExporter.exportWithNote(
@@ -7875,10 +7548,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 flow = flowExportHooks(doc),
                 title = stem,
                 headingBookmarks = settings.prefs.pdfHeadingBookmarks,
-                scratchDir = temp.takeIf { vault != null },
             )
         } finally {
-            if (vault == null) src?.close() else src?.closeAndWait()
+            src?.close()
             doc.pdfFile?.delete()
             deleteImageTemps(doc)
         }
@@ -7934,9 +7606,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onDone: (() -> Unit)? = null,
     ) {
         val doc = state.document
-        val isVault = VaultPdfOwners.contains(doc)
-        val journalVersion = VaultEditorJournals.version(doc)
-        val vault = if (isVault) runCatching { VaultPdfOwners.retain(doc) }.getOrNull() else null
         // Clean from here, not once the bytes land: [snapshot] already holds these edits, so an edit
         // arriving mid-write has to mark the document again and be carried by the next autosave.
         // Clearing the flag afterwards instead would swallow that edit until something else set it.
@@ -7949,12 +7618,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         noteWriteJob = autosaveScope.launch {
             pending?.join()
             val res = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                if (isVault) {
-                    if (vault != null && vault.uri == uri && runCatching {
-                            writeVaultPdf(vault, snapshot, title)
-                        }.getOrDefault(false)
-                    ) SaveResult(uri, null) else null
-                } else saveNoteGuarded(uri, snapshot, title, doc)?.also { saved ->
+                saveNoteGuarded(uri, snapshot, title, doc)?.also { saved ->
                     if (saved.uri == uri) runCatching {
                         com.xnotes.platform.TaskReminders(appContext).reconcile(uri, snapshot.flow)
                     }
@@ -7966,19 +7630,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 }
             }
             if (res != null) {
-                if (isVault) VaultEditorJournals.saved(doc, journalVersion)
                 // The note may have been closed or switched while the bytes were going out. The write
                 // still counts, but only the document it belongs to may have its flags touched.
                 if (state.document === doc) res.fork?.let { adoptNoteFork(it) }
-                if (!isVault) {
-                    invalidateThumb(res.uri)
-                    com.xnotes.platform.PdfExports.kick()
-                }
+                invalidateThumb(res.uri) // file changed on disk; drop the stale tile so the grid re-renders it
+                com.xnotes.platform.PdfExports.kick() // nothing to do while the note is on screen, which holds its file
             } else if (wasDirty) {
                 doc.dirty = true // nothing was written; the edits are still unsaved, on screen or set aside
                 if (state.document === doc) {
                     dirty = true
-                    if (isVault || doc.markdownSource != null || PdfPasswordSessions[doc] != null || doc.pdfRedaction != null) {
+                    if (doc.markdownSource != null || PdfPasswordSessions[doc] != null || doc.pdfRedaction != null) {
                         message = appContext.getString(R.string.err_save_note)
                     }
                 }
@@ -7996,7 +7657,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             )
             onDone?.invoke()
         }
-        noteWriteJob?.invokeOnCompletion { vault?.close() }
     }
 
     /**
@@ -8973,9 +8633,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Streams a stored note's raw bytes to [out] (share-as-.xnote / save-a-copy). */
     fun copyFileTo(srcUri: String, out: OutputStream) {
-        com.xnotes.platform.VaultPdfConsumers.acquire(srcUri).use {
-            appContext.contentResolver.openInputStream(android.net.Uri.parse(srcUri))?.use { it.copyTo(out) }
-        }
+        appContext.contentResolver.openInputStream(android.net.Uri.parse(srcUri))?.use { it.copyTo(out) }
     }
 
     /**
@@ -8990,18 +8648,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
     ) {
-        com.xnotes.platform.VaultPdfConsumers.acquire(srcUri).use {
-            exportFileToPdfWithConsumer(srcUri, out, onProgress, isCancelled)
-        }
-    }
-
-    private fun exportFileToPdfWithConsumer(
-        srcUri: String, out: OutputStream, onProgress: (Int, Int) -> Unit, isCancelled: () -> Boolean,
-    ) {
         val name = queryDisplayName(android.net.Uri.parse(srcUri)).orEmpty()
-        if (com.xnotes.core.util.DocumentKind.ofName(name) == DocumentKind.PDF &&
-            (pdfNeedsRecovery(srcUri) || com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, srcUri) != false)
-        ) throw java.io.IOException("This PDF cannot be exported through the ordinary path.")
         val title = com.xnotes.core.util.Paths.stem(name)
         if (com.xnotes.core.util.DocumentKind.ofName(name) == com.xnotes.core.util.DocumentKind.CANVAS) {
             exportCanvasFileToPdf(srcUri, out, onProgress, isCancelled, title)
@@ -9607,7 +9254,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** Give the note a cover of [style], or restyle the one it has. Adding one is undoable like adding a page. */
     fun setCover(style: PageStyle) {
         val pages = state.document.pages
-        withDocumentAssets(state.document) { TemplateLibrary.embed(state.document, style.template, it) }
+        TemplateLibrary.embed(state.document, style.template, imageDir)
         val current = pages.firstOrNull()?.takeIf { it.cover }
         if (current != null) {
             val prev = current.style
@@ -9686,7 +9333,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     internal fun insertPdfSheet(reference: Page, before: Boolean, template: String) {
         val index = pageIndexOf(reference)
         if (!hasPdf || readOnly || index < 0 || (before && reference.cover)) return
-        withDocumentAssets(state.document) { TemplateLibrary.embed(state.document, template, it) }
+        TemplateLibrary.embed(state.document, template, imageDir)
         val at = insertBlankPageAt(index + if (before) 0 else 1, index, PageStyle(template = template))
         goToPage(at)
     }
@@ -9753,9 +9400,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val replacement: com.xnotes.core.model.CanvasItem = if (source.kind == com.xnotes.core.legal.PdfBatchKind.TEXT_WATERMARK) {
                 val look = WatermarkLook(WatermarkArt.Words(source.text), source.diagonal, source.opacity,
                     source.colour, source.underline, source.sizePt)
-                val made = withDocumentAssets(state.document) { dir ->
-                    buildWatermarkItems(listOf(page), listOf(0), look, textMeasurer, dir)
-                }?.singleOrNull()?.second ?: return false
+                val made = buildWatermarkItems(listOf(page), listOf(0), look, textMeasurer, imageDir)?.singleOrNull()?.second ?: return false
                 val from = made.bounds().center
                 val to = item.bounds().center
                 made.translate(to.x - from.x, to.y - from.y)
@@ -9831,7 +9476,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         build: (com.xnotes.core.pal.TextMeasurer, java.io.File) -> List<Pair<Page, com.xnotes.core.model.CanvasItem>>?,
     ): Boolean {
         if (!canUsePageMarks || readOnly) return false
-        val items = withDocumentAssets(state.document) { build(textMeasurer, it) }?.takeIf { it.isNotEmpty() } ?: return false
+        val items = build(textMeasurer, imageDir)?.takeIf { it.isNotEmpty() } ?: return false
         val command = CompositeCommand(items.map { (page, item) -> AddItem(page, item) })
         command.redo()
         history.push(command)
@@ -9850,7 +9495,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * the import dialog. They join the note's source PDF, so the note still embeds a single PDF.
      */
     suspend fun insertPdfAfter(index: Int, uri: String) {
-        if (VaultPdfOwners.contains(state.document)) return
         val doc = state.document
         val base = doc.pdfFile
         val baseSource = pdfSource
@@ -9967,7 +9611,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Copy [indices] to the clipboard then delete them (kept ≥ 1 page). */
     fun cutPages(indices: List<Int>) {
-        if (VaultPdfOwners.contains(state.document)) return
         if (indices.isEmpty()) return
         if (indices.distinct().size >= state.document.pages.size) {
             message = appContext.getString(R.string.err_keep_one_page)
@@ -9978,7 +9621,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun putPagesBy(indices: List<Int>, cut: Boolean) {
-        if (VaultPdfOwners.contains(state.document)) return
         val doc = state.document
         val cargo = com.xnotes.core.model.PageCargo.pack(doc, indices, textMeasurer)
         if (cargo.size == 0) return
@@ -10000,7 +9642,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * the progress dialog.
      */
     fun pastePagesAfter(index: Int) {
-        if (VaultPdfOwners.contains(state.document)) return
         val clip = PageClipboard.clip ?: return
         val doc = state.document
         val cargo = clip.cargo
@@ -10432,7 +10073,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         onProgress: (Int, Int) -> Unit = { _, _ -> },
         isCancelled: () -> Boolean = { false },
     ) {
-        checkOrdinaryPdfSource(state.document)
         val doc = state.document
         val pages = indices.distinct().sorted().mapNotNull { doc.pages.getOrNull(it) }
         if (pages.isEmpty()) return
@@ -10462,7 +10102,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** PNG bytes for page [index], rendered at full page resolution (paper + background + items), or null. */
     fun pageImagePng(index: Int): ByteArray? {
-        if (VaultPdfOwners.contains(state.document)) return null
         val page = pageAt(index) ?: return null
         val bmp = renderThumbnail(page, state.outerW(page).toInt().coerceAtLeast(1), forExport = true) ?: return null
         return java.io.ByteArrayOutputStream().use { out ->
@@ -10613,8 +10252,8 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_S -> keyActions.save()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_E -> keyActions.exportPdf()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_C && pdfText.selection != null -> copyPdfText()
-            ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_C -> copySelection()
-            ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_X -> cutSelection()
+            ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_C -> controller.copySelection()
+            ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_X -> controller.cutSelection()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_V -> controller.pasteAtViewCentre()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_D -> controller.duplicateSelection()
             ctrl && e.keyCode == android.view.KeyEvent.KEYCODE_G -> if (shift) ungroupSelection() else groupSelection()
@@ -12167,7 +11806,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private fun flowCopySelection(cut: Boolean) {
-        if (VaultPdfOwners.contains(state.document)) return
         val sel = flowText.selection.normalized()
         if (sel.collapsed) return
         val flow = liveFlow
@@ -12660,8 +12298,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             doc, history.take(), state.zoom, state.scrollX, state.scrollY, zoomLocked, noteViewOverrides,
             readOnly, searchQuery, autosaveUri != null, recorder,
         )
-        openPdfConsumerOwner = null // the parked document keeps its consumer
-        openVaultPdfOwner = null // the parked document keeps its vault handle
         openPdfTemp = null // the tab keeps the file now, and holds its PDF until the tabs let it go
         autosaveUri = null
         endReadOnly()
@@ -12729,14 +12365,14 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         // Nothing of the note shown before may be written over this one's file while the bind reads the provider.
         autosaveUri = null
         autosaveScope.launch {
-            val appended = !VaultPdfOwners.contains(doc) && path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
+            val appended = path != null && withContext(Dispatchers.IO) { isPdfFile(path) && inspectPdf(path) is XnotesPdf.Inspection.Appended }
             if (state.document !== doc || appended) return@launch
             bindAutosaveOffMain(path, refresh = false)
             if (state.document !== doc) return@launch
             autosaveUri?.let { offerReloadIfChanged(it) }
             if (doc.dirty) scheduleAutosave()
         }
-        if (path != null && openIsPdf && !VaultPdfOwners.contains(doc)) com.xnotes.platform.PdfExports.hold(path)
+        if (path != null && openIsPdf) com.xnotes.platform.PdfExports.hold(path)
         if (p.searchQuery != searchQuery) searchFor(p.searchQuery)
         noteOpen = true
         if (p.readOnly) toggleReadOnly()
@@ -12753,38 +12389,12 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * is out. Its pictures wait for the launch purge, as a closed note's always have.
      */
     fun dropParked(parked: Parked) {
-        val document = (parked as? ParkedNote)?.document ?: return
-        val vault = VaultPdfOwners.contains(document)
-        val pdf = document.pdfFile
+        val pdf = (parked as? ParkedNote)?.document?.pdfFile ?: return
         val writes = listOfNotNull(noteWriteJob, secondary?.noteWriteJob, sibling?.noteWriteJob)
         autosaveScope.launch {
             writes.forEach { it.join() }
-            VaultPdfEditorConsumers.release(document)
-            if (vault) VaultPdfOwners.release(document) else pdf?.delete()
+            pdf.delete()
         }
-    }
-
-    /** Save a parked vault document through the same private checkpoint path. */
-    private fun saveParkedVaultDocument(doc: Document, onDone: (Boolean) -> Unit) {
-        val vault = runCatching { VaultPdfOwners.retain(doc) }.getOrNull() ?: return onDone(false)
-        val snapshot = doc.snapshot()
-        val journalVersion = VaultEditorJournals.version(doc)
-        val wasDirty = doc.dirty
-        doc.dirty = false
-        val pending = noteWriteJob
-        noteWriteJob = autosaveScope.launch {
-            pending?.join()
-            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                runCatching { writeVaultPdf(vault, snapshot, doc.displayName ?: doc.title) }.getOrDefault(false)
-            }
-            if (ok) VaultEditorJournals.saved(doc, journalVersion)
-            if (!ok) {
-                if (wasDirty) doc.dirty = true
-                message = appContext.getString(R.string.err_save_note)
-            }
-            onDone(ok)
-        }
-        noteWriteJob?.invokeOnCompletion { vault.close() }
     }
 
     /**
@@ -12792,10 +12402,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * landed. For a tab the memory budget would unload, whose edits nothing else would keep.
      */
     fun saveParked(parked: ParkedNote, onDone: (Boolean) -> Unit) {
-        if (VaultPdfOwners.contains(parked.document)) {
-            saveParkedVaultDocument(parked.document, onDone)
-            return
-        }
         val doc = parked.document
         val uri = doc.path ?: return onDone(false)
         val snapshot = PdfPasswordSessions.snapshot(doc, doc.snapshot())
@@ -12826,8 +12432,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
 
     /** Writes [parked], or with none the document on screen, as tab [id]'s session; the bytes go out off the main thread. */
     fun saveTabSession(id: Long, parked: Parked?) {
-        val document = (parked as? ParkedNote)?.document ?: state.document
-        if (VaultPdfOwners.contains(document)) { dropTabSession(id); return }
         val dir = tabSessionDir(id)
         val paged = (parked as? ParkedNote)?.document ?: state.document
         if ((parked is ParkedNote || parked == null && !canvasOpen) &&
@@ -12932,11 +12536,6 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 }
                 sessionDoc
             }
-            if (doc.path != null && DocumentKind.ofName(doc.displayName.orEmpty()) == DocumentKind.PDF &&
-                !VaultPdfOwners.contains(doc)
-            ) {
-                VaultPdfEditorConsumers.attach(doc, com.xnotes.platform.VaultPdfConsumers.acquire(doc.path!!))
-            }
             replaceDocument(doc)
             if (doc.markdownSource != null) selectTool(Tool.TEXT)
             installViewOverrides(snap.viewOverrides)
@@ -13010,9 +12609,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         commitText() // commit an open text box before leaving (also hides its keyboard)
         flowText.endSession() // end any live flow caret (flushes typing, hides the keyboard)
         saveViewState() // remember this folder note's view before leaving
-        val closingDoc = state.document
         flushThen(showOverlay = true) {
-            if (VaultPdfOwners.contains(closingDoc) && closingDoc.dirty) return@flushThen
             // Regenerate this folder note's grid tile now that editing is done (off-thread, low priority);
             // a non-folder note (no autosave binding) isn't in the explorer, so there's nothing to do.
             autosaveUri?.let { uri -> autosaveScope.launch { regenerateClosedNoteThumb(uri) } }
@@ -13021,7 +12618,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             endReadOnly()
             // Off the screen, with its last save in the file: a PDF's pages are drawn again now.
             releaseOpenPdf()
-            if (!VaultPdfOwners.contains(closingDoc)) com.xnotes.platform.PdfExports.kick()
+            com.xnotes.platform.PdfExports.kick()
         }
     }
 }

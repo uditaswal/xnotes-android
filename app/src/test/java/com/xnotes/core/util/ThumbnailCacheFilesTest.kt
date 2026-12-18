@@ -98,26 +98,6 @@ class ThumbnailCacheFilesTest {
         }
     }
 
-    @Test fun sealingPurgesAllShapesAndRejectsLateRendersAcrossPanes() {
-        val first = cache()
-        val second = cache()
-        val old = first.useTheme("dark")
-        for (key in listOf("pdf", "pdf#page", "alias", "other")) {
-            first.store(key, old) { it.writeText("private pixels") }
-        }
-        second.purgeAll()
-        val current = first.generation()
-        assertNotEquals(old, current)
-        assertFalse(first.isCurrent(old))
-        first.store("pdf", old) { fail("An old render must not write") }
-        for (key in listOf("pdf", "pdf#page", "alias", "other")) {
-            assertNull(second.load(key, current) { it.readText() })
-        }
-        assertEquals(listOf("format"), folder.root.listFiles()!!.map { it.name })
-        first.store("other", current) { it.writeText("fresh pixels") }
-        assertEquals("fresh pixels", second.load("other", current) { it.readText() })
-    }
-
     @Test fun legacyFormatIsDiscardedAndContentInvalidationStillWorks() {
         File(folder.root, "format").writeText("2")
         File(folder.root, "legacy.png").writeText("old")

@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="vault_pdf_editor_revision">Editor snapshot · revision %1$d</string>
-    <string name="vault_pdf_editor_restore">Restore edits</string>
-    <string name="vault_pdf_editor_restore_warning">Open these edits in the editor? The PDF will autosave to its original location if it is still unchanged.</string>
-    <string name="vault_pdf_editor_already_open">Close this PDF in the editor before restoring a snapshot.</string>
-</resources>
