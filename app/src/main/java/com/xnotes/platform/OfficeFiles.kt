@@ -121,8 +121,7 @@ internal class OfficeFiles(private val context: Context) {
         var name = base + ext
         var index = 1
         while (name.lowercase() in taken) name = "${base}_${index++}$ext"
-        if (format == OfficeFormat.PDF && !VaultFiles.allowsPlainPdf(context, tree, parent)) throw OfficeVaultLocked()
-        val vault = if (format != OfficeFormat.PDF && VaultFiles.folderOrAncestorLocked(context, tree, parent)) VaultSession.get(tree) ?: throw OfficeVaultLocked() else null
+        val vault = if (format != OfficeFormat.PDF && VaultFiles.folderOrAncestorLocked(context, tree, parent)) VaultSession.get(tree) ?: throw OfficeVaultLocked() else null // PDFs are never sealed
         val directory = DocumentsContract.buildDocumentUriUsingTree(treeUri, parent)
         val uri = checkNotNull(DocumentsContract.createDocument(resolver, directory, format.mime, name))
         try {

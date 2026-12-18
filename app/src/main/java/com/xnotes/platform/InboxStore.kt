@@ -296,10 +296,8 @@ internal class InboxStore(private val context: Context) {
         return uri
     }
 
-    private fun create(tree: Uri, folderId: String, mime: String, name: String): Uri = VaultFiles.withFolderPolicy {
-        if (mime == "application/pdf" && !VaultFiles.allowsPlainPdf(context, tree.toString(), folderId)) throw InboxLocked()
+    private fun create(tree: Uri, folderId: String, mime: String, name: String): Uri =
         checkNotNull(Saf.createDocument(resolver, Saf.buildDocumentUriUsingTree(tree, folderId), mime, name)) { "Could not create $name" }
-    }
 
     /** A file name in [folderId] built from [base] and [extension] that no sibling has. */
     private fun unique(tree: Uri, folderId: String, base: String, extension: String): String {

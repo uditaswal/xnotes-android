@@ -32,10 +32,8 @@ integrate hooks serially. Do not modify vendored PDFium. Keep changes offline in
 - **Luna, `feat/handwritten-tools`:** make applicable signature, stamp, watermark, page numbers,
   compression, PDF export and Save As actions discoverable for handwritten notes. Reuse existing
   PDF tools and preserve the original editable note; explain operations that create a PDF copy.
-- **Luna, `feat/pdf-lock`:** add the vault lock action to PDFs in the explorer independently of PDF
-  password protection. Audit PDF open/save, temporary plaintext, exports, migration and failure
-  handling; never label encryption as protection unless it is actually enforced. Keep PDF Protect
-  as a separate action. Round-trip and failure tests are essential before shipping.
+- PDF vault locking was removed. PDFs use the separate PDF tools ▸ Protect password action.
+  Note and folder vault locking remain available.
 
 ## Phase 4: integration and verification
 

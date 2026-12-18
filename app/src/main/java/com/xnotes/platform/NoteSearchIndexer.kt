@@ -118,7 +118,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
 
     /** Every (tag, note address) pair in the library, for the drawer's tags. */
     fun tags(tree: String): List<Pair<String, String>> =
-        visible(tree, key = { it.second }) { index.tagPairs(tree) }
+        if (tree != root) emptyList() else index.tagPairs(tree).takeIf { tree == root }.orEmpty()
 
     /** The notes that carry [tag] or a tag nested under it, each with an excerpt. */
     fun tagNotes(tree: String, tag: String): List<TagNoteHit> =
@@ -208,15 +208,13 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
         }
     }
 
-    private fun readPdf(uri: String): List<NoteText> = VaultPdfConsumers.acquire(uri).use {
-        PdfExports.locked(uri) {
-            withTemp(uri, ".pdf") { file ->
-                FileInputStream(file).use { input ->
-                    val embedded = embedded(input.channel)
-                    if (embedded == null) pdfPages(file) else {
-                        val document = extractor.bundle(embedded)
-                        extractor.typed(document) + pdfInBundle(embedded, document)
-                    }
+    private fun readPdf(uri: String): List<NoteText> = PdfExports.locked(uri) {
+        withTemp(uri, ".pdf") { file ->
+            FileInputStream(file).use { input ->
+                val embedded = embedded(input.channel)
+                if (embedded == null) pdfPages(file) else {
+                    val document = extractor.bundle(embedded)
+                    extractor.typed(document) + pdfInBundle(embedded, document)
                 }
             }
         }
@@ -360,13 +358,7 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
         else -> null
     }
 
-    private fun sealed(uri: String): Boolean? {
-        val sealed = VaultFiles.isSealed(resolver, uri) ?: return null
-        if (!sealed && DocumentKind.ofName(stat(uri)?.name.orEmpty()) == DocumentKind.PDF &&
-            !VaultFiles.plainPdfAllowed(context, uri)
-        ) return null
-        return sealed
-    }
+    private fun sealed(uri: String): Boolean? = VaultFiles.isSealed(resolver, uri)
 
     private fun files(root: String): Sequence<SearchFile> = sequence {
         val tree = Uri.parse(root)
@@ -442,27 +434,6 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
 
         fun handwritingReady(context: Context) {
             get(context).wake.trySend(Unit)
-        }
-
-        /**
-         * Prevents an in-flight index extraction from restoring plaintext while a
-         * PDF is sealed. A failed purge prevents the provider write.
-         */
-        internal fun <T> withSealedPrivacy(context: Context, uri: String, write: () -> T): T {
-            val indexer = get(context)
-            return synchronized(indexer.indexWrites) {
-                fun purge() {
-                    indexer.index.removeAliases(uri)
-                    indexer.index.scrub(now = true, force = true)
-                }
-                purge()
-                try {
-                    write()
-                } finally {
-                    purge()
-                    indexer.changed()
-                }
-            }
         }
 
         /** Purges cached plaintext immediately after the vault seals the document. IO. */

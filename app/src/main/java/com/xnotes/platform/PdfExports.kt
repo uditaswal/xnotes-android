@@ -176,9 +176,6 @@ object PdfExports {
 
     // --- open notes ---
 
-    /** Whether an ordinary editor is holding this PDF. */
-    internal fun isHeld(uri: String): Boolean = keyOf(uri) in held
-
     /** The note at [uri] is on screen: its export is put off, and one that is running is dropped. */
     fun hold(uri: String) {
         val key = keyOf(uri)
@@ -394,20 +391,11 @@ object PdfExports {
             if (!mayWriteLocked(uri)) false else replaceLocked(uri, name, finished, verifyContents)
         }
 
-    /**
-     * Whether an ordinary export or staged copy still belongs to this document.
-     * The caller holds the document lock while changing its vault protection.
-     */
-    internal fun hasPendingLocked(uri: String): Boolean =
-        !ready || store.get(keyOf(uri))?.let { it.waits || it.staged != null } == true
-
-    /** Preflight for callers that do not yet hold the document lock. */
+    /** Check the provider before any ordinary PDF write. */
     private fun mayWrite(uri: String): Boolean = locked(uri) { mayWriteLocked(uri) }
 
-    /** Check the provider and vault journal together while holding the document lock. */
     private fun mayWriteLocked(uri: String): Boolean = runCatching {
-        val pending = VaultPdfTransactions.pendingLocked(app, uri).isNotEmpty()
-        PdfWritePolicy.allows(VaultFiles.isSealed(app.contentResolver, uri), pending)
+        PdfWritePolicy.allows(VaultFiles.isSealed(app.contentResolver, uri))
     }.getOrDefault(false)
 
     private fun replaceLocked(uri: String, name: String, finished: File, verifyContents: Boolean): Boolean {

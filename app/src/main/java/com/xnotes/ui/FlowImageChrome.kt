@@ -106,7 +106,7 @@ internal data class FlowImageHandle(
     val displayedWidth: Double,
 )
 
-internal fun Editor.canEmbedFlowImage(): Boolean = !VaultPdfOwners.contains(state.document) && flowText.active && flowText.box == null &&
+internal fun Editor.canEmbedFlowImage(): Boolean = flowText.active && flowText.box == null &&
     flowCaretParagraph()?.let { it.table == null && it.codeLang == null } != false
 
 private fun Editor.flowImageHandle(): FlowImageHandle? {

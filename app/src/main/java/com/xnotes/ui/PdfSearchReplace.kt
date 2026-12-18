@@ -33,7 +33,6 @@ internal suspend fun Editor.replacePdfSearchMatches(query: SearchQuery, replacem
     val empty = PdfSearchApplied(PdfSearchReplaceReport(0, 0, emptyList()))
     if (query.isEmpty || current != null && current.target != SearchTarget.Pdf) return empty
     val doc = state.document
-    if (VaultPdfOwners.contains(doc)) return empty
     val file = doc.pdfFile ?: return empty
     val stamp = PdfFileStamp.of(file)
     val keys = if (current != null) {

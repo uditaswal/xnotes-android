@@ -116,7 +116,7 @@ internal class PdfInlineEditSession(private val editor: Editor) {
     var busy by mutableStateOf(false)
         private set
 
-    private fun enabled(): Boolean = PdfKit.available && !editor.readOnly && !VaultPdfOwners.contains(editor.state.document)
+    private fun enabled(): Boolean = PdfKit.available && !editor.readOnly
 
     private fun string(id: Int, vararg args: Any): String = editor.appContext.getString(id, *args)
 

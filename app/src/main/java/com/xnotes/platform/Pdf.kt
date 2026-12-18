@@ -182,7 +182,6 @@ object PdfExporter {
         title: String = doc.title,
         headingBookmarks: Boolean = true,
         note: PdfNote? = null,
-        scratchDir: File? = null,
     ) {
         // Text fonts read PdfBox's glyph list, which only loads once the resource loader is set up.
         PDFBoxResourceLoader.init(context.applicationContext)
@@ -191,14 +190,14 @@ object PdfExporter {
         val file = doc.pdfFile
         // Cap PdfBox's in-RAM scratch to a few tens of MB and spill the rest to temp files in the
         // cache dir, so a large source PDF can't exhaust the heap while it's parsed/written.
-        val mem = MemoryUsageSetting.setupMixed(SCRATCH_MAIN_MEM_BYTES).setTempDir(scratchDir ?: context.cacheDir)
+        val mem = MemoryUsageSetting.setupMixed(SCRATCH_MAIN_MEM_BYTES).setTempDir(context.cacheDir)
         val srcDoc = if (file != null) loadSource(file, mem) else null
         // A PDF background we can't parse with PdfBox: keep the working framework rasterizer.
         if (file != null && srcDoc == null) {
             if (note == null && doc.pages.none { page -> page.items.any { it is com.xnotes.core.model.StickyItem || it is com.xnotes.core.model.CommentThread } }) {
                 exportRasterized(doc, source, sink, paperColor, paintRuling, onProgress, isCancelled, flow)
             } else {
-                rasterizedWithAnnotations(context, doc, source, sink, paperColor, paintRuling, onProgress, isCancelled, flow, mem, note, scratchDir ?: context.cacheDir)
+                rasterizedWithAnnotations(context, doc, source, sink, paperColor, paintRuling, onProgress, isCancelled, flow, mem, note)
             }
             sink.flush()
             return
@@ -229,14 +228,13 @@ object PdfExporter {
         flow: FlowExport = FlowExport.NONE,
         title: String = doc.title,
         headingBookmarks: Boolean = true,
-        scratchDir: File? = null,
     ): Boolean {
         var whole = false
         try {
             FileOutputStream(to).use { file ->
                 // The save is one PdfBox call, and only a stream that throws stops it part way.
                 val out = CancellableOutputStream(file, isCancelled)
-                export(context, doc, source, out, paperColor, paintRuling, onProgress, isCancelled, flow, title, headingBookmarks, note, scratchDir)
+                export(context, doc, source, out, paperColor, paintRuling, onProgress, isCancelled, flow, title, headingBookmarks, note)
             }
             if (isCancelled()) return false
             note.seal(to)
@@ -263,9 +261,8 @@ object PdfExporter {
         flow: FlowExport,
         mem: MemoryUsageSetting,
         note: PdfNote?,
-        scratchDir: File,
     ) {
-        val pages = File.createTempFile("raster", ".pdf", scratchDir)
+        val pages = File.createTempFile("raster", ".pdf", context.cacheDir)
         try {
             FileOutputStream(pages).use { exportRasterized(doc, source, it, paperColor, paintRuling, onProgress, isCancelled, flow) }
             if (isCancelled()) return

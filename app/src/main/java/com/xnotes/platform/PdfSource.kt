@@ -380,12 +380,6 @@ class PdfSource private constructor(
         // [file] is owned by the caller (Document / import staging); deleting it here is not our job.
     }
 
-    /** Call on a worker before deleting files used by the native renderer. */
-    fun closeAndWait() {
-        close()
-        pdf.closeAndWait()
-    }
-
     companion object {
         private const val MAX_DIM = 4096
 
@@ -416,19 +410,6 @@ class PdfSource private constructor(
          * keeps it alive for the source's lifetime and deletes it afterwards.
          */
         fun open(file: File): PdfSource = PdfSource(file, PdfiumDocument.open(file))
-
-        /** Takes ownership of [lease] through the asynchronous native close. */
-        internal fun openVault(
-            lease: VaultPdfWorkspace.Lease, file: File, consumer: java.io.Closeable,
-        ): PdfSource {
-            return try {
-                check(lease.owns(file)) { "The PDF is outside its vault workspace." }
-                PdfSource(file, PdfiumDocument.openWithLease(lease, file, consumer))
-            } catch (e: Throwable) {
-                try { lease.close() } finally { consumer.close() }
-                throw e
-            }
-        }
 
         /** Opens [file] and waits for it: null when it does not open or has no pages. Not on the main thread. */
         fun create(file: File): PdfSource? {

@@ -94,7 +94,7 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, allPages: Boolean, on
                                     // The words of a protected PDF or a locked note are not kept in plain text.
                                     val keep = !protected && doc.path?.let { com.xnotes.platform.VaultFiles.isLocked(context, it) } != true
                                     ocr.run(file, PdfPageOps.contentHash(file), if (all) null else setOf(pdfPage),
-                                        isCancelled = { stop.get() || !job.isActive }, keep = keep, sourceUri = doc.path,
+                                        isCancelled = { stop.get() || !job.isActive }, keep = keep,
                                     ) { done, count -> progress = done to count }
                                 }.getOrNull()
                             }
@@ -136,7 +136,6 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, allPages: Boolean, on
  * with no text layer that was never offered, shows the one-time "make it searchable?" chip.
  */
 internal fun Editor.ocrOnOpen() {
-    if (VaultPdfOwners.contains(state.document)) return
     val file = state.document.pdfFile ?: return
     val src = ocrSource ?: return
     autosaveScope.launch {

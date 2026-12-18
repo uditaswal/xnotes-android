@@ -34,7 +34,6 @@ internal object PdfPageOps {
         context: Context,
         tree: Uri,
         title: String,
-        library: String?,
         ranges: List<IntRange>,
         cancelled: () -> Boolean,
         onPart: (Int) -> Unit,
@@ -53,10 +52,7 @@ internal object PdfPageOps {
                     temp.outputStream().use { render(range, CancellableOutputStream(it, cancelled)) }
                     check(temp.length() > 0 && !cancelled())
                     val name = "$stem-p${range.first + 1}-${range.last + 1}.pdf"
-                    val output = VaultFiles.withFolderPolicy {
-                        check(VaultFiles.allowsPlainPdfDestination(context, tree, library))
-                        checkNotNull(DocumentsContract.createDocument(resolver, parent, "application/pdf", name))
-                    }
+                    val output = checkNotNull(DocumentsContract.createDocument(resolver, parent, "application/pdf", name))
                     created.add(output)
                     checkNotNull(resolver.openOutputStream(output)).use { stream ->
                         temp.inputStream().use { it.copyTo(CancellableOutputStream(stream, cancelled), 64 * 1024) }

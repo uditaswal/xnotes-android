@@ -18,29 +18,10 @@ object VaultSession {
     private val expiry = Runnable { lock() }
     private val mutableRoot = MutableStateFlow<String?>(null)
     val unlockedRoot = mutableRoot.asStateFlow()
-    private val mutableGeneration = MutableStateFlow(0L)
-    /** Changes on every lock and authentication, including authentication of the same root. */
-    internal val sessionGeneration = mutableGeneration.asStateFlow()
     private var vault: Vault? = null
     private var activityAt = 0L
     private var policy = AutoLock.LEAVING_APP
     private var generation = 0L
-    private val revocationListeners = mutableListOf<() -> Unit>()
-
-    /** Runs on the main thread after a generation is invalidated. */
-    @Synchronized
-    internal fun onRevoked(listener: () -> Unit) {
-        revocationListeners.add(listener)
-    }
-
-    private fun notifyRevoked() {
-        // Run outside the session monitor. Lease owners may acquire their own locks.
-        handler.post {
-            PdfiumDocument.closeRevokedVaultDocuments()
-            val listeners = synchronized(this) { revocationListeners.toList() }
-            listeners.forEach { it() }
-        }
-    }
 
     @Synchronized
     fun get(root: String?): Vault? =
@@ -57,15 +38,6 @@ object VaultSession {
         }
     }
 
-    /** A key and generation captured together for a scoped PDF opening. */
-    @Synchronized
-    internal fun borrowSnapshot(root: String): Pair<Long, Vault>? =
-        borrow(root)?.let { generation to it }
-
-    @Synchronized
-    internal fun isCurrent(root: String, ticket: Long): Boolean =
-        generation == ticket && get(root) != null
-
     @Synchronized
     internal fun ticket(): Long = generation
 
@@ -80,8 +52,6 @@ object VaultSession {
         vault?.close()
         vault = v
         mutableRoot.value = root
-        mutableGeneration.value = generation
-        notifyRevoked()
         activity()
         return true
     }
@@ -128,7 +98,5 @@ object VaultSession {
         vault?.close()
         vault = null
         mutableRoot.value = null
-        mutableGeneration.value = generation
-        notifyRevoked()
     }
 }

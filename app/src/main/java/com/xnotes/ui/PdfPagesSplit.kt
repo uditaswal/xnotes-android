@@ -42,7 +42,7 @@ internal fun PdfPagesSplitDialog(editor: Editor, onDismiss: () -> Unit) {
                 val result = withContext(Dispatchers.IO) {
                     val active = { isActive }
                     val stopped = { cancel.get() || !active() || editor.contentVersion != version }
-                    PdfPageOps.split(context, folder, title, editor.browseRoot, selected, stopped, { part = it }) { range, out ->
+                    PdfPageOps.split(context, folder, title, selected, stopped, { part = it }) { range, out ->
                         editor.exportPagesToPdf(range.toList(), out, isCancelled = stopped)
                     }
                 }
