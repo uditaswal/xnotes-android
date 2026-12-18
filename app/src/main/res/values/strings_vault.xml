@@ -63,4 +63,6 @@
     <string name="vault_hide_secret">Hide text</string>
     <string name="vault_verifying_password">Verifying password…</string>
     <string name="vault_verifying_phrase">Verifying recovery phrase…</string>
+    <string name="vault_folder_plain_pdf">This folder contains an unprotected PDF. Move it outside the folder before locking.</string>
+    <string name="vault_folder_plain_pdf_destination">PDFs must be protected before they can be placed in a locked folder.</string>
 </resources>

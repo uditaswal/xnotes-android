@@ -6041,12 +6041,18 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         mime: String = "application/octet-stream",
         seal: Boolean = false,
         write: (OutputStream) -> Unit,
-    ): String? {
+    ): String? = com.xnotes.platform.VaultFiles.withFolderPolicy {
+        if (DocumentKind.ofName(name) == DocumentKind.PDF &&
+            !com.xnotes.platform.VaultFiles.allowsPlainPdf(appContext, treeUri, parentDocId)
+        ) {
+            say(appContext.getString(R.string.vault_folder_plain_pdf_destination))
+            return@withFolderPolicy null
+        }
         val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(android.net.Uri.parse(treeUri), parentDocId)
         val uri = runCatching {
             android.provider.DocumentsContract.createDocument(appContext.contentResolver, parent, mime, name)
-        }.getOrNull() ?: return null
-        return runCatching {
+        }.getOrNull() ?: return@withFolderPolicy null
+        runCatching {
             val folderLocked = DocumentKind.ofName(name) != DocumentKind.PDF &&
                 com.xnotes.platform.VaultFiles.folderOrAncestorLocked(appContext, treeUri, parentDocId)
             val vault = if (seal || folderLocked) requireNotNull(com.xnotes.platform.VaultSession.get(treeUri)) else null
@@ -6818,6 +6824,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         val srcName = queryDisplayName(src) ?: return@folderWrite null
         val isDir = appContext.contentResolver.getType(src) == android.provider.DocumentsContract.Document.MIME_TYPE_DIR
         if (!com.xnotes.platform.VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId, sourceUri, srcName, isDir)) {
+            if (!isDir && DocumentKind.ofName(srcName) == DocumentKind.PDF) {
+                say(appContext.getString(R.string.vault_folder_plain_pdf_destination))
+            }
             return@folderWrite null
         }
         // Native copy first: it succeeds outright when there's no name clash (e.g. a different folder).
@@ -6980,6 +6989,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     ): String? = com.xnotes.platform.VaultFiles.folderWrite {
         if (sourceParentDocId == targetParentDocId) return@folderWrite name
         if (!com.xnotes.platform.VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId, sourceUri, name, isDir)) {
+            if (!isDir && DocumentKind.ofName(name) == DocumentKind.PDF) {
+                say(appContext.getString(R.string.vault_folder_plain_pdf_destination))
+            }
             return@folderWrite null
         }
         val tree = android.net.Uri.parse(treeUri)
