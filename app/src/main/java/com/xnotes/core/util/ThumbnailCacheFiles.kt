@@ -30,6 +30,23 @@ class ThumbnailCacheFiles(private val dir: File, private val format: Int, privat
         state.generation
     }
 
+    fun generation(): Long = synchronized(state) { state.generation }
+
+    /**
+     * Invalidates every outstanding render and removes cached pixels before a
+     * document is sealed. Failure to remove a file aborts the caller's seal.
+     */
+    fun purgeAll(): Unit = synchronized(state) {
+        state.generation = Math.incrementExact(state.generation)
+        if (dir.exists()) {
+            val files = checkNotNull(dir.listFiles()) { "Cannot inspect the thumbnail cache." }
+            for (file in files) {
+                if (file.name != MARK) check(file.delete()) { "Cannot remove a cached thumbnail." }
+            }
+        }
+        Unit
+    }
+
     fun isCurrent(generation: Long): Boolean = synchronized(state) {
         state.theme != null && state.generation == generation
     }

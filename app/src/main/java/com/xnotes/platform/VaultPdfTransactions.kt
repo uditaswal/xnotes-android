@@ -100,39 +100,51 @@ object VaultPdfTransactions {
         choice: VaultTransactionChoice,
         expectedCurrent: DocumentFingerprint,
         mayWrite: () -> Boolean = { true },
-    ) = VaultFiles.withFolderPolicy {
-        PdfExports.locked(record.uri) {
-            val saved = pendingLocked(context, record.uri).singleOrNull { it.id == record.id }
-            check(saved == record) { "The recovery record changed." }
-            val format = if (choice == VaultTransactionChoice.ORIGINAL) record.originalFormat else record.replacementFormat
-            if (format == VaultDocumentFormat.PLAIN) {
-                VaultFiles.requirePlainAllowed(context, Uri.parse(record.uri))
-            }
-            val target = document(context, record.uri)
-            val guarded = object : VaultTransactionDocument {
-                override val uri = target.uri
-                override val identity = target.identity
-                override fun read(): InputStream = target.read()
-                override fun replace(): java.io.OutputStream {
-                    check(mayWrite()) { "The vault session has ended." }
-                    return object : java.io.FilterOutputStream(target.replace()) {
-                        override fun write(b: Int) {
-                            check(mayWrite()) { "The vault session has ended." }
-                            out.write(b)
-                        }
-                        override fun write(b: ByteArray, off: Int, len: Int) {
-                            check(mayWrite()) { "The vault session has ended." }
-                            out.write(b, off, len)
+    ) = VaultPdfConsumers.conversion(record.uri).use {
+        VaultFiles.withFolderPolicy {
+            PdfExports.locked(record.uri) {
+                val saved = pendingLocked(context, record.uri).singleOrNull { it.id == record.id }
+                check(saved == record) { "The recovery record changed." }
+                val format = if (choice == VaultTransactionChoice.ORIGINAL) record.originalFormat else record.replacementFormat
+                if (format == VaultDocumentFormat.PLAIN) {
+                    VaultFiles.requirePlainAllowed(context, Uri.parse(record.uri))
+                }
+                val target = document(context, record.uri)
+                val guarded = object : VaultTransactionDocument {
+                    override val uri = target.uri
+                    override val identity = target.identity
+                    override fun read(): InputStream = target.read()
+                    override fun replace(): java.io.OutputStream {
+                        check(mayWrite()) { "The vault session has ended." }
+                        return object : java.io.FilterOutputStream(target.replace()) {
+                            override fun write(b: Int) {
+                                check(mayWrite()) { "The vault session has ended." }
+                                out.write(b)
+                            }
+                            override fun write(b: ByteArray, off: Int, len: Int) {
+                                check(mayWrite()) { "The vault session has ended." }
+                                out.write(b, off, len)
+                            }
                         }
                     }
                 }
-            }
-            val recover = { store(context).recover(record, guarded, vault, choice, expectedCurrent, mayWrite) }
-            if (format == VaultDocumentFormat.SEALED) {
-                withSealedPdfPrivacy(context, record.uri, recover)
-            } else {
-                recover()
-                NoteSearchIndexer.saved(context, record.uri)
+                val recover = { store(context).recover(record, guarded, vault, choice, expectedCurrent, mayWrite) }
+                if (format == VaultDocumentFormat.SEALED) {
+                    val hashes = buildSet {
+                        if (record.originalFormat == VaultDocumentFormat.PLAIN) add(record.original.sha256)
+                        if (record.replacementFormat == VaultDocumentFormat.PLAIN) add(record.replacement.sha256)
+                        val actual = currentFingerprint(context, record.uri)
+                        if (actual == record.original && record.originalFormat == VaultDocumentFormat.PLAIN ||
+                            actual == record.replacement && record.replacementFormat == VaultDocumentFormat.PLAIN
+                        ) {
+                            addAll(VaultPdfOcrPrivacy.hashes(context, record.uri, mayWrite))
+                        }
+                    }
+                    withSealedPdfPrivacy(context, record.uri, recover, hashes)
+                } else {
+                    recover()
+                    NoteSearchIndexer.saved(context, record.uri)
+                }
             }
         }
     }

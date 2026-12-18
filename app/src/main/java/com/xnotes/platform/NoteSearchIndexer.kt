@@ -208,13 +208,15 @@ internal class NoteSearchIndexer private constructor(private val context: Contex
         }
     }
 
-    private fun readPdf(uri: String): List<NoteText> = PdfExports.locked(uri) {
-        withTemp(uri, ".pdf") { file ->
-            FileInputStream(file).use { input ->
-                val embedded = embedded(input.channel)
-                if (embedded == null) pdfPages(file) else {
-                    val document = extractor.bundle(embedded)
-                    extractor.typed(document) + pdfInBundle(embedded, document)
+    private fun readPdf(uri: String): List<NoteText> = VaultPdfConsumers.acquire(uri).use {
+        PdfExports.locked(uri) {
+            withTemp(uri, ".pdf") { file ->
+                FileInputStream(file).use { input ->
+                    val embedded = embedded(input.channel)
+                    if (embedded == null) pdfPages(file) else {
+                        val document = extractor.bundle(embedded)
+                        extractor.typed(document) + pdfInBundle(embedded, document)
+                    }
                 }
             }
         }

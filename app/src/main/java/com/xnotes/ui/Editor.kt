@@ -4360,7 +4360,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * reorder keeps it; dropped wholesale when [contentVersion] moves (see [cachedPageThumbnail]).
      */
     suspend fun pageThumbnail(page: Page, widthPx: Int): ImageBitmap? {
-        val generation = thumbnailGeneration
+        val generation = currentThumbnailGeneration()
         val version = contentVersion
         cachedPageThumbnail(page)?.let { return it }
         return withContext(Dispatchers.Default) {
@@ -5439,7 +5439,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     /** The square thumbnail for the canvas at [uri]; null when it is not a readable canvas. */
     suspend fun canvasTileThumbnail(uri: String): ImageBitmap? {
         if (withContext(Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
-        val generation = thumbnailGeneration
+        val generation = currentThumbnailGeneration()
         synchronized(noteThumbs) { noteThumbs.get(uri)?.let { return it } }
         return withContext(thumbDispatcher) {
             delay(150)
@@ -5461,6 +5461,16 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             }
             publishThumbnail(uri, bmp, generation)
         }
+    }
+
+    /** A seal invalidates the disk cache for every pane, including its memory tiles. */
+    private fun currentThumbnailGeneration(): Long = synchronized(noteThumbs) {
+        val current = thumbCache.generation()
+        if (thumbnailGeneration != current) {
+            thumbnailGeneration = current
+            noteThumbs.evictAll()
+        }
+        current
     }
 
     private fun isCurrentThumbnail(generation: Long): Boolean =
@@ -5501,8 +5511,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private val pageThumbPx = 600
 
     /** An already-loaded tile for [uri] at its current content, to seed the grid instantly. */
-    fun cachedNoteTile(uri: String, name: String, modified: Long): ImageBitmap? =
-        synchronized(noteThumbs) { noteThumbs.get(thumbKey(uri, name, modified)) }
+    fun cachedNoteTile(uri: String, name: String, modified: Long): ImageBitmap? {
+        if (com.xnotes.platform.VaultPdfConsumers.isConverting(uri)) return null
+        currentThumbnailGeneration()
+        return synchronized(noteThumbs) { noteThumbs.get(thumbKey(uri, name, modified)) }
+    }
 
     /**
      * The square thumbnail for the note at [uri], for the explorer grid. Returns a cached hit
@@ -5517,8 +5530,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private suspend fun noteTileThumbnailWithConsumer(uri: String, name: String, modified: Long): ImageBitmap? {
-        if (withContext(kotlinx.coroutines.Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
-        val generation = thumbnailGeneration
+        if (withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false
+            }) return null
+        val generation = currentThumbnailGeneration()
         val key = thumbKey(uri, name, modified)
         synchronized(noteThumbs) { noteThumbs.get(key)?.let { return it } }
         return withContext(thumbDispatcher) {
@@ -5531,12 +5546,17 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 if (key != uri) countPages(uri, doc, modified)
                 try {
                     val vs = viewSettingsFor(uri)
-                    renderDocThumbnailSquare(doc, tilePx, pdfPageFilterFor(vs), vs.rotation)?.also { thumbCache.store(key, it, generation) } ?: return@withContext null
+                    renderDocThumbnailSquare(doc, tilePx, pdfPageFilterFor(vs), vs.rotation)?.also {
+                        if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) == false)
+                            thumbCache.store(key, it, generation)
+                    } ?: return@withContext null
                 } finally {
                     doc.pdfFile?.delete() // transient doc loaded just for a thumbnail; drop its extracts
                     deleteImageTemps(doc)
                 }
             }
+            if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false)
+                return@withContext null
             publishThumbnail(key, bmp, generation)
         }
     }
@@ -5546,28 +5566,40 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * cached tile is carried over to it, where drawing it again would mean reading the whole note.
      */
     private fun carryTile(uri: String, name: String, before: Long, after: Long) {
-        if (before < 0L || after < 0L || before == after) return
-        val generation = thumbnailGeneration
-        val old = thumbKey(uri, name, before)
-        val new = thumbKey(uri, name, after)
-        if (old == new) return
-        for ((from, to) in listOf(old to new, pageThumbKey(old) to pageThumbKey(new))) {
-            val bmp = runCatching { thumbCache.load(from, generation) }.getOrNull() ?: continue
-            thumbCache.store(to, bmp, generation)
-            publishThumbnail(to, bmp, generation)
+        val consumer = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(uri) }.getOrNull() ?: return
+        consumer.use {
+            if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return
+            if (before < 0L || after < 0L || before == after) return
+            val generation = currentThumbnailGeneration()
+            val old = thumbKey(uri, name, before)
+            val new = thumbKey(uri, name, after)
+            if (old == new) return
+            for ((from, to) in listOf(old to new, pageThumbKey(old) to pageThumbKey(new))) {
+                val bmp = runCatching { thumbCache.load(from, generation) }.getOrNull() ?: continue
+                thumbCache.store(to, bmp, generation)
+                publishThumbnail(to, bmp, generation)
+            }
         }
     }
 
     /** A converted file shows the first page it showed before: its cached tile goes with it to the new file. */
     private fun carryTileAcross(oldUri: String, oldName: String, oldModified: Long, newUri: String, newName: String) {
-        val generation = thumbnailGeneration
-        val newModified = stampOf(newUri)?.modified ?: return
-        val old = thumbKey(oldUri, oldName, oldModified)
-        val new = thumbKey(newUri, newName, newModified)
-        for ((from, to) in listOf(old to new, pageThumbKey(old) to pageThumbKey(new))) {
-            val bmp = runCatching { thumbCache.load(from, generation) }.getOrNull() ?: continue
-            thumbCache.store(to, bmp, generation)
-            publishThumbnail(to, bmp, generation)
+        val source = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(oldUri) }.getOrNull() ?: return
+        source.use {
+            val target = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(newUri) }.getOrNull() ?: return
+            target.use {
+                if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, oldUri) != false ||
+                    com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, newUri) != false) return
+                val generation = currentThumbnailGeneration()
+                val newModified = stampOf(newUri)?.modified ?: return
+                val old = thumbKey(oldUri, oldName, oldModified)
+                val new = thumbKey(newUri, newName, newModified)
+                for ((from, to) in listOf(old to new, pageThumbKey(old) to pageThumbKey(new))) {
+                    val bmp = runCatching { thumbCache.load(from, generation) }.getOrNull() ?: continue
+                    thumbCache.store(to, bmp, generation)
+                    publishThumbnail(to, bmp, generation)
+                }
+            }
         }
     }
 
@@ -5575,8 +5607,11 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun pageThumbKey(tile: String): String = "$tile#page"
 
     /** An already-rendered whole-page thumbnail for [uri], to seed a tile instantly. */
-    fun cachedPageThumb(uri: String, name: String, modified: Long): ImageBitmap? =
-        synchronized(noteThumbs) { noteThumbs.get(pageThumbKey(thumbKey(uri, name, modified))) }
+    fun cachedPageThumb(uri: String, name: String, modified: Long): ImageBitmap? {
+        if (com.xnotes.platform.VaultPdfConsumers.isConverting(uri)) return null
+        currentThumbnailGeneration()
+        return synchronized(noteThumbs) { noteThumbs.get(pageThumbKey(thumbKey(uri, name, modified))) }
+    }
 
     /**
      * The first page whole, for Gallery and the "Whole page" tiles: [pageThumbPx] tall at the page's own shape,
@@ -5589,8 +5624,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private suspend fun pageThumbnailWithConsumer(uri: String, name: String, modified: Long): ImageBitmap? {
-        if (withContext(kotlinx.coroutines.Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return null
-        val generation = thumbnailGeneration
+        if (withContext(kotlinx.coroutines.Dispatchers.IO) {
+                com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false
+            }) return null
+        val generation = currentThumbnailGeneration()
         val key = pageThumbKey(thumbKey(uri, name, modified))
         synchronized(noteThumbs) { noteThumbs.get(key)?.let { return it } }
         return withContext(thumbDispatcher) {
@@ -5617,8 +5654,13 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                         deleteImageTemps(doc)
                     }
                 } ?: return@withContext null
-                rendered.also { thumbCache.store(key, it, generation) }
+                rendered.also {
+                    if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) == false)
+                        thumbCache.store(key, it, generation)
+                }
             }
+            if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false)
+                return@withContext null
             publishThumbnail(key, bmp, generation)
         }
     }
@@ -5630,8 +5672,10 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     }
 
     private suspend fun pageStripWithConsumer(uri: String, name: String, max: Int, heightPx: Int): List<ImageBitmap> {
-        if (withContext(Dispatchers.IO) { com.xnotes.platform.VaultFiles.isLocked(appContext, uri) }) return emptyList()
-        val generation = thumbnailGeneration
+        if (withContext(Dispatchers.IO) {
+                com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false
+            }) return emptyList()
+        val generation = currentThumbnailGeneration()
         if (DocumentKind.ofName(name) == DocumentKind.CANVAS) return emptyList()
         return withContext(thumbDispatcher) {
             val doc = runCatching { readStoredNote(uri, name) }.getOrNull() ?: return@withContext emptyList()
@@ -5686,24 +5730,27 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
      * rather than caching the wrong pixels. Called from [goHome] — never during editing.
      */
     private suspend fun regenerateClosedNoteThumb(uri: String) {
-        if (VaultPdfOwners.contains(state.document)) return
-        val generation = thumbnailGeneration
-        val doc = state.document
-        if (PdfPasswordSessions[doc]?.protection != null) return
-        // A PDF's tile is asked for by the file's modified time, which the save just made has set.
-        val key = thumbKey(uri, doc.displayName, knownStamps[uri]?.modified ?: -1L)
-        // The closing note's own filter + rotation, captured before any swap.
-        val filter = pdfPageFilter()
-        val rotation = viewSettings.rotation
-        withContext(thumbDispatcher) {
-            if (com.xnotes.platform.VaultFiles.isLocked(appContext, uri)) return@withContext
-            if (state.document !== doc) return@withContext // a new note was opened; don't cache stale pixels
-            val bmp = runCatching { renderDocThumbnailSquare(doc, tilePx, filter, rotation) }.getOrNull() ?: return@withContext
-            thumbCache.store(key, bmp, generation)
-            // The whole-page tile is drawn again the next time it's shown.
-            synchronized(noteThumbs) { noteThumbs.remove(pageThumbKey(key)) }
-            thumbCache.remove(pageThumbKey(key))
-            publishThumbnail(key, bmp, generation)
+        val consumer = runCatching { com.xnotes.platform.VaultPdfConsumers.acquire(uri) }.getOrNull() ?: return
+        consumer.use {
+            if (VaultPdfOwners.contains(state.document)) return
+            val generation = currentThumbnailGeneration()
+            val doc = state.document
+            if (PdfPasswordSessions[doc]?.protection != null) return
+            // The save's modified time is used for the next explorer request.
+            val key = thumbKey(uri, doc.displayName, knownStamps[uri]?.modified ?: -1L)
+            val filter = pdfPageFilter()
+            val rotation = viewSettings.rotation
+            withContext(thumbDispatcher) {
+                if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@withContext
+                if (state.document !== doc) return@withContext
+                val bmp = runCatching { renderDocThumbnailSquare(doc, tilePx, filter, rotation) }.getOrNull()
+                    ?: return@withContext
+                if (com.xnotes.platform.VaultFiles.isSealed(appContext.contentResolver, uri) != false) return@withContext
+                thumbCache.store(key, bmp, generation)
+                synchronized(noteThumbs) { noteThumbs.remove(pageThumbKey(key)) }
+                thumbCache.remove(pageThumbKey(key))
+                publishThumbnail(key, bmp, generation)
+            }
         }
     }
 

@@ -15,6 +15,15 @@ class VaultPdfProtectionReachabilityTest {
         assertTrue(Reachability.mentions("VaultPdfTransactions.kt", "VaultPdfConversion(store(context)).convert("))
         assertTrue(Reachability.mentions("VaultPdfTransactions.kt", "VaultFiles.requirePlainAllowed(context, Uri.parse(record.uri))"))
     }
+    @Test fun sealingClearsEveryPersistentPreviewBeforeWriting() {
+        assertTrue(Reachability.mentions("VaultPdfProtection.kt", "purgeAll()"))
+        assertTrue(Reachability.mentions("VaultPdfProtection.kt", "PdfOcr.withoutLegacyCache(context)"))
+        assertTrue(Reachability.mentions("VaultPdfProtection.kt", "PdfOcr.withoutSourceCache(context, uri, hashes)"))
+        assertTrue(Reachability.mentions("VaultPdfProtection.kt", "NoteSearchIndexer.withSealedPrivacy(context, uri, write)"))
+        assertTrue(Reachability.mentions("PdfOcr.kt", "epoch != cacheEpoch"))
+        assertTrue(Reachability.mentions("NoteSearchIndexer.kt", "VaultPdfConsumers.acquire(uri).use"))
+    }
+
     @org.junit.Test fun guardedConversionDispatchIsConnected() {
         assertTrue(Reachability.mentions("VaultActions.kt", "VaultPdfProtection.change("))
         assertTrue(Reachability.mentions("VaultActions.kt", "VaultPdfProtection.explorerEnabled()"))
