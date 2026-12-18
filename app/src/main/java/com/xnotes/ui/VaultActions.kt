@@ -28,7 +28,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 internal fun vaultCanLock(entry: BrowseEntry): Boolean =
-    entry.isDir || DocumentKind.ofName(entry.name)?.let { it != DocumentKind.PDF } == true
+    entry.isDir || DocumentKind.ofName(entry.name)?.let {
+        it != DocumentKind.PDF || com.xnotes.platform.VaultPdfProtection.explorerEnabled()
+    } == true
 
 private val vaultEntryWrites = Mutex()
 
@@ -67,6 +69,7 @@ internal fun lockEntries(
             return@launch
         }
         var inherited = false
+        val generation = VaultSession.ticket()
         val changed = withContext(Dispatchers.IO) {
             vaultEntryWrites.withLock {
                 val vault = VaultSession.borrow(tree) ?: return@withLock false
@@ -74,7 +77,18 @@ internal fun lockEntries(
                     val supported = entries.filter(::vaultCanLock)
                     val sidecars = com.xnotes.platform.CommentSidecarStore(context, editor.markdownNotes)
                     fun rewriteWithComments(entry: BrowseEntry, seal: Boolean): Boolean {
-                        fun change(protect: Boolean) = editor.rewriteNoteLock(entry.documentUri, vault, protect)
+                        fun change(protect: Boolean): Boolean {
+                            if (DocumentKind.ofName(entry.name) == DocumentKind.PDF) {
+                                if (!com.xnotes.platform.VaultPdfProtection.explorerEnabled()) return false
+                                return runCatching {
+                                    com.xnotes.platform.VaultPdfProtection.change(
+                                        context, entry.documentUri, protect, generation,
+                                    ) { true }
+                                    true
+                                }.getOrDefault(false)
+                            }
+                            return editor.rewriteNoteLock(entry.documentUri, vault, protect)
+                        }
                         return if (DocumentKind.ofName(entry.name) == DocumentKind.MARKDOWN)
                             sidecars.changeProtection(entry.documentUri, vault, seal, ::change)
                         else change(seal)

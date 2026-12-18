@@ -26,6 +26,7 @@ internal class VaultPdfDocument private constructor(private val shared: Shared) 
         val lease: VaultPdfWorkspace.Lease,
         var revision: DocumentFingerprint,
     ) {
+        val consumer = VaultPdfConsumers.acquire(uri)
         val saveLock = Any()
         var references = 1
         var draft: VaultPdfDraft? = null
@@ -44,7 +45,15 @@ internal class VaultPdfDocument private constructor(private val shared: Shared) 
     fun isAvailable(): Boolean = synchronized(shared) { !closed && shared.lease.isAvailable() }
 
     /** The renderer releases its lease after the native PDFium handle closes. */
-    fun openRenderer(file: java.io.File): PdfSource = PdfSource.openVault(retainSource(), file)
+    fun openRenderer(file: java.io.File): PdfSource {
+        val lease = retainSource()
+        return try {
+            PdfSource.openVault(lease, file, VaultPdfConsumers.acquire(uri))
+        } catch (e: Throwable) {
+            lease.close()
+            throw e
+        }
+    }
 
     fun retainSource(): VaultPdfWorkspace.Lease = synchronized(shared) {
         check(!closed) { "The PDF document is closed." }
@@ -170,7 +179,13 @@ internal class VaultPdfDocument private constructor(private val shared: Shared) 
             if (!closed) {
                 closed = true
                 shared.references--
-                if (shared.references == 0) shared.lease.close()
+                if (shared.references == 0) {
+                    try {
+                        shared.lease.close()
+                    } finally {
+                        shared.consumer.close()
+                    }
+                }
             }
         }
     }
@@ -203,8 +218,14 @@ internal class VaultPdfDocument private constructor(private val shared: Shared) 
                     checkBase()
                     VaultPdfEditorJournal.restore(context, snapshot, ticket, decode).use { restored ->
                         checkBase()
-                        val shared = Shared(context.applicationContext, source.uri, source.root, ticket, restored.lease.retain(), source.base)
-                        Triple(restored.value, VaultPdfDocument(shared), restored.pendingRedaction)
+                        val lease = restored.lease.retain()
+                        try {
+                            val shared = Shared(context.applicationContext, source.uri, source.root, ticket, lease, source.base)
+                            Triple(restored.value, VaultPdfDocument(shared), restored.pendingRedaction)
+                        } catch (e: Throwable) {
+                            lease.close()
+                            throw e
+                        }
                     }
                 }
             }

@@ -15,4 +15,10 @@ class VaultPdfProtectionReachabilityTest {
         assertTrue(Reachability.mentions("VaultPdfTransactions.kt", "VaultPdfConversion(store(context)).convert("))
         assertTrue(Reachability.mentions("VaultPdfTransactions.kt", "VaultFiles.requirePlainAllowed(context, Uri.parse(record.uri))"))
     }
+    @org.junit.Test fun guardedConversionDispatchIsConnected() {
+        assertTrue(Reachability.mentions("VaultActions.kt", "VaultPdfProtection.change("))
+        assertTrue(Reachability.mentions("VaultActions.kt", "VaultPdfProtection.explorerEnabled()"))
+        assertTrue(Reachability.mentions("VaultPdfDocument.kt", "VaultPdfConsumers.acquire(uri)"))
+        assertTrue(Reachability.mentions("Editor.kt", "VaultPdfEditorConsumers.attach("))
+    }
 }

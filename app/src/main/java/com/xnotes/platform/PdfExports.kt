@@ -176,6 +176,9 @@ object PdfExports {
 
     // --- open notes ---
 
+    /** Whether an ordinary editor is holding this PDF. */
+    internal fun isHeld(uri: String): Boolean = keyOf(uri) in held
+
     /** The note at [uri] is on screen: its export is put off, and one that is running is dropped. */
     fun hold(uri: String) {
         val key = keyOf(uri)

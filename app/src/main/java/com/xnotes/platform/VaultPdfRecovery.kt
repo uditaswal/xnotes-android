@@ -21,6 +21,26 @@ internal object VaultPdfRecovery {
         check(VaultFiles.treeOf(Uri.parse(uri)) == root) { "The PDF belongs to another library." }
     }
 
+    /**
+     * Recovery remains discoverable when a failed provider write damaged the
+     * envelope header. Draft metadata is inspected only in an unlocked session.
+     */
+    fun mayHaveRecovery(context: Context, root: String, uri: String): Boolean = runCatching {
+        checkRoot(root, uri)
+        if (VaultPdfTransactions.pending(context, uri).isNotEmpty()) return@runCatching true
+        if (VaultSession.get(root) == null) {
+            return@runCatching VaultFiles.isSealed(context.contentResolver, uri) != false ||
+                VaultFiles.hasKeyFile(context, root)
+        }
+        val identity = PdfExports.keyOf(uri)
+        val drafts = VaultPdfDrafts.list(context, root)
+        val editors = VaultPdfEditorJournal.list(context, root)
+        drafts.unreadableIds.isNotEmpty() || editors.unreadableIds.isNotEmpty() ||
+            drafts.drafts.any { it.source.identity == identity } ||
+            editors.snapshots.any { it.source.identity == identity } ||
+            VaultFiles.isSealed(context.contentResolver, uri) != false
+    }.getOrDefault(true)
+
     fun load(context: Context, root: String, uri: String): Snapshot {
         checkRoot(root, uri)
         val (ticket, vault) = checkNotNull(VaultSession.borrowSnapshot(root)) { "The vault is locked." }
