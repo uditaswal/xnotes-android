@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -189,6 +190,9 @@ class PdfInlineEditTest {
         ui.runOnIdle { editor.selectTool(Tool.TEXT) }
         tapPdf(editor, 0, 80.0, 705.0)
         ui.waitUntil(20_000) { ui.onAllNodesWithTag("pdf-inline-delete").fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag("pdf-inline-delete").assertIsDisplayed()
+        ui.onNodeWithTag("pdf-inline-cancel").assertIsDisplayed()
+        ui.onNodeWithTag("pdf-inline-done").assertIsDisplayed()
         ui.onNodeWithTag("pdf-inline-delete").performClick()
         ui.waitUntil(20_000) { firstPageText(editor).contains("BA") && !firstPageText(editor).contains("AB") }
         tapToolbar(R.string.undo)
