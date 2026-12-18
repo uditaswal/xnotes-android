@@ -22,6 +22,9 @@ internal object VaultPdfOwners {
     fun contains(document: Document): Boolean = documents.containsKey(document)
 
     @Synchronized
+    fun isOpen(uri: String): Boolean = documents.values.any { it.uri == uri }
+
+    @Synchronized
     fun revoked(document: Document): Boolean = documents[document]?.isAvailable() == false
 
     @Synchronized
@@ -32,6 +35,7 @@ internal object VaultPdfOwners {
 
     @Synchronized
     fun release(document: Document) {
+        VaultEditorJournals.retire(document)
         documents.remove(document)?.close()
     }
 }

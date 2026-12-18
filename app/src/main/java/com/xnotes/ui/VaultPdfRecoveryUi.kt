@@ -21,6 +21,7 @@ import com.xnotes.core.crypt.VaultTransactionChoice
 import com.xnotes.core.crypt.VaultTransactionRecord
 import com.xnotes.platform.VaultFiles
 import com.xnotes.platform.VaultPdfRecovery
+import com.xnotes.platform.VaultPdfEditorSnapshot
 import com.xnotes.platform.VaultPdfTransactions
 import com.xnotes.platform.VaultSession
 import com.xnotes.ui.icons.XnotesIcons
@@ -55,11 +56,13 @@ private sealed class PdfRecoveryAction {
     class Finish(val record: VaultTransactionRecord) : PdfRecoveryAction()
     class Draft(val draft: VaultPdfDraft) : PdfRecoveryAction()
     class Discard(val draft: VaultPdfDraft) : PdfRecoveryAction()
+    class Editor(val snapshot: VaultPdfEditorSnapshot) : PdfRecoveryAction()
+    class DiscardEditor(val snapshot: VaultPdfEditorSnapshot) : PdfRecoveryAction()
 }
 
 /** Recovery is opened from the PDF's explorer menu, even if a failed write damaged its header. */
 @Composable
-internal fun VaultPdfRecoveryDialog(prompt: VaultPrompt.RecoverPdf, onClose: () -> Unit) {
+internal fun VaultPdfRecoveryDialog(editor: Editor, prompt: VaultPrompt.RecoverPdf, onClose: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val unlocked by VaultSession.unlockedRoot.collectAsState()
     val generation by VaultSession.sessionGeneration.collectAsState()
@@ -85,7 +88,13 @@ internal fun VaultPdfRecoveryDialog(prompt: VaultPrompt.RecoverPdf, onClose: () 
     val data = snapshot
     fun execute() {
         val current = data?.current
-        if (selected == null || current == null && selected !is PdfRecoveryAction.Discard) return
+        if (selected == null || current == null && selected !is PdfRecoveryAction.Discard &&
+            selected !is PdfRecoveryAction.DiscardEditor) return
+        if (selected is PdfRecoveryAction.Editor) {
+            onClose()
+            editor.recoverVaultEditor(selected.snapshot, generation, prompt.name)
+            return
+        }
         busy = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -106,6 +115,11 @@ internal fun VaultPdfRecoveryDialog(prompt: VaultPrompt.RecoverPdf, onClose: () 
                             VaultPdfRecovery.discard(context, selected.draft)
                             R.string.vault_pdf_recover_done
                         }
+                        is PdfRecoveryAction.DiscardEditor -> {
+                            com.xnotes.platform.VaultPdfEditorJournal.discard(context, selected.snapshot, generation)
+                            R.string.vault_pdf_recover_done
+                        }
+                        is PdfRecoveryAction.Editor -> error("Editor recovery must run on the main thread.")
                     }
                 }
             }
@@ -118,7 +132,8 @@ internal fun VaultPdfRecoveryDialog(prompt: VaultPrompt.RecoverPdf, onClose: () 
     if (unlocked != prompt.root) return
     if (selected != null) {
         val warning = when (selected) {
-            is PdfRecoveryAction.Discard -> R.string.vault_pdf_recover_discard_warning
+            is PdfRecoveryAction.Discard, is PdfRecoveryAction.DiscardEditor -> R.string.vault_pdf_recover_discard_warning
+            is PdfRecoveryAction.Editor -> R.string.vault_pdf_editor_restore_warning
             is PdfRecoveryAction.Finish -> R.string.vault_pdf_recover_finish_warning
             is PdfRecoveryAction.Transaction -> {
                 val format = if (selected.choice == VaultTransactionChoice.ORIGINAL)
@@ -157,7 +172,7 @@ internal fun VaultPdfRecoveryDialog(prompt: VaultPrompt.RecoverPdf, onClose: () 
             if (data.current == null) androidx.compose.material3.Text(stringResource(R.string.vault_pdf_recover_access))
             if (data.unreadableDrafts)
                 androidx.compose.material3.Text(stringResource(R.string.vault_pdf_recover_unreadable))
-            if (data.transactions.isEmpty() && data.drafts.isEmpty() && !data.unreadableDrafts)
+            if (data.transactions.isEmpty() && data.drafts.isEmpty() && data.editorSnapshots.isEmpty() && !data.unreadableDrafts)
                 androidx.compose.material3.Text(stringResource(R.string.vault_pdf_recover_empty))
             data.transactions.forEach { record ->
                 androidx.compose.material3.Text(stringResource(R.string.vault_pdf_recover_transaction))
@@ -174,6 +189,21 @@ internal fun VaultPdfRecoveryDialog(prompt: VaultPrompt.RecoverPdf, onClose: () 
                     }
                     DialogButton(stringResource(R.string.vault_pdf_recover_replacement), enabled = !busy && data.current != null) {
                         action = PdfRecoveryAction.Transaction(record, VaultTransactionChoice.REPLACEMENT)
+                    }
+                }
+            }
+            data.editorSnapshots.forEach { snapshot ->
+                val state = VaultPdfRecoveryPolicy.draft(snapshot.source.base, data.current)
+                androidx.compose.material3.Text(stringResource(R.string.vault_pdf_editor_revision, snapshot.revision))
+                if (state == VaultDraftApplicability.CONFLICT)
+                    androidx.compose.material3.Text(stringResource(R.string.vault_pdf_recover_conflict))
+                DialogButtons {
+                    DialogButton(
+                        stringResource(R.string.vault_pdf_editor_restore),
+                        enabled = !busy && state == VaultDraftApplicability.AVAILABLE && data.transactions.isEmpty(),
+                    ) { action = PdfRecoveryAction.Editor(snapshot) }
+                    DialogButton(stringResource(R.string.vault_pdf_recover_discard), enabled = !busy) {
+                        action = PdfRecoveryAction.DiscardEditor(snapshot)
                     }
                 }
             }

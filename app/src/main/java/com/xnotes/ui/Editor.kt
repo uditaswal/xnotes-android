@@ -3987,6 +3987,9 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         dirty = state.document.dirty
         title = state.document.title
         contentVersion++
+        if (state.document.dirty && VaultPdfOwners.contains(state.document)) {
+            VaultEditorJournals.changed(state.document, codec)
+        }
         AudioPlayback.closeIfGone(this)
         refreshView()
         refreshSearch()
@@ -4446,6 +4449,21 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         openAsyncNote(uri, name)
     }
 
+    /** Opens a selected authenticated editor snapshot after explicit recovery confirmation. */
+    internal fun recoverVaultEditor(snapshot: com.xnotes.platform.VaultPdfEditorSnapshot, generation: Long, name: String) {
+        if (VaultPdfOwners.isOpen(snapshot.source.uri)) {
+            message = appContext.getString(R.string.vault_pdf_editor_already_open)
+            return
+        }
+        autosaveScope.launch {
+            openFrom(snapshot.source.uri, name, unsaved = true, editorSnapshot = snapshot) {
+                VaultPdfReader.restore(appContext, snapshot, generation) { input, pdf, images ->
+                    codec.read(input, pdf, images)
+                }
+            }
+        }
+    }
+
     private suspend fun openAsyncNote(uri: String, name: String?) =
         openFrom(uri, name, askPdfPassword = true) { timing -> readStoredNote(uri, name, timing, ask = true) }
 
@@ -4458,6 +4476,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         name: String?,
         unsaved: Boolean = false,
         askPdfPassword: Boolean = false,
+        editorSnapshot: com.xnotes.platform.VaultPdfEditorSnapshot? = null,
         read: (com.xnotes.format.DocumentCodec.ReadTiming) -> Document?,
     ) {
         if (opening) return
@@ -4516,6 +4535,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             doc.dirty = false
             replaceDocument(doc)
             pendingVault.set(null) // the editor now owns the handle
+            if (editorSnapshot != null) VaultEditorJournals.seed(doc, editorSnapshot)
             if (doc.markdownSource != null) selectTool(Tool.TEXT)
             state.openFileBytes = fileBytes
             state.lastSaveBytes = fileBytes // the on-disk size, until the first autosave rewrites it
@@ -7798,6 +7818,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     ) {
         val doc = state.document
         val isVault = VaultPdfOwners.contains(doc)
+        val journalVersion = VaultEditorJournals.version(doc)
         val vault = if (isVault) runCatching { VaultPdfOwners.retain(doc) }.getOrNull() else null
         // Clean from here, not once the bytes land: [snapshot] already holds these edits, so an edit
         // arriving mid-write has to mark the document again and be carried by the next autosave.
@@ -7828,6 +7849,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
                 }
             }
             if (res != null) {
+                if (isVault) VaultEditorJournals.saved(doc, journalVersion)
                 // The note may have been closed or switched while the bytes were going out. The write
                 // still counts, but only the document it belongs to may have its flags touched.
                 if (state.document === doc) res.fork?.let { adoptNoteFork(it) }
@@ -12617,6 +12639,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
     private fun saveParkedVaultDocument(doc: Document, onDone: (Boolean) -> Unit) {
         val vault = runCatching { VaultPdfOwners.retain(doc) }.getOrNull() ?: return onDone(false)
         val snapshot = doc.snapshot()
+        val journalVersion = VaultEditorJournals.version(doc)
         val wasDirty = doc.dirty
         doc.dirty = false
         val pending = noteWriteJob
@@ -12625,6 +12648,7 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
             val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { writeVaultPdf(vault, snapshot, doc.displayName ?: doc.title) }.getOrDefault(false)
             }
+            if (ok) VaultEditorJournals.saved(doc, journalVersion)
             if (!ok) {
                 if (wasDirty) doc.dirty = true
                 message = appContext.getString(R.string.err_save_note)
