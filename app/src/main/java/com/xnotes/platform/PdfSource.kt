@@ -67,9 +67,13 @@ class PdfSource private constructor(
     }
 
     private fun ocrText(key: Int): PageText? {
-        if (PdfKey.turn(key) != 0) return null
-        val words = ocrWords[PdfKey.index(key)] ?: return null
-        return OcrPageText.of(words.map { OcrBox(it.text, it.left, it.top, it.right, it.bottom) })
+        val index = PdfKey.index(key)
+        val words = ocrWords[index] ?: return null
+        val text = OcrPageText.of(words.map { OcrBox(it.text, it.left, it.top, it.right, it.bottom) })
+        val turn = PdfKey.turn(key)
+        if (turn == 0) return text
+        val (width, height) = pageSizePoints(index) ?: return null
+        return OcrPageText.turned(text, width, height, turn)
     }
 
     /** The text of the pages last touched, for selecting and copying. */

@@ -103,7 +103,7 @@ object TextQuads {
         val t = text.top(i)
         val r = text.right(i)
         val b = text.bottom(i)
-        return when (text.quarter(i)) {
+        return when (text.readingQuarter(i)) {
             1 -> if (atEnd) TextCaret(r, b, l, b) else TextCaret(r, t, l, t)
             2 -> if (atEnd) TextCaret(l, b, l, t) else TextCaret(r, b, r, t)
             3 -> if (atEnd) TextCaret(l, t, r, t) else TextCaret(l, b, r, b)

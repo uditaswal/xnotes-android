@@ -58,4 +58,16 @@ class TextHitTest {
         assertEquals(2, TextHit.offsetAt(office, 13f, 6f))
         assertEquals(4, TextHit.offsetAt(office, 19f, 6f))
     }
+    @Test fun rightToLeftLettersAdvanceTowardTheLeft() {
+        val text = PageText(
+            intArrayOf('א'.code, 'ב'.code),
+            floatArrayOf(10f, 0f, 20f, 12f, 0f, 0f, 10f, 12f),
+            ByteArray(2), null,
+        )
+        assertEquals(0, TextHit.offsetAt(text, 18f, 6f))
+        assertEquals(1, TextHit.offsetAt(text, 12f, 6f))
+        assertEquals(2, TextHit.offsetAt(text, 2f, 6f))
+        assertEquals(TextCaret(20f, 0f, 20f, 12f), TextQuads.caret(text, 0, 2, false))
+        assertEquals(TextCaret(0f, 0f, 0f, 12f), TextQuads.caret(text, 0, 2, true))
+    }
 }

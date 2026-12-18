@@ -45,6 +45,12 @@ class PageText(
     /** [angle] to the nearest quarter turn: 0 reads rightward, 1 down, 2 leftward, 3 up. */
     fun quarter(i: Int): Int = Math.floorMod((angle(i) / 90f).roundToInt(), 4)
 
+    /** The direction in which character boundaries advance, including right-to-left runs. */
+    fun readingQuarter(i: Int): Int = when (Character.getDirectionality(codepoints[i])) {
+        Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> (quarter(i) + 2) % 4
+        else -> quarter(i)
+    }
+
     /** The extent of character [i]'s box across its line. */
     fun lineHeight(i: Int): Float = if (quarter(i) % 2 == 1) right(i) - left(i) else bottom(i) - top(i)
 

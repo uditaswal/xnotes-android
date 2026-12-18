@@ -1,5 +1,8 @@
 package com.xnotes.core.pdf
 
+import com.xnotes.core.geometry.Pt
+import com.xnotes.core.model.PageTurn
+
 /** One recognised word and its box in page points (72 per inch), top-left origin. */
 data class OcrBox(val text: String, val left: Float, val top: Float, val right: Float, val bottom: Float)
 
@@ -31,6 +34,27 @@ object OcrPageText {
             prev = w
         }
         return PageText(cps.toIntArray(), boxes.toFloatArray(), flags.toByteArray(), null)
+    }
+
+    /** Turns an OCR layer with its page, preserving the words' reading order. */
+    fun turned(text: PageText, width: Float, height: Float, turns: Int): PageText {
+        val q = PageTurn.normalize(turns)
+        if (q == 0) return text
+        val transform = PageTurn.affine(width.toDouble(), height.toDouble(), q)
+        val cps = IntArray(text.length)
+        val boxes = FloatArray(4 * text.length)
+        val flags = ByteArray(text.length)
+        for (i in 0 until text.length) {
+            cps[i] = text.codepoint(i)
+            flags[i] = if (text.isGenerated(i)) PageText.GENERATED.toByte() else 0
+            val a = transform.apply(Pt(text.left(i).toDouble(), text.top(i).toDouble()))
+            val b = transform.apply(Pt(text.right(i).toDouble(), text.bottom(i).toDouble()))
+            boxes[4 * i] = minOf(a.x, b.x).toFloat()
+            boxes[4 * i + 1] = minOf(a.y, b.y).toFloat()
+            boxes[4 * i + 2] = maxOf(a.x, b.x).toFloat()
+            boxes[4 * i + 3] = maxOf(a.y, b.y).toFloat()
+        }
+        return PageText(cps, boxes, flags, FloatArray(text.length) { 90f * q })
     }
 
     /** Whether [next] starts a new line: it sits left of where [prev] ended, or its middle is a half line lower. */
