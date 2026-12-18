@@ -29,7 +29,7 @@ class EditorSidebarDeviceTest {
         val settings = previous.copy(
             startOnHome = true,
             browseRoot = AppStorageDocumentsProvider.treeUri(context).toString(),
-            editorSidebarTabs = EditorSidebarTabs.DEFAULT,
+            prefs = previous.prefs.copy(editorSidebarTabs = EditorSidebarTabs.DEFAULT),
         )
         repo.save(settings)
         LiveSettings.set(settings)
@@ -42,7 +42,7 @@ class EditorSidebarDeviceTest {
                 ui.onNodeWithContentDescription(preferences).performClick()
                 ui.onNodeWithTag("editor-sidebar-comments").performScrollTo().performClick()
                 ui.waitForIdle()
-                assertFalse("comments" in repo.load().editorSidebarTabs)
+                assertFalse("comments" in repo.load().prefs.editorSidebarTabs)
             }
         } finally {
             repo.save(previous)
