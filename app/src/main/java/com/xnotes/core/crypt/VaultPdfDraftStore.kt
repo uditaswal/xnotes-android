@@ -90,6 +90,21 @@ class VaultPdfDraftStore(
         vault: Vault,
         isCurrent: () -> Boolean,
         input: () -> InputStream,
+    ): VaultPdfDraft = saveFromWriter(source, previous, vault, isCurrent) { output ->
+        input().use { plain -> copy(plain, output, isCurrent) }
+    }
+
+    /**
+     * Saves a streamed bundle. The writer may close its output, as ZIP writers do.
+     * Publication happens only after the writer finishes and the stage is verified.
+     */
+    fun saveFromWriter(
+        source: VaultPdfDraftSource,
+        previous: VaultPdfDraft?,
+        vault: Vault,
+        isCurrent: () -> Boolean,
+        validate: ((InputStream) -> Unit)? = null,
+        write: (OutputStream) -> Unit,
     ): VaultPdfDraft = synchronized(monitor) {
         current(isCurrent)
         validateSource(source)
@@ -110,10 +125,14 @@ class VaultPdfDraftStore(
         check(!stage.exists() && !next.exists()) { "Draft generation already exists." }
         var publishing = false
         try {
-            val content = input().use { plain ->
-                writeEncryptedStage(stage, plain, vault, isCurrent)
-            }
+            val content = writeEncryptedStage(stage, vault, isCurrent, write)
             verifyStage(stage, content, vault, isCurrent)
+            if (validate != null) {
+                stage.inputStream().use { encrypted ->
+                    vault.unlockingStream(encrypted).use { plain -> validate(plain) }
+                }
+                current(isCurrent)
+            }
             val revision = if (previous == null) 1L else Math.addExact(previous.revision, 1L)
             val draft = VaultPdfDraft(id, generation, revision, source, content)
             val journalBytes = encodeJournal(draft, vault)
@@ -244,7 +263,9 @@ class VaultPdfDraftStore(
         Unit
     }
 
-    private fun writeEncryptedStage(file: File, input: InputStream, vault: Vault, isCurrent: () -> Boolean): DocumentFingerprint {
+    private fun writeEncryptedStage(
+        file: File, vault: Vault, isCurrent: () -> Boolean, write: (OutputStream) -> Unit,
+    ): DocumentFingerprint {
         var result: DocumentFingerprint? = null
         val allowance = availableSpace()
         FileOutputStream(file).use { disk ->
@@ -262,7 +283,31 @@ class VaultPdfDraftStore(
                 }
                 override fun close() = flush()
             }
-            vault.lockingStream(limited).use { sealed -> result = copy(input, sealed, isCurrent) }
+            vault.lockingStream(limited).use { sealed ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                var size = 0L
+                val counted = object : OutputStream() {
+                    override fun write(b: Int) {
+                        current(isCurrent)
+                        check(size < maxDraftBytes) { "The PDF draft is too large." }
+                        sealed.write(b)
+                        digest.update(b.toByte())
+                        size++
+                    }
+                    override fun write(b: ByteArray, off: Int, len: Int) {
+                        current(isCurrent)
+                        check(len.toLong() <= maxDraftBytes - size) { "The PDF draft is too large." }
+                        sealed.write(b, off, len)
+                        digest.update(b, off, len)
+                        size += len
+                    }
+                    override fun flush() = sealed.flush()
+                    override fun close() = flush()
+                }
+                write(counted)
+                current(isCurrent)
+                result = DocumentFingerprint(size, digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) })
+            }
             disk.fd.sync()
         }
         syncDirectory(directory)
