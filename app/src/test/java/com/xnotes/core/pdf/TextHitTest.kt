@@ -70,4 +70,20 @@ class TextHitTest {
         assertEquals(TextCaret(20f, 0f, 20f, 12f), TextQuads.caret(text, 0, 2, false))
         assertEquals(TextCaret(0f, 0f, 0f, 12f), TextQuads.caret(text, 0, 2, true))
     }
+
+    @Test fun rotatedRightToLeftCaretsKeepTheGlyphOrientation() {
+        val edges = listOf(
+            0f to (TextCaret(20f, 0f, 20f, 12f) to TextCaret(0f, 0f, 0f, 12f)),
+            90f to (TextCaret(20f, 12f, 0f, 12f) to TextCaret(20f, 0f, 0f, 0f)),
+            180f to (TextCaret(0f, 12f, 0f, 0f) to TextCaret(20f, 12f, 20f, 0f)),
+            270f to (TextCaret(0f, 0f, 20f, 0f) to TextCaret(0f, 12f, 20f, 12f)),
+        )
+        for ((angle, expected) in edges) {
+            val text = PageText(
+                intArrayOf('א'.code), floatArrayOf(0f, 0f, 20f, 12f), ByteArray(1), floatArrayOf(angle),
+            )
+            assertEquals(expected.first, TextQuads.caret(text, 0, 1, false))
+            assertEquals(expected.second, TextQuads.caret(text, 0, 1, true))
+        }
+    }
 }
