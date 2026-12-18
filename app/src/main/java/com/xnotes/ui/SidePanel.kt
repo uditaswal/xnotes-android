@@ -113,15 +113,18 @@ internal val SIDE_PANEL_WIDTH = 224.dp
 /** The side panel's tabs; [SEARCH] is not a tab but the panel taken over by search, from the toolbar. */
 enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, COMMENTS, TASKS, NOTES, TIME, SEARCH }
 
+/** Tabs supported by the current note. */
+private fun availableTabs(editor: Editor): List<SidePanelTab> = if (editor.openIsMarkdown) {
+    listOf(SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
+} else {
+    listOf(SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.ANNOTATIONS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
+}
+
 /** The tabs along the panel's top. */
 internal fun shownTabs(editor: Editor): List<SidePanelTab> {
     // Preferences are stored outside Compose state. Observe their change counter.
     editor.prefsVersion
-    val available = if (editor.openIsMarkdown) {
-        listOf(SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
-    } else {
-        listOf(SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.ANNOTATIONS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
-    }
+    val available = availableTabs(editor)
     return available.filter { it.name.lowercase() in editor.preferences.editorSidebarTabs }
         .ifEmpty { listOf(SidePanelTab.CONTENTS) }
 }
@@ -145,7 +148,7 @@ fun SidePanel(
 ) {
     val palette = LocalPalette.current
     val tab = editor.sidePanelTab.let {
-        if (it == SidePanelTab.SEARCH || it in shownTabs(editor)) it
+        if (it == SidePanelTab.SEARCH || it in availableTabs(editor)) it
         else shownTabs(editor).first()
     }
     var pickingCover by remember { mutableStateOf(false) }
@@ -235,7 +238,9 @@ private const val TABS_PER_ROW = 4
 @Composable
 private fun PanelTabs(editor: Editor, current: SidePanelTab) {
     val palette = LocalPalette.current
-    val tabs = shownTabs(editor)
+    val shown = shownTabs(editor)
+    // An explicit toolbar action can open a hidden tab. Show it until the user switches away.
+    val tabs = if (current !in shown && current in availableTabs(editor)) shown + current else shown
     for (row in tabs.chunked(TABS_PER_ROW)) {
         key(row.first()) { PanelTabRow(editor, row, current) }
     }
@@ -294,7 +299,7 @@ private val TAB_PILL_H = 32.dp
 @Composable
 private fun RowScope.PanelTab(editor: Editor, tab: SidePanelTab, icon: ImageVector, label: String, shortcut: String? = null) {
     val palette = LocalPalette.current
-    val selected = (editor.sidePanelTab.takeIf { it in shownTabs(editor) } ?: shownTabs(editor).first()) == tab
+    val selected = editor.sidePanelTab == tab
     val tint by animateColorAsState(
         (if (selected) palette.selectionForeground else palette.accent).toComposeColor(),
         tween(GLIDE_TINT_MS),

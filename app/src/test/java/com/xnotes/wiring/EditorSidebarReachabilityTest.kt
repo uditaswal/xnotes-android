@@ -8,5 +8,7 @@ class EditorSidebarReachabilityTest {
         assertTrue(Reachability.mentions("PreferencesPane.kt", "EditorSidebarPreferences(prefs.editorSidebarTabs)"))
         assertTrue(Reachability.mentions("SidePanel.kt", "in editor.preferences.editorSidebarTabs"))
         assertTrue(Reachability.mentions("Preferences.kt", "editor_sidebar_tabs"))
+        assertTrue(Reachability.mentions("SidePanel.kt", "current in availableTabs(editor)"))
+        assertTrue(Reachability.mentions("Toolbar.kt", "editor.sidePanelTab = SidePanelTab.BOOKMARKS"))
     }
 }
