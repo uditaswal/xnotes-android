@@ -50,39 +50,14 @@ pub fn recognize(rgba: &[u8], width: u32, height: u32) -> Result<Vec<Vec<WordOut
 mod tests {
     use super::*;
 
-    const GLYPHS: [(char, [&str; 7]); 7] = [
-        ('H', ["X...X", "X...X", "X...X", "XXXXX", "X...X", "X...X", "X...X"]),
-        ('E', ["XXXXX", "X....", "X....", "XXXX.", "X....", "X....", "XXXXX"]),
-        ('L', ["X....", "X....", "X....", "X....", "X....", "X....", "XXXXX"]),
-        ('O', [".XXX.", "X...X", "X...X", "X...X", "X...X", "X...X", ".XXX."]),
-        ('W', ["X...X", "X...X", "X...X", "X.X.X", "X.X.X", "XX.XX", "X...X"]),
-        ('R', ["XXXX.", "X...X", "X...X", "XXXX.", "X.X..", "X..X.", "X...X"]),
-        ('D', ["XXXX.", "X...X", "X...X", "X...X", "X...X", "X...X", "XXXX."]),
-    ];
-
-    /// A white page with `text` set in a blocky 5x7 face, the way the Kotlin fixture `scanned.pdf` is drawn.
-    fn page(text: &str) -> (Vec<u8>, u32, u32) {
-        let (w, h, s) = (1275usize, 1650usize, 14usize);
-        let mut rgba = vec![255u8; w * h * 4];
-        let mut x0 = 150;
-        for ch in text.chars() {
-            if let Some((_, rows)) = GLYPHS.iter().find(|(c, _)| *c == ch) {
-                for (r, row) in rows.iter().enumerate() {
-                    for (c, v) in row.chars().enumerate() {
-                        if v == 'X' {
-                            for dy in 0..s {
-                                for dx in 0..s {
-                                    let i = ((300 + r * s + dy) * w + x0 + c * s + dx) * 4;
-                                    rgba[i..i + 3].fill(0);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            x0 += 6 * s;
-        }
-        (rgba, w as u32, h as u32)
+    /// The same Lato-rendered pixels are embedded in the device's image-only scanned PDF.
+    fn page() -> (Vec<u8>, u32, u32) {
+        const WIDTH: u32 = 1020;
+        const HEIGHT: u32 = 1320;
+        let gray = include_bytes!("../tests/fixtures/ocr-page.gray");
+        assert_eq!(gray.len(), (WIDTH * HEIGHT) as usize);
+        let rgba = gray.iter().flat_map(|&v| [v, v, v, 255]).collect();
+        (rgba, WIDTH, HEIGHT)
     }
 
     /// Reads a known word off a scanned page. Skipped when the models are not in the assets yet.
@@ -94,10 +69,11 @@ mod tests {
             return;
         };
         load(det, rec).expect("models load");
-        let (rgba, w, h) = page("HELLO WORLD");
+        let (rgba, w, h) = page();
         let lines = recognize(&rgba, w, h).expect("recognise");
         unload();
         let all: String = lines.iter().flat_map(|l| l.iter().map(|w| w.text.to_lowercase())).collect::<Vec<_>>().join(" ");
-        assert!(all.contains("hello"), "read {all:?}");
+        assert!(all.contains("hello world"), "read {all:?}");
+        assert!(all.contains("quick brown fox"), "read {all:?}");
     }
 }
