@@ -81,6 +81,31 @@ class DailyHoursTest {
         assertEquals(original, flow.plainText())
     }
 
+    @Test fun changingTheStartHourReordersFilledRowsWithoutLosingTheirPlans() {
+        val template = File("src/main/assets/md_templates/daily-timetable.md").readText()
+        val overnight = DailyHoursMarkdown.fill(template, DailyHours(22, 2))
+            .replace("| 22:00 | |", "| 22:00 | Start shift |")
+            .replace("| 01:00 | |", "| 01:00 | Break |")
+        val flow = MarkdownSource(overnight).flow()
+        val before = flow.plainText()
+        val change = DailyHoursFlow.change(flow, DailyHours(0, 23))!!
+        val after = flow.plainText()
+        val table = flow.paragraphs.firstNotNullOf { it.table }
+        val block = com.xnotes.core.text.CellIndex(flow.paragraphs).blockOf(table)!!
+        val times = (1 until block.rows).map { flow.paragraphs[block.cellFirstPara(it, 0)].plainText() }
+        assertEquals((0..23).map { DailyHours.hourLabel(it) }, times)
+        fun planAt(hour: Int): String {
+            val row = times.indexOf(DailyHours.hourLabel(hour)) + 1
+            return flow.paragraphs[block.cellFirstPara(row, 1)].plainText()
+        }
+        assertEquals("Start shift", planAt(22))
+        assertEquals("Break", planAt(1))
+        change.undo()
+        assertEquals(before, flow.plainText())
+        change.redo()
+        assertEquals(after, flow.plainText())
+    }
+
     @Test fun handwrittenHoursPreserveOtherPageSettings() {
         val original = PageStyle(template = "daily", spacing = 40.0, params = mapOf("water" to 3.0))
         val updated = DailyTemplateHours.apply(original, DailyHours(22, 2))

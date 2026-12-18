@@ -92,6 +92,20 @@ object DailyHoursFlow {
             commands += inserted.first
             edit.insertText(inserted.second, DailyHours.hourLabel(h)).first?.let(commands::add)
         }
+        // Filled rows can survive outside the previous range. Move whole rows so their
+        // contents and formatting stay with their hours when the start hour changes.
+        val finalBlock = CellIndex(flow.paragraphs).blockOf(schedule.table)
+        val ordered = if (finalBlock == null) emptyList() else (1 until finalBlock.rows).mapNotNull { row ->
+            hour.matchEntire(flow.paragraphs[finalBlock.cellFirstPara(row, 0)].plainText())
+                ?.groupValues?.get(1)?.toInt()
+        }.sortedBy { (it - hours.wake + 24) % 24 }
+        for ((index, value) in ordered.withIndex()) {
+            val block = CellIndex(flow.paragraphs).blockOf(schedule.table) ?: break
+            val from = (1 until block.rows).firstOrNull { row ->
+                flow.paragraphs[block.cellFirstPara(row, 0)].plainText() == DailyHours.hourLabel(value)
+            } ?: continue
+            if (from != index + 1) tables.moveRow(schedule.table, from, index + 1)?.let(commands::add)
+        }
         return when (commands.size) {
             0 -> null
             1 -> commands.single()

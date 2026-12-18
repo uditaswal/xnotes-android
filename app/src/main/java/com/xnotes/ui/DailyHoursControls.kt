@@ -49,23 +49,23 @@ internal fun DailyHoursDialog(
             }
         },
     ) {
-        HourChoice(stringResource(R.string.daily_wake), wake) { wake = it }
-        HourChoice(stringResource(R.string.daily_sleep), sleep) { sleep = it }
+        HourChoice(stringResource(R.string.daily_wake), wake, "wake") { wake = it }
+        HourChoice(stringResource(R.string.daily_sleep), sleep, "sleep") { sleep = it }
         if (wake == sleep) Text(stringResource(R.string.daily_hours_different), color = LocalPalette.current.danger.toComposeColor())
     }
 }
 
 @Composable
-private fun HourChoice(label: String, hour: Int, change: (Int) -> Unit) {
+private fun HourChoice(label: String, hour: Int, field: String, change: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val palette = LocalPalette.current
     Column {
         Text(label, color = palette.textDim.toComposeColor(), fontSize = 13.sp)
         androidx.compose.foundation.layout.Box {
-            SheetButton(DailyHours.hourLabel(hour), Modifier.fillMaxWidth()) { expanded = true }
+            SheetButton(DailyHours.hourLabel(hour), Modifier.fillMaxWidth().testTag("daily-hour-$field")) { expanded = true }
             DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                 for (h in 0..23) ChoiceMenuItem(h == hour, onClick = { change(h); expanded = false }) { fg ->
-                    Text(DailyHours.hourLabel(h), color = fg)
+                    Text(DailyHours.hourLabel(h), Modifier.testTag("daily-hour-option-$h"), color = fg)
                 }
             }
         }
