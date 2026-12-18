@@ -24,6 +24,9 @@ class PageText(
         require(angles == null || angles.size == codepoints.size) { "misaligned page text" }
     }
 
+    /** Horizontal glyphs in display order, computed on the first multiline selection. */
+    internal val selectionGlyphs by lazy { PdfSelectionColumns.glyphs(this) }
+
     /** The number of characters. */
     val length: Int get() = codepoints.size
 
