@@ -56,7 +56,18 @@ class VaultPdfProtectionDeviceTest {
             VaultPdfConsumers.conversion(uri).use {
                 rejected { VaultPdfConsumers.acquire(uri).close() }
             }
+            // Older OCR entries have only a content hash and no source mapping.
+            val legacy = File(com.xnotes.platform.PdfOcr.folder(context), "${"a".repeat(64)}.json")
+            legacy.parentFile!!.mkdirs()
+            legacy.writeText("[[]]")
+            val thumbs = com.xnotes.platform.NoteThumbnailCache(File(context.filesDir, "note_thumbs"))
+            val thumbGeneration = thumbs.useTheme("vault-test")
+            thumbs.store("private", android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888), thumbGeneration)
             assertTrue(VaultPdfProtection.change(context, uri, true, generation) { true }.changed)
+            assertTrue(!legacy.exists())
+            assertTrue(!thumbs.isCurrent(thumbGeneration))
+            thumbs.store("private", android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888), thumbGeneration)
+            assertTrue(thumbs.load("private", thumbs.generation()) == null)
             val owner = VaultPdfDocument.open(context, uri)
             val source = owner.retainSource().use { it.source }
             val renderer = owner.openRenderer(source)

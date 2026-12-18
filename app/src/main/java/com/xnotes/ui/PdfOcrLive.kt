@@ -94,7 +94,7 @@ internal fun PdfToolsOcrDialog(editor: Editor, index: Int, allPages: Boolean, on
                                     // The words of a protected PDF or a locked note are not kept in plain text.
                                     val keep = !protected && doc.path?.let { com.xnotes.platform.VaultFiles.isLocked(context, it) } != true
                                     ocr.run(file, PdfPageOps.contentHash(file), if (all) null else setOf(pdfPage),
-                                        isCancelled = { stop.get() || !job.isActive }, keep = keep,
+                                        isCancelled = { stop.get() || !job.isActive }, keep = keep, sourceUri = doc.path,
                                     ) { done, count -> progress = done to count }
                                 }.getOrNull()
                             }

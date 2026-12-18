@@ -1,6 +1,8 @@
 package com.xnotes.platform
 
 import java.io.Closeable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Coordinates live PDF consumers with envelope conversion. Admission never waits for
@@ -9,6 +11,11 @@ import java.io.Closeable
 internal object VaultPdfConsumers {
     private val readers = mutableMapOf<String, Int>()
     private val converting = mutableSetOf<String>()
+    private val mutableChanges = MutableStateFlow(0L)
+    val changes = mutableChanges.asStateFlow()
+
+    @Synchronized
+    fun isConverting(uri: String): Boolean = PdfExports.keyOf(uri) in converting
 
     @Synchronized
     fun acquire(uri: String): Closeable {
@@ -26,7 +33,11 @@ internal object VaultPdfConsumers {
         val key = PdfExports.keyOf(uri)
         check(key !in converting && key !in readers) { "The PDF is in use." }
         converting.add(key)
-        return token { converting.remove(key) }
+        mutableChanges.value++
+        return token {
+            converting.remove(key)
+            mutableChanges.value++
+        }
     }
 
     private fun token(release: () -> Unit): Closeable = object : Closeable {

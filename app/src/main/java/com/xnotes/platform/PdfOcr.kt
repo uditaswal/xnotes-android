@@ -41,6 +41,7 @@ class PdfOcr(private val context: Context) {
     fun readPages(key: String): Set<Int> = load(key)?.second.orEmpty()
 
     private fun load(key: String): Pair<List<List<OcrWord>>, Set<Int>>? = synchronized(cacheLock) {
+        if (purgingAll > 0 || key in blockedKeys) return@synchronized null
         val f = cacheFile(key)
         runCatching {
             val all = JSONArray(String(f.readFully(), Charsets.UTF_8))
@@ -70,14 +71,18 @@ class PdfOcr(private val context: Context) {
         only: Set<Int>? = null,
         isCancelled: () -> Boolean = { false },
         keep: Boolean = true,
+        sourceUri: String? = null,
         progress: (Int, Int) -> Unit = { _, _ -> },
     ): List<List<OcrWord>> {
+        val (cacheVersion, epoch) = synchronized(cacheLock) {
+            (if (key in blockedKeys || purgingAll > 0) -1L else cacheVersions[key] ?: 0L) to cacheEpoch
+        }
         // Scan and the PDF editor use the same native engine. Keep model load, recognition and
         // unload under one lock so another caller cannot unload a model between pages.
         while (!isCancelled()) {
             if (!engineLock.tryLock(100, TimeUnit.MILLISECONDS)) continue
             try {
-                return runLocked(pdf, key, only, isCancelled, keep, progress)
+                return runLocked(pdf, key, only, isCancelled, keep, sourceUri, cacheVersion, epoch, progress)
             } finally {
                 engineLock.unlock()
             }
@@ -91,6 +96,9 @@ class PdfOcr(private val context: Context) {
         only: Set<Int>?,
         isCancelled: () -> Boolean,
         keep: Boolean,
+        sourceUri: String?,
+        cacheVersion: Long,
+        epoch: Long,
         progress: (Int, Int) -> Unit,
     ): List<List<OcrWord>> {
         val before = load(key)
@@ -117,7 +125,7 @@ class PdfOcr(private val context: Context) {
                     if (!isCancelled()) progress(completed, todo.size)
                 } finally {
                     PdfKitNative.nativeOcrUnload()
-                    if (completed > 0 && keep) writeCache(key, pages)
+                    if (completed > 0 && keep) writeCache(key, pages, sourceUri, cacheVersion, epoch)
                 }
                 return pages.map { it.orEmpty() }
             }
@@ -129,7 +137,19 @@ class PdfOcr(private val context: Context) {
 
     private fun cacheFile(key: String) = AtomicFile(File(dir, "$key.json"))
 
-    private fun writeCache(key: String, pages: List<List<OcrWord>?>) = synchronized(cacheLock) {
+    private fun writeCache(
+        key: String, pages: List<List<OcrWord>?>, sourceUri: String?, version: Long, epoch: Long,
+    ) = synchronized(cacheLock) {
+        if (purgingAll > 0 || epoch != cacheEpoch || key in blockedKeys || version != (cacheVersions[key] ?: 0L) ||
+            sourceUri != null && (PdfExports.keyOf(sourceUri) in blockedUris ||
+                VaultFiles.isSealed(context.contentResolver, sourceUri) != false)
+        ) return@synchronized
+        if (sourceUri != null) {
+            val prefs = context.getSharedPreferences("ocr_sources", Context.MODE_PRIVATE)
+            val identity = PdfExports.keyOf(sourceUri)
+            val keys = prefs.getStringSet(identity, emptySet()).orEmpty() + key
+            check(prefs.edit().putStringSet(identity, keys).commit()) { "Cannot record the OCR source." }
+        }
         val cache = cacheFile(key)
         val bytes = toJson(pages).toString().toByteArray(Charsets.UTF_8)
         val out = cache.startWrite()
@@ -184,6 +204,86 @@ class PdfOcr(private val context: Context) {
 
         private val engineLock = ReentrantLock()
         private val cacheLock = Any()
+        private var cacheEpoch = 0L
+        private var purgingAll = 0
+
+        /**
+         * Removes legacy OCR caches whose source was never recorded. An embedded
+         * PDF can have a different hash from its containing document.
+         */
+        internal fun <T> withoutLegacyCache(context: Context, write: () -> T): T {
+            synchronized(cacheLock) {
+                cacheEpoch = Math.incrementExact(cacheEpoch)
+                purgingAll++
+                try {
+                    val dir = folder(context)
+                    if (dir.exists()) {
+                        val files = checkNotNull(dir.listFiles()) { "Cannot inspect the OCR cache." }
+                        for (file in files) check(file.delete()) { "Cannot remove the OCR cache." }
+                    }
+                } catch (error: Throwable) {
+                    purgingAll--
+                    throw error
+                }
+            }
+            try {
+                return write()
+            } finally {
+                synchronized(cacheLock) { purgingAll-- }
+            }
+        }
+        private val blockedKeys = mutableMapOf<String, Int>()
+        private val cacheVersions = mutableMapOf<String, Long>()
+        private val blockedUris = mutableSetOf<String>()
+
+        /**
+         * Removes words for the provider PDF and its embedded source, including
+         * keys recorded by earlier OCR runs. In-flight OCR cannot republish them.
+         */
+        internal fun <T> withoutSourceCache(context: Context, uri: String, hashes: Set<String>, write: () -> T): T {
+            val identity = PdfExports.keyOf(uri)
+            val prefs = context.getSharedPreferences("ocr_sources", Context.MODE_PRIVATE)
+            val keys = synchronized(cacheLock) {
+                check(blockedUris.add(identity)) { "The PDF OCR cache is already being cleared." }
+                val all = hashes + prefs.getStringSet(identity, emptySet()).orEmpty()
+                for (key in all) {
+                    blockedKeys[key] = (blockedKeys[key] ?: 0) + 1
+                    cacheVersions[key] = Math.incrementExact(cacheVersions[key] ?: 0L)
+                }
+                all
+            }
+            fun purge() {
+                synchronized(cacheLock) {
+                    val dir = folder(context)
+                    for (key in keys) {
+                        check(key.matches(Regex("[0-9a-f]{64}"))) { "Invalid OCR cache key." }
+                        val file = File(dir, "$key.json")
+                        AtomicFile(file).delete()
+                        check(listOf(file, File(file.path + ".bak"), File(file.path + ".new")).none { it.exists() }) {
+                            "Cannot remove the PDF OCR cache."
+                        }
+                    }
+                }
+            }
+            try {
+                purge()
+                val result = write()
+                purge()
+                synchronized(cacheLock) {
+                    check(prefs.edit().remove(identity).commit()) { "Cannot remove the OCR source record." }
+                }
+                return result
+            } finally {
+                synchronized(cacheLock) {
+                    blockedUris.remove(identity)
+                    for (key in keys) {
+                        val count = checkNotNull(blockedKeys[key])
+                        if (count == 1) blockedKeys.remove(key) else blockedKeys[key] = count - 1
+                    }
+                }
+            }
+        }
+
         private const val DPI = 200f
         private const val MAX_SIDE = 4000f
     }

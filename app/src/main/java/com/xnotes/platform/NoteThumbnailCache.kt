@@ -12,6 +12,10 @@ class NoteThumbnailCache(dir: File, maxFiles: Int = 256) {
 
     fun useTheme(theme: String): Long = files.useTheme(theme)
 
+    fun generation(): Long = files.generation()
+
+    fun purgeAll() = files.purgeAll()
+
     fun isCurrent(generation: Long): Boolean = files.isCurrent(generation)
 
     fun load(uri: String, generation: Long): Bitmap? = files.load(uri, generation) { png ->

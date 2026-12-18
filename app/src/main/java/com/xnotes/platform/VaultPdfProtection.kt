@@ -63,7 +63,10 @@ internal object VaultPdfProtection {
                     val from = if (sealed) VaultDocumentFormat.SEALED else VaultDocumentFormat.PLAIN
                     val to = if (seal) VaultDocumentFormat.SEALED else VaultDocumentFormat.PLAIN
                     val convert = { VaultPdfTransactions.convertLocked(context, uri, vault, from, to, ::authorized) }
-                    val revision = if (seal && !sealed) withSealedPdfPrivacy(context, uri, convert) else convert()
+                    val revision = if (seal && !sealed) {
+                        val hashes = VaultPdfOcrPrivacy.hashes(context, uri, ::authorized)
+                        withSealedPdfPrivacy(context, uri, convert, hashes)
+                    } else convert()
                     if (sealed && !seal) NoteSearchIndexer.saved(context, uri)
                     Result(sealed != seal, revision)
                 }
@@ -73,7 +76,16 @@ internal object VaultPdfProtection {
 }
 
 /** Clears persistent previews and excludes concurrent indexing or pinning during a seal. */
-internal fun <T> withSealedPdfPrivacy(context: Context, uri: String, write: () -> T): T =
-    StickyWidgetProvider.withoutPdfPin(context, uri) {
-        NoteSearchIndexer.withSealedPrivacy(context, uri, write)
+internal fun <T> withSealedPdfPrivacy(
+    context: Context, uri: String, write: () -> T, hashes: Set<String> = emptySet(),
+): T {
+    // Invalidate all aliases and modified-time keys while conversion excludes readers.
+    NoteThumbnailCache(java.io.File(context.applicationContext.filesDir, "note_thumbs")).purgeAll()
+    return PdfOcr.withoutLegacyCache(context) {
+        PdfOcr.withoutSourceCache(context, uri, hashes) {
+            StickyWidgetProvider.withoutPdfPin(context, uri) {
+                NoteSearchIndexer.withSealedPrivacy(context, uri, write)
+            }
+        }
     }
+}
