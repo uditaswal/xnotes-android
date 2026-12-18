@@ -43,6 +43,28 @@ class OcrPageTextTest {
         assertEquals("ok", t.text())
     }
 
+    @Test fun turnedWordsKeepTheirTextAndFollowThePage() {
+        val original = OcrPageText.of(listOf(OcrBox("ab", 10f, 20f, 30f, 30f)))
+        val expected = listOf(
+            TextQuad(10f, 20f, 30f, 30f, 0),
+            TextQuad(70f, 10f, 80f, 30f, 1),
+            TextQuad(70f, 70f, 90f, 80f, 2),
+            TextQuad(20f, 70f, 30f, 90f, 3),
+        )
+        for (turn in 0..3) {
+            val text = OcrPageText.turned(original, 100f, 100f, turn)
+            assertEquals("ab", text.text())
+            assertEquals(listOf(expected[turn]), TextQuads.of(text, 0, text.length))
+            val first = when (turn) {
+                1 -> TextHit.charAt(text, 75f, 15f)
+                2 -> TextHit.charAt(text, 85f, 75f)
+                3 -> TextHit.charAt(text, 25f, 85f)
+                else -> TextHit.charAt(text, 15f, 25f)
+            }
+            assertEquals(0, first)
+        }
+    }
+
     @Test fun emptyInputGivesEmptyText() {
         assertEquals(0, OcrPageText.of(emptyList()).length)
     }

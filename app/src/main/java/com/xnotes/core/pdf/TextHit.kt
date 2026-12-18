@@ -50,7 +50,7 @@ object TextHit {
         while (first > 0 && sameBox(text, first - 1, i)) first--
         var last = i
         while (last + 1 < text.length && sameBox(text, last + 1, i)) last++
-        val past = when (text.quarter(i)) {
+        val past = when (text.readingQuarter(i)) {
             1 -> y > (text.top(i) + text.bottom(i)) / 2
             2 -> x < (text.left(i) + text.right(i)) / 2
             3 -> y < (text.top(i) + text.bottom(i)) / 2
