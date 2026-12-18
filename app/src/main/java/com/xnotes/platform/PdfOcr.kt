@@ -132,8 +132,11 @@ class PdfOcr(private val context: Context) {
         }
     }
 
-    /** Drops the words kept for [key]: the PDF they were read from is gone, or was redacted. */
-    fun forget(key: String) = synchronized(cacheLock) { cacheFile(key).delete() }
+    /** Drops the words kept for [key] and prevents an in-flight OCR run from restoring them. */
+    fun forget(key: String) = synchronized(cacheLock) {
+        cacheVersions[key] = Math.incrementExact(cacheVersions[key] ?: 0L)
+        cacheFile(key).delete()
+    }
 
     private fun cacheFile(key: String) = AtomicFile(File(dir, "$key.json"))
 
