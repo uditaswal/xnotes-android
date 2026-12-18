@@ -113,25 +113,10 @@ internal class VaultPdfDocument private constructor(private val shared: Shared) 
         }
     }
 
-    /** Writes a full plaintext revision through the encrypted transaction service. */
+    /** Saves a repeatable snapshot through the same durable checkpoint path. */
     fun save(replacement: () -> InputStream) {
-        val operation = retain()
-        try {
-            synchronized(shared.saveLock) {
-                PdfExports.locked(shared.uri) {
-                    val (ticket, vault) = checkNotNull(VaultSession.borrowSnapshot(shared.root)) { "The vault is locked." }
-                    vault.use {
-                        check(ticket == shared.generation) { "The vault session changed." }
-                        shared.revision = VaultPdfTransactions.replaceIfCurrent(
-                            shared.context, shared.uri, vault, shared.revision, VaultDocumentFormat.SEALED,
-                            VaultDocumentFormat.SEALED, { VaultSession.isCurrent(shared.root, ticket) }, replacement,
-                        )
-                    }
-                }
-            }
-        } finally {
-            operation.close()
-        }
+        val draft = checkpoint(replacement)
+        commitCheckpoint(draft, replacement)
     }
 
     override fun close() {

@@ -81,7 +81,8 @@ class VaultPdfRecoveryDeviceTest {
                 }
                 val draft = VaultPdfDrafts.save(
                     context, VaultPdfDraftSource(root, uri, com.xnotes.platform.PdfExports.keyOf(uri), base), null,
-                ) { updated.inputStream() }
+                    input = { updated.inputStream() },
+                )
                 savedDraft = draft
                 val external = Vault.fromKey(key).use { it.lock(original + "\n% external\n".toByteArray()) }
                 target.writeBytes(external)

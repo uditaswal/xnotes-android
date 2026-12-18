@@ -75,24 +75,38 @@ class Vault private constructor(private var key: ByteArray?) : AutoCloseable {
     @Synchronized
     fun lockingStream(out: OutputStream): OutputStream {
         val noteKey = VaultCrypto.newKey()
-        val header = VaultCrypto.concat(NOTE_MAGIC, VaultCrypto.wrap(live(), noteKey))
-        // The stream owns the note key and clears it when it is closed.
-        return VaultStreams.sealing(out, header, noteKey, NOTE_MAGIC)
+        return try {
+            val header = VaultCrypto.concat(NOTE_MAGIC, VaultCrypto.wrap(live(), noteKey))
+            // The stream owns the note key and clears it when it is closed.
+            VaultStreams.sealing(out, header, noteKey, NOTE_MAGIC)
+        } catch (e: Throwable) {
+            noteKey.fill(0)
+            throw e
+        }
     }
 
     /** The content of a locked note read from [input], decrypted as it is read; [VaultException] when it is damaged or not this vault's. */
     @Synchronized
     fun unlockingStream(input: InputStream): InputStream {
-        val head = ByteArray(NOTE_MAGIC.size + WRAPPED_BYTES)
-        var n = 0
-        while (n < head.size) {
-            val got = input.read(head, n, head.size - n)
-            if (got < 0) throw VaultException("This is not a locked note.")
-            n += got
+        try {
+            val head = ByteArray(NOTE_MAGIC.size + WRAPPED_BYTES)
+            var n = 0
+            while (n < head.size) {
+                val got = input.read(head, n, head.size - n)
+                if (got <= 0) throw VaultException("This is not a locked note.")
+                n += got
+            }
+            if (!isLocked(head)) throw VaultException("This is not a locked note.")
+            val noteKey = VaultCrypto.unwrap(live(), head.copyOfRange(NOTE_MAGIC.size, head.size))
+            return VaultStreams.opening(input, noteKey, NOTE_MAGIC)
+        } catch (e: Throwable) {
+            try {
+                input.close()
+            } catch (close: Throwable) {
+                e.addSuppressed(close)
+            }
+            throw e
         }
-        if (!isLocked(head)) throw VaultException("This is not a locked note.")
-        val noteKey = VaultCrypto.unwrap(live(), head.copyOfRange(NOTE_MAGIC.size, head.size))
-        return VaultStreams.opening(input, noteKey, NOTE_MAGIC)
     }
 
     /** A new key file that opens with [newPassword]; the recovery phrase and every locked note stay as they were. */

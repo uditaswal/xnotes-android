@@ -188,4 +188,49 @@ class VaultTest {
             }
         }
     }
+    @Test
+    fun stalledEncryptedStreamsAreRefusedAtEveryBoundary() {
+        Vault.fromKey(ByteArray(32) { it.toByte() }).use { vault ->
+            val sealed = vault.lock(ByteArray(100_000) { 7 })
+            // Header, nonce prefix, chunk length and chunk data.
+            for (stop in listOf(0, 67, 75, 79)) {
+                val source = sealed.inputStream()
+                val stalled = object : java.io.InputStream() {
+                    var offset = 0
+                    override fun read(): Int = source.read().also { if (it >= 0) offset++ }
+                    override fun read(b: ByteArray, off: Int, len: Int): Int {
+                        if (offset >= stop) return 0
+                        return source.read(b, off, minOf(len, stop - offset)).also { if (it > 0) offset += it }
+                    }
+                }
+                try {
+                    stalled.use { vault.unlockingStream(it).use { opened -> opened.readBytes() } }
+                    fail("A stalled stream at $stop was accepted")
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    @Test
+    fun failedStreamOpeningClosesTheSource() {
+        Vault.fromKey(ByteArray(32) { it.toByte() }).use { vault ->
+            val sealed = vault.lock("private".toByteArray())
+            // The wrapped key is complete, but the nonce prefix is missing.
+            val source = object : java.io.ByteArrayInputStream(sealed.copyOf(67)) {
+                var closed = false
+                override fun close() {
+                    closed = true
+                    super.close()
+                }
+            }
+            try {
+                vault.unlockingStream(source).close()
+                fail("A truncated header was accepted")
+            } catch (_: Exception) {
+            }
+            assertTrue(source.closed)
+        }
+    }
+
 }

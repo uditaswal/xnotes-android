@@ -28,7 +28,19 @@ internal class VaultPdfWorkspace(
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create the PDF workspace." }
         owner = acquire(directory)
         // Only the process holding the lock may remove abandoned session directories.
-        directory.listFiles()?.filter { it.name.startsWith("session-") }?.forEach(::removeTree)
+        try {
+            val files = checkNotNull(directory.listFiles()) { "Cannot inspect the PDF workspace." }
+            for (file in files.filter { it.name.startsWith("session-") }) {
+                check(removeTree(file)) { "Cannot remove an abandoned private PDF session." }
+            }
+        } catch (e: Throwable) {
+            try {
+                owner.close()
+            } catch (close: Throwable) {
+                e.addSuppressed(close)
+            }
+            throw e
+        }
     }
 
     /** Reads through authenticated EOF before making a source available to a caller. */
@@ -39,6 +51,17 @@ internal class VaultPdfWorkspace(
         try {
             val file = File(folder, "source.pdf")
             val borrowed = object : FilterInputStream(source) {
+                override fun read(): Int {
+                    check(authorized(root, generation)) { "The vault is locked." }
+                    return `in`.read().also { check(authorized(root, generation)) { "The vault is locked." } }
+                }
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    check(authorized(root, generation)) { "The vault is locked." }
+                    return `in`.read(b, off, len).also {
+                        check(len == 0 || it != 0) { "The PDF source returned an empty read." }
+                        check(authorized(root, generation)) { "The vault is locked." }
+                    }
+                }
                 override fun close() = Unit
             }
             vault.unlockingStream(borrowed).use { plain ->
@@ -49,6 +72,7 @@ internal class VaultPdfWorkspace(
                         while (true) {
                             check(authorized(root, generation)) { "The vault is locked." }
                             val n = plain.read(buffer)
+                            check(authorized(root, generation)) { "The vault is locked." }
                             if (n < 0) break
                             check(n > 0 && n.toLong() <= maxBytes - total) { "The PDF exceeds the workspace limit." }
                             output.write(buffer, 0, n)
@@ -68,7 +92,7 @@ internal class VaultPdfWorkspace(
             sessions++
             return Lease(Session(root, generation, folder, file))
         } catch (e: Throwable) {
-            removeTree(folder)
+            if (!removeTree(folder)) e.addSuppressed(IllegalStateException("Cannot remove the private PDF session."))
             throw e
         }
     }
@@ -122,8 +146,8 @@ internal class VaultPdfWorkspace(
                     released = true
                     session.references--
                     if (session.references == 0) {
-                        removeTree(session.folder)
                         sessions--
+                        check(removeTree(session.folder)) { "Cannot remove the private PDF session." }
                     }
                 }
             }
@@ -180,11 +204,12 @@ internal class VaultPdfWorkspace(
         }
     }
 
-    private fun removeTree(file: File) {
+    private fun removeTree(file: File): Boolean {
         // Never follow links created inside a workspace.
         if (Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            file.listFiles()?.forEach(::removeTree)
+            val children = file.listFiles() ?: return false
+            for (child in children) if (!removeTree(child)) return false
         }
-        file.delete()
+        return file.delete() || !Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
     }
 }
