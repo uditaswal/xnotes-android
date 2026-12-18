@@ -114,12 +114,17 @@ internal val SIDE_PANEL_WIDTH = 224.dp
 enum class SidePanelTab { PAGES, CONTENTS, BOOKMARKS, ANNOTATIONS, COMMENTS, TASKS, NOTES, TIME, SEARCH }
 
 /** The tabs along the panel's top. */
-private fun shownTabs(editor: Editor): List<SidePanelTab> =
-    if (editor.openIsMarkdown) listOf(SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
-    else listOfNotNull(
-        SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS,
-        SidePanelTab.ANNOTATIONS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME,
-    )
+internal fun shownTabs(editor: Editor): List<SidePanelTab> {
+    // Preferences are stored outside Compose state. Observe their change counter.
+    editor.prefsVersion
+    val available = if (editor.openIsMarkdown) {
+        listOf(SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
+    } else {
+        listOf(SidePanelTab.PAGES, SidePanelTab.CONTENTS, SidePanelTab.BOOKMARKS, SidePanelTab.ANNOTATIONS, SidePanelTab.COMMENTS, SidePanelTab.TASKS, SidePanelTab.NOTES, SidePanelTab.TIME)
+    }
+    return available.filter { it.name.lowercase() in editor.preferences.editorSidebarTabs }
+        .ifEmpty { listOf(SidePanelTab.CONTENTS) }
+}
 
 /**
  * The side panel. The Pages tab shows page thumbnails with a per-page three-dot menu (add / copy /
@@ -289,7 +294,7 @@ private val TAB_PILL_H = 32.dp
 @Composable
 private fun RowScope.PanelTab(editor: Editor, tab: SidePanelTab, icon: ImageVector, label: String, shortcut: String? = null) {
     val palette = LocalPalette.current
-    val selected = editor.sidePanelTab == tab
+    val selected = (editor.sidePanelTab.takeIf { it in shownTabs(editor) } ?: shownTabs(editor).first()) == tab
     val tint by animateColorAsState(
         (if (selected) palette.selectionForeground else palette.accent).toComposeColor(),
         tween(GLIDE_TINT_MS),

@@ -110,6 +110,8 @@ data class Preferences(
     val slashCommands: Boolean = true,
     /** Layouts the explorer header's switcher offers, in switcher order. */
     val switcherLayouts: List<ExplorerLayout> = ExplorerLayout.entries,
+    /** Tabs shown in the editor side panel. */
+    val editorSidebarTabs: Set<String> = EditorSidebarTabs.DEFAULT,
     val sidebarRecent: Boolean = true,
     val sidebarPinned: Boolean = true,
     val sidebarColours: Boolean = true,
@@ -215,6 +217,7 @@ data class Preferences(
             put("slash_commands", slashCommands)
         }
         .put("switcher_layouts", org.json.JSONArray().apply { switcherLayouts.forEach { put(it.id) } })
+        .put("editor_sidebar_tabs", org.json.JSONArray().apply { EditorSidebarTabs.ALL.filter { it in editorSidebarTabs }.forEach { put(it) } })
         .put("sidebar_recent", sidebarRecent)
         .put("sidebar_pinned", sidebarPinned)
         .put("sidebar_colours", sidebarColours)
@@ -359,6 +362,9 @@ data class Preferences(
                 switcherLayouts = o.optJSONArray("switcher_layouts")?.let { a ->
                     (0 until a.length()).mapNotNull { ExplorerLayout.fromId(a.optString(it)) }.distinct()
                 } ?: ExplorerLayout.entries,
+                editorSidebarTabs = o.optJSONArray("editor_sidebar_tabs")?.let { a ->
+                    EditorSidebarTabs.parse((0 until a.length()).map { a.optString(it) })
+                } ?: EditorSidebarTabs.DEFAULT,
                 sidebarRecent = o.optBoolean("sidebar_recent", true),
                 sidebarPinned = o.optBoolean("sidebar_pinned", true),
                 sidebarColours = o.optBoolean("sidebar_colours", true),

@@ -1,0 +1,12 @@
+package com.xnotes.wiring
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class EditorSidebarReachabilityTest {
+    @Test fun preferencesControlThePanel() {
+        assertTrue(Reachability.mentions("PreferencesPane.kt", "EditorSidebarPreferences(prefs.editorSidebarTabs)"))
+        assertTrue(Reachability.mentions("SidePanel.kt", "in editor.preferences.editorSidebarTabs"))
+        assertTrue(Reachability.mentions("Preferences.kt", "editor_sidebar_tabs"))
+    }
+}
