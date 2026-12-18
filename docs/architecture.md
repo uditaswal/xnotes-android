@@ -138,8 +138,9 @@ Lasso → Convert to text runs offline and swaps the strokes for a text box as o
 ### OCR (`rust/xnotes-pdfkit/src/ocr.rs`, `platform/PdfOcr.kt`)
 Scanned PDFs are drawn with the framework `PdfRenderer`, read by pdfcraft's `ocrs` engine, and the
 words are kept in a sidecar keyed by the PDF's content hash, leaving the PDF untouched. The two
-models (about 12 MB) are fetched into the app's assets by `tools/fetch-ocr-models.sh`, loaded for
-a run and dropped after it.
+models (about 12 MB) are fetched into the app's assets by `tools/fetch-ocr-models.sh` during CI
+builds. Local builders can run the same script before building. The pinned ONNX models are
+loaded for a run and dropped after it. Attribution is in `assets/ocr/ATTRIBUTION.txt`.
 
 ## Comments
 A `CommentThread` (`core/model`) is a page item built like the sticky: a margin anchor, an optional

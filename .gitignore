@@ -44,3 +44,6 @@ rust/target/
 
 # Private planning notes (kept local, not published)
 docs/fork/
+
+# Downloaded OCR weights (see tools/fetch-ocr-models.sh)
+/app/src/main/assets/ocr/*.onnx

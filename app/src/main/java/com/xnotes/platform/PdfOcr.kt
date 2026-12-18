@@ -31,7 +31,7 @@ class PdfOcr(private val context: Context) {
     fun available(): Boolean = PdfKit.available && modelsPacked()
 
     private fun modelsPacked() = runCatching {
-        context.assets.list("ocr")?.toList()?.containsAll(listOf("text-detection.rten", "text-recognition.rten")) == true
+        context.assets.list("ocr")?.toList()?.containsAll(listOf("text-detection.onnx", "text-recognition.onnx")) == true
     }.getOrDefault(false)
 
     /** Words per page already read for [key], or null when no page has been read yet. Unread pages are empty. */
@@ -104,8 +104,8 @@ class PdfOcr(private val context: Context) {
                 val todo = (0 until count).filter { (only == null || it in only) && it !in done }
                 if (todo.isEmpty() || isCancelled()) return pages.map { it.orEmpty() }
 
-                val det = context.assets.open("ocr/text-detection.rten").use { it.readBytes() }
-                val rec = context.assets.open("ocr/text-recognition.rten").use { it.readBytes() }
+                val det = context.assets.open("ocr/text-detection.onnx").use { it.readBytes() }
+                val rec = context.assets.open("ocr/text-recognition.onnx").use { it.readBytes() }
                 val loaded = JSONObject(PdfKitNative.nativeOcrLoad(det, rec))
                 check(loaded.has("ok")) { loaded.optString("error", "OCR models would not load") }
                 var completed = 0
