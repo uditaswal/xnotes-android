@@ -62,12 +62,14 @@ open class StickyWidgetProvider : AppWidgetProvider() {
         private const val SHARED_URI = "shared_uri"
         private const val SHARED_TOKEN = "shared_token"
         private val pinLock = Any()
+        private val blockedPins = HashSet<String>()
 
         private fun store(context: Context): SharedPreferences = context.getSharedPreferences("sticky_widget", Context.MODE_PRIVATE)
 
         internal fun pin(context: Context, link: StickyWidgetLink, note: StickyItem): Boolean = synchronized(pinLock) {
             if (widgetIds(context).isEmpty()) return false
             val uri = Uri.parse(link.uri)
+            if (PdfExports.keyOf(link.uri) in blockedPins) return false
             if (uri.scheme != "content" || !canSnapshot(context, uri)) return false
             val content = note.content
             store(context).edit()
@@ -87,6 +89,32 @@ open class StickyWidgetProvider : AppWidgetProvider() {
             val tree = VaultFiles.treeOf(uri) ?: return true
             VaultFiles.ancestors(context, tree, uri).none { VaultFiles.folderIsLocked(context, tree, it) }
         }.getOrDefault(false)
+
+        /** Blocks new pins and durably removes any existing snapshot before sealing a PDF. */
+        internal fun <T> withoutPdfPin(context: Context, uri: String, write: () -> T): T {
+            val key = PdfExports.keyOf(uri)
+            synchronized(pinLock) {
+                check(blockedPins.add(key)) { "The PDF is already being protected." }
+                try {
+                    val prefs = store(context)
+                    val pinned = prefs.getString(PIN_URI, null)
+                    if (pinned != null && PdfExports.keyOf(pinned) == key) {
+                        check(prefs.edit().remove(TOKEN).remove(PIN_URI).remove(PIN_ID).remove(PIN_PAGE)
+                            .remove(PIN_TEXT).remove(PIN_COLOR).commit()
+                        ) { "The private widget snapshot could not be removed." }
+                        runCatching { refresh(context) }
+                    }
+                } catch (failure: Throwable) {
+                    blockedPins.remove(key)
+                    throw failure
+                }
+            }
+            try {
+                return write()
+            } finally {
+                synchronized(pinLock) { blockedPins.remove(key) }
+            }
+        }
 
         /** Remove the persistent snapshot as soon as a note is sealed locally. */
         internal fun forgetPin(context: Context, uri: String) {
