@@ -56,6 +56,12 @@ class PdfInlineEditReachabilityTest {
         assertTrue(Reachability.mentions("Editor.kt", "it.onCut = { flowCopySelection(cut = true) }"))
     }
 
+    @Test fun failedSaveCanReopenTheParagraphBeforeRetrying() {
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "reopenForWrite(o)"))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "if (PdfFileStamp.of(file) != o.stamp) throw"))
+        assertTrue(Reachability.mentions("PdfInlineEdit.kt", "o.block.index, o.block.grouped, preview, font"))
+    }
+
     @Test fun unsupportedFontDeletionIsReachable() {
         assertTrue(Reachability.mentions("PdfInlineEditOverlay.kt", "session.deleteParagraph()"))
         assertTrue(Reachability.mentions("PdfInlineEdit.kt", "fun deleteParagraph()"))

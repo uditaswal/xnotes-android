@@ -1,10 +1,14 @@
 package com.xnotes.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -328,40 +332,46 @@ private fun InlineField(session: PdfInlineEditSession, o: PdfInlineOpen, g: PdfI
 /** Done and Cancel, with a word on anything the edit can't do as asked, above the paragraph or below it when there's no room. */
 @Composable
 private fun InlineBar(session: PdfInlineEditSession, o: PdfInlineOpen, frame: com.xnotes.core.geometry.Rect) {
-    val density = LocalDensity.current
-    val palette = LocalPalette.current
-    val gap = with(density) { 10.dp.toPx() }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    val above = frame.top - gap - size.height
-    val y = if (above >= 0) above else frame.bottom + gap
-    val x = (frame.centerX - size.width / 2.0).coerceAtLeast(0.0)
-    val notice = notice(o.block, o.typeface != null, session.draft?.overflow == true)
-    Row(
-        Modifier
-            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-            .onSizeChanged { size = it }
-            // A press between the buttons stays on the bar rather than reaching the page as Done.
-            .pointerInput(Unit) { }
-            .floatingBar()
-            .padding(horizontal = BAR_END),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (notice != null) {
-            Text(
-                stringResource(notice),
-                color = palette.textDim.toComposeColor(),
-                fontSize = 12.sp,
-                modifier = Modifier.widthIn(max = 260.dp).padding(start = 10.dp, end = 4.dp),
-            )
-        }
-        TextButton(onClick = { session.deleteParagraph() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-inline-delete")) {
-            Text(stringResource(R.string.delete))
-        }
-        TextButton(onClick = { session.cancel() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-inline-cancel")) {
-            Text(stringResource(R.string.cancel))
-        }
-        TextButton(onClick = { session.commit() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-inline-done")) {
-            Text(stringResource(R.string.done))
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val palette = LocalPalette.current
+        val gap = with(density) { 10.dp.toPx() }
+        var size by remember { mutableStateOf(IntSize.Zero) }
+        val above = frame.top - gap - size.height
+        val y = (if (above >= 0) above else frame.bottom + gap)
+            .coerceIn(0.0, (constraints.maxHeight - size.height).coerceAtLeast(0).toDouble())
+        val x = (frame.centerX - size.width / 2.0)
+            .coerceIn(0.0, (constraints.maxWidth - size.width).coerceAtLeast(0).toDouble())
+        val notice = notice(o.block, o.typeface != null, session.draft?.overflow == true)
+        Column(
+            Modifier
+                .widthIn(max = maxWidth)
+                .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                .onSizeChanged { size = it }
+                // A press between the buttons stays on the bar rather than reaching the page as Done.
+                .pointerInput(Unit) { }
+                .floatingBar()
+                .padding(horizontal = BAR_END),
+        ) {
+            if (notice != null) {
+                Text(
+                    stringResource(notice),
+                    color = palette.textDim.toComposeColor(),
+                    fontSize = 12.sp,
+                    modifier = Modifier.widthIn(max = 260.dp).padding(start = 10.dp, end = 4.dp),
+                )
+            }
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { session.deleteParagraph() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-inline-delete")) {
+                    Text(stringResource(R.string.delete))
+                }
+                TextButton(onClick = { session.cancel() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-inline-cancel")) {
+                    Text(stringResource(R.string.cancel))
+                }
+                TextButton(onClick = { session.commit() }, enabled = !session.busy, modifier = Modifier.testTag("pdf-inline-done")) {
+                    Text(stringResource(R.string.done))
+                }
+            }
         }
     }
 }

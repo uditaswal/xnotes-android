@@ -28,6 +28,38 @@ import org.junit.runner.RunWith
 class VaultFolderPolicyDeviceTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    @Test fun externalPdfAddressesStillRespectResolvableFolderLocks() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = AppStorageDocumentsProvider.treeUri(context)
+        val folder = File(AppStorageDocumentsProvider.rootDir(context), "external-policy-${UUID.randomUUID()}").apply { mkdir() }
+        val pdf = TestDocs.fixture("text3.pdf").copyTo(File(folder, "Report.pdf"))
+        val id = "${DocumentsContract.getTreeDocumentId(root)}/${folder.name}/${pdf.name}"
+        val treeDocument = DocumentsContract.buildDocumentUriUsingTree(root, id)
+        val externalDocument = DocumentsContract.buildDocumentUri(requireNotNull(root.authority), id)
+        val fileDocument = android.net.Uri.fromFile(pdf)
+        val marker = File(folder, VaultFiles.FOLDER_MARKER)
+        try {
+            for (uri in listOf(treeDocument, externalDocument, fileDocument)) {
+                assertTrue("unlocked $uri", VaultFiles.plainPdfAllowed(context, uri.toString()))
+            }
+            marker.writeText("locked")
+            for (uri in listOf(treeDocument, externalDocument, fileDocument)) {
+                assertFalse("locked $uri", VaultFiles.plainPdfAllowed(context, uri.toString()))
+            }
+            assertTrue(marker.delete())
+            val shared = File(context.cacheDir, "share/external-${UUID.randomUUID()}.pdf").also { it.parentFile?.mkdirs() }
+            try {
+                pdf.copyTo(shared)
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", shared)
+                assertTrue(VaultFiles.plainPdfAllowed(context, uri.toString()))
+            } finally {
+                shared.delete()
+            }
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
     @Test fun lockingFolderWithNestedPdfKeepsItUnmarked() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val settings = SettingsRepository(context)

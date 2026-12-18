@@ -9,6 +9,12 @@ class VaultFolderPolicyReachabilityTest {
         assertTrue(Reachability.mentions("VaultFiles.kt", "folderPdfs(context, tree, folderDocId).any { !it.sealed }"))
     }
 
+    @Test fun externalPdfReadsStillCheckResolvableLibraryPolicy() {
+        assertTrue(Reachability.mentions("Editor.kt", "VaultFiles.plainPdfAllowed(appContext, uri)"))
+        assertTrue(Reachability.mentions("VaultFiles.kt", "requireExternalPlainAllowed(context, document)"))
+        assertTrue(Reachability.mentions("VaultFiles.kt", "DocumentsContract.buildDocumentUriUsingTree(candidate, id)"))
+    }
+
     @Test fun allPdfCreationAndTransferPathsCheckTheFolder() {
         assertTrue(Reachability.mentions("Editor.kt", "VaultFiles.allowsPlainPdf(appContext, treeUri, parentDocId)"))
         assertTrue(Reachability.mentions("Editor.kt", "VaultFiles.allowsRawTransfer(appContext, treeUri, targetParentDocId"))

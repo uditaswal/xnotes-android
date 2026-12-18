@@ -90,6 +90,7 @@ internal class PdfInlineEditSession(private val editor: Editor) {
     private var kitFile: File? = null
     private var kitStamp: PdfFileStamp? = null
     private var source: PdfSource? = null
+    private var paragraphOpen = false
 
     /** A page's paragraphs as read from the PDF at [stamp], and its display map. Main thread. */
     private class Listing(val file: File, val stamp: PdfFileStamp, val blocks: List<PdfInlineBlock>, val geometry: PdfPageGeometry)
@@ -176,6 +177,7 @@ internal class PdfInlineEditSession(private val editor: Editor) {
         source = null
         kitFile = null
         kitStamp = null
+        paragraphOpen = false
     }
 
     // --- a tap ---
@@ -245,12 +247,14 @@ internal class PdfInlineEditSession(private val editor: Editor) {
                     val fontFile = File.createTempFile("inline-", ".font", cache)
                     try {
                         val opened = kit.inlineOpen(index, block.index, block.grouped, previewFile, fontFile)
+                        paragraphOpen = true
                         val preview = PdfSource.open(previewFile)
                         val pdf = preview.pageGeometry(key) ?: listing.geometry
                         val face = if (opened.fontCovers) runCatching { Typeface.Builder(fontFile).build() }.getOrNull() else null
                         PdfInlineOpen(page, key, listing.file, listing.stamp, opened.block, pdf, preview, previewFile, fontFile, face, tap)
                     } catch (e: Throwable) {
                         runCatching { kit.inlineClose() }
+                        paragraphOpen = false
                         previewFile.delete()
                         fontFile.delete()
                         throw e
@@ -358,11 +362,13 @@ internal class PdfInlineEditSession(private val editor: Editor) {
     /** Writes [text] as [o] on the engine thread. The revision stays provisional until history accepts it. */
     private fun write(o: PdfInlineOpen, text: String): InlineWrite {
         val file = o.pdfFile
-        val kit = kit
-        if (kit == null || kitFile != file || kitStamp != o.stamp || PdfFileStamp.of(file) != o.stamp) {
-            throw PdfKitException(string(R.string.pdf_inline_changed))
-        }
+        if (PdfFileStamp.of(file) != o.stamp) throw PdfKitException(string(R.string.pdf_inline_changed))
+        // Commit consumes the native paragraph before saving its bytes. A failed save leaves
+        // the UI open; rebuild that paragraph from the unchanged file before another attempt.
+        if (kit == null || kitFile != file || kitStamp != o.stamp || !paragraphOpen) reopenForWrite(o)
+        val kit = checkNotNull(kit)
         val substituted = kit.inlineCommit(text)
+        paragraphOpen = false
         // From here the engine holds the edit, so it reads afresh next time whatever happens.
         kitStamp = null
         val bytes = kit.saveRebased()
@@ -384,6 +390,27 @@ internal class PdfInlineEditSession(private val editor: Editor) {
         }
     }
 
+    /** Recreate a consumed engine paragraph without changing the preview still shown to the user. */
+    private fun reopenForWrite(o: PdfInlineOpen) {
+        releaseEngine()
+        if (ensureKit(o.pdfFile) != o.stamp) throw PdfKitException(string(R.string.pdf_inline_changed))
+        val preview = File.createTempFile("inline-retry-", ".pdf", editor.appContext.cacheDir)
+        try {
+            val font = File.createTempFile("inline-retry-", ".font", editor.appContext.cacheDir)
+            try {
+                checkNotNull(kit).inlineOpen(checkNotNull(o.page.pdfPage), o.block.index, o.block.grouped, preview, font)
+                paragraphOpen = true
+            } finally {
+                font.delete()
+            }
+        } catch (failure: Exception) {
+            releaseEngine()
+            throw failure
+        } finally {
+            preview.delete()
+        }
+    }
+
     /** Roll back a write that did not reach history, unless a later change already replaced it. */
     private suspend fun restore(file: File, written: InlineWrite) {
         val restored = withContext(Dispatchers.IO) {
@@ -401,7 +428,10 @@ internal class PdfInlineEditSession(private val editor: Editor) {
     /** Cancel: closes the paragraph without an edit. */
     fun cancel() {
         val o = open ?: return
-        scope.launch(engine) { runCatching { kit?.inlineClose() } }
+        scope.launch(engine) {
+            runCatching { kit?.inlineClose() }
+            paragraphOpen = false
+        }
         close(o)
     }
 
