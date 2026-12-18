@@ -8,7 +8,8 @@ class PdfCompressReachabilityTest {
     @Test fun pdfToolsOffersCompress() {
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "COMPRESS(R.string.pdf_compress_tile"))
         assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.PASSWORD, PdfTool.COMPRESS"))
-        assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.COMPRESS -> PdfCompressDialog(editor, dismiss)"))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "PdfTool.COMPRESS -> if (editor.canUseHandwrittenTools) {\n            HandwrittenCompressDialog(dismiss)"))
+        assertTrue(Reachability.mentions("PdfToolsHub.kt", "} else PdfCompressDialog(editor, dismiss)"))
         assertTrue(Reachability.mentions("PdfCompressDialog.kt", "PdfCompress.compress(source, output, password, chosen, control)"))
         Reachability.assertAllUsed("PdfCompressDialog.kt", "PdfCompressDialog", "smallerPdfForShare")
     }
