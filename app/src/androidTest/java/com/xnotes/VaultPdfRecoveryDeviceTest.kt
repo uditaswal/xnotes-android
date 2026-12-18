@@ -84,8 +84,8 @@ class VaultPdfRecoveryDeviceTest {
                     input = { updated.inputStream() },
                 )
                 savedDraft = draft
-                val external = Vault.fromKey(key).use { it.lock(original + "\n% external\n".toByteArray()) }
-                target.writeBytes(external)
+                // A truncated provider write no longer has a vault header.
+                target.writeBytes(byteArrayOf(1, 2, 3))
                 compose.onNodeWithText(requireNotNull(shownName())).performTouchInput { longClick(durationMillis = 800) }
                 click(R.string.vault_pdf_recover)
                 await(R.string.vault_pdf_recover_conflict)

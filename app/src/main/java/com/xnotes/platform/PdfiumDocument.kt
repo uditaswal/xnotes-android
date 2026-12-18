@@ -225,11 +225,14 @@ class PdfiumDocument private constructor(
             PdfiumDocument(file, PdfiumThread.shared, password)
 
         /** Keeps a vault lease until the native handle has actually closed. */
-        internal fun openWithLease(lease: VaultPdfWorkspace.Lease, file: File): PdfiumDocument =
-            PdfiumDocument(
-                file, PdfiumThread.shared, null,
-                available = lease::isAvailable, afterClose = lease::close,
-            )
+        internal fun openWithLease(
+            lease: VaultPdfWorkspace.Lease, file: File, consumer: java.io.Closeable,
+        ): PdfiumDocument = PdfiumDocument(
+            file, PdfiumThread.shared, null,
+            available = lease::isAvailable, afterClose = {
+                try { lease.close() } finally { consumer.close() }
+            },
+        )
 
         /** Queues closure of native handles whose vault generation has ended. */
         internal fun closeRevokedVaultDocuments() {

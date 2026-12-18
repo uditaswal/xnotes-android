@@ -22,7 +22,6 @@ import com.xnotes.core.crypt.VaultTransactionRecord
 import com.xnotes.platform.VaultFiles
 import com.xnotes.platform.VaultPdfRecovery
 import com.xnotes.platform.VaultPdfEditorSnapshot
-import com.xnotes.platform.VaultPdfTransactions
 import com.xnotes.platform.VaultSession
 import com.xnotes.ui.icons.XnotesIcons
 import kotlinx.coroutines.Dispatchers
@@ -34,15 +33,14 @@ internal fun VaultPdfRecoveryMenu(editor: Editor, entry: BrowseEntry, onDismiss:
     val root = editor.browseRoot ?: return
     if (VaultFiles.treeOf(Uri.parse(entry.documentUri)) != root) return
     val context = LocalContext.current.applicationContext
-    val available by produceState(false, root, entry.documentUri) {
+    val unlocked by VaultSession.unlockedRoot.collectAsState()
+    val generation by VaultSession.sessionGeneration.collectAsState()
+    val available by produceState(false, root, entry.documentUri, editor.treeVersion, generation) {
         value = withContext(Dispatchers.IO) {
-            VaultFiles.isLocked(context, entry.documentUri) ||
-                runCatching { VaultPdfTransactions.pending(context, entry.documentUri).isNotEmpty() }.getOrDefault(true) ||
-                VaultFiles.hasKeyFile(context, root)
+            VaultPdfRecovery.mayHaveRecovery(context, root, entry.documentUri)
         }
     }
     if (!available) return
-    val unlocked by VaultSession.unlockedRoot.collectAsState()
     MenuItem(stringResource(R.string.vault_pdf_recover), XnotesIcons.lock, onClick = {
         onDismiss()
         val open = { editor.vaultPrompt = VaultPrompt.RecoverPdf(root, entry.documentUri, entry.name) }

@@ -8,6 +8,8 @@ import com.xnotes.platform.AppStorageDocumentsProvider
 import com.xnotes.platform.PdfExports
 import com.xnotes.platform.VaultFiles
 import com.xnotes.platform.VaultPdfProtection
+import com.xnotes.platform.VaultPdfConsumers
+import com.xnotes.platform.VaultPdfDocument
 import com.xnotes.platform.VaultSession
 import java.io.File
 import java.util.UUID
@@ -42,7 +44,28 @@ class VaultPdfProtectionDeviceTest {
             val generation = VaultSession.ticket()
             rejected { VaultPdfProtection.change(context, uri, true, generation) { false } }
             assertArrayEquals(original, file.readBytes())
+            val reader = VaultPdfConsumers.acquire(uri)
+            val secondReader = VaultPdfConsumers.acquire(uri)
+            try {
+                reader.close()
+                rejected { VaultPdfProtection.change(context, uri, true, generation) { true } }
+            } finally {
+                reader.close()
+                secondReader.close()
+            }
+            VaultPdfConsumers.conversion(uri).use {
+                rejected { VaultPdfConsumers.acquire(uri).close() }
+            }
             assertTrue(VaultPdfProtection.change(context, uri, true, generation) { true }.changed)
+            val owner = VaultPdfDocument.open(context, uri)
+            val source = owner.retainSource().use { it.source }
+            val renderer = owner.openRenderer(source)
+            owner.close()
+            try {
+                rejected { VaultPdfProtection.change(context, uri, false, generation) { true } }
+            } finally {
+                renderer.closeAndWait()
+            }
             assertArrayEquals(original, Vault.fromKey(key).use { it.unlock(file.readBytes()) })
             assertTrue(VaultFiles.setFolderLocked(context, tree.toString(), folderId, true))
             rejected { VaultPdfProtection.change(context, uri, false, generation) { true } }

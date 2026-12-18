@@ -414,12 +414,14 @@ class PdfSource private constructor(
         fun open(file: File): PdfSource = PdfSource(file, PdfiumDocument.open(file))
 
         /** Takes ownership of [lease] through the asynchronous native close. */
-        internal fun openVault(lease: VaultPdfWorkspace.Lease, file: File): PdfSource {
+        internal fun openVault(
+            lease: VaultPdfWorkspace.Lease, file: File, consumer: java.io.Closeable,
+        ): PdfSource {
             return try {
                 check(lease.owns(file)) { "The PDF is outside its vault workspace." }
-                PdfSource(file, PdfiumDocument.openWithLease(lease, file))
+                PdfSource(file, PdfiumDocument.openWithLease(lease, file, consumer))
             } catch (e: Throwable) {
-                lease.close()
+                try { lease.close() } finally { consumer.close() }
                 throw e
             }
         }
