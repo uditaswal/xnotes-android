@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import com.xnotes.core.crypt.NewVault
 import com.xnotes.core.crypt.Vault
 import com.xnotes.core.crypt.VaultKeyFile
+import com.xnotes.core.crypt.VaultFolderPolicy
 import com.xnotes.core.util.DocumentKind
 import com.xnotes.core.util.copyOver
 import java.io.File
@@ -249,11 +250,53 @@ object VaultFiles {
     /** A raw provider transfer into a marked folder must already carry sealed note bytes. */
     internal fun allowsRawTransfer(context: Context, tree: String, parent: String, uri: String, name: String, folder: Boolean): Boolean {
         if (!folderOrAncestorLocked(context, tree, parent)) return true
-        if (folder) return false
-        val kind = DocumentKind.ofName(name) ?: return true
-        return kind == DocumentKind.PDF ||
-            (treeOf(Uri.parse(uri)) == tree && isSealed(context.contentResolver, uri) == true)
+        val sameVault = treeOf(Uri.parse(uri)) == tree
+        val sealed = if (!folder && DocumentKind.ofName(name) != null && sameVault) isSealed(context.contentResolver, uri) else null
+        return VaultFolderPolicy.allowsTransfer(name, folder, sameVault, sealed)
     }
+
+    internal enum class FolderCheck { MARKED, CONTAINS_PLAIN_PDF, UNAVAILABLE }
+
+    /** Inspect every descendant, including hidden folders, before enabling the policy. IO. */
+    internal fun markFolderSafely(context: Context, tree: String, folderDocId: String): FolderCheck =
+        withFolderPolicy {
+            runCatching {
+                val treeUri = Uri.parse(tree)
+                val resolver = context.contentResolver
+                val pending = ArrayDeque<String>().apply { add(folderDocId) }
+                val seen = HashSet<String>()
+                while (pending.isNotEmpty()) {
+                    val id = pending.removeLast()
+                    if (!seen.add(id)) continue
+                    val children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, id)
+                    val cursor = requireNotNull(resolver.query(children, arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        DocumentsContract.Document.COLUMN_MIME_TYPE,
+                    ), null, null, null))
+                    cursor.use { c ->
+                        while (c.moveToNext()) {
+                            val child = requireNotNull(c.getString(0))
+                            val name = requireNotNull(c.getString(1))
+                            val mime = requireNotNull(c.getString(2))
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                pending.add(child)
+                            } else if (DocumentKind.ofName(name) == DocumentKind.PDF) {
+                                val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, child).toString()
+                                if (!VaultFolderPolicy.allowsPdfInFolder(isSealed(resolver, uri))) {
+                                    return@withFolderPolicy FolderCheck.CONTAINS_PLAIN_PDF
+                                }
+                            }
+                        }
+                    }
+                }
+                if (setFolderLocked(context, tree, folderDocId, true)) FolderCheck.MARKED else FolderCheck.UNAVAILABLE
+            }.getOrDefault(FolderCheck.UNAVAILABLE)
+        }
+
+    /** Whether a new plaintext PDF may be created in this folder. IO. */
+    fun allowsPlainPdf(context: Context, tree: String, parent: String): Boolean =
+        !folderOrAncestorLocked(context, tree, parent)
 
     /** Marks or unmarks folder [folderDocId] as locked. IO. */
     fun setFolderLocked(context: Context, tree: String, folderDocId: String, locked: Boolean): Boolean = folderWrite {
