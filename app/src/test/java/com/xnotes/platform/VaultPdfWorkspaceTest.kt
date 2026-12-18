@@ -26,6 +26,9 @@ class VaultPdfWorkspaceTest {
                 val file = lease.source
                 val assets = lease.assets
                 File(assets, "image").writeText("asset")
+                assertTrue(lease.owns(file))
+                assertTrue(lease.owns(File(assets, "image")))
+                assertFalse(lease.owns(File(dir, "outside.pdf")))
                 val renderer = lease.retain()
                 lease.close()
                 lease.close()

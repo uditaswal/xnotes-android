@@ -11,4 +11,15 @@ class VaultPdfIntegrationReachabilityTest {
         assertTrue(Reachability.mentions("Editor.kt", "pdfNeedsRecovery(target)"))
         assertTrue(Reachability.mentions("Editor.kt", "pdfNeedsRecovery(srcUri)"))
     }
+
+    @Test fun vaultOwnersGuardEditorLifetimeAndOrdinaryPersistence() {
+        assertTrue(Reachability.mentions("Editor.kt", "VaultPdfOwners.renderer(state.document)"))
+        assertTrue(Reachability.mentions("Editor.kt", "VaultPdfOwners.release(previousVault)"))
+        assertTrue(Reachability.mentions("Editor.kt", "VaultPdfOwners.contains(owner)"))
+        assertTrue(Reachability.mentions("Editor.kt", "VaultPdfOwners.contains(parked.document)"))
+        assertTrue(Reachability.mentions("Editor.kt", "VaultPdfOwners.contains(state.document)"))
+        assertTrue(Reachability.mentions("OpenTabs.kt", "VaultPdfOwners.contains(parked.document)"))
+        assertTrue(Reachability.mentions("VaultDialogs.kt", "editor.suspendRevokedVaultPdf()"))
+        assertTrue(Reachability.mentions("PdfiumDocument.kt", "afterClose?.invoke()"))
+    }
 }

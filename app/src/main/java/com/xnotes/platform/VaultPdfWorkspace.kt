@@ -93,6 +93,19 @@ internal class VaultPdfWorkspace(
             }
         }
 
+        /** Allows a renderer to use only the source or an extracted asset in this session. */
+        fun owns(file: File): Boolean = synchronized(this@VaultPdfWorkspace) {
+            checkAccess()
+            val path = file.canonicalPath
+            path == session.file.canonicalPath ||
+                path.startsWith(File(session.folder, "assets").canonicalPath + File.separator)
+        }
+
+        /** Native work checks this before admitting another operation. */
+        fun isAvailable(): Boolean = synchronized(this@VaultPdfWorkspace) {
+            !released && authorized(session.root, session.generation)
+        }
+
         fun retain(): Lease = synchronized(this@VaultPdfWorkspace) {
             checkAccess()
             session.references++

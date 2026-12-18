@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,6 +90,7 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
     val prompt = owner.vaultPrompt
     val root = editor.browseRoot
     val unlockedRoot by VaultSession.unlockedRoot.collectAsState()
+    val generation by VaultSession.sessionGeneration.collectAsState()
     val sheet = editor.sheetOpen?.toString() ?: secondary?.sheetOpen?.toString()
     val visible = if (editor.tabs.home) listOfNotNull(sheet) else listOfNotNull(
         sheet,
@@ -97,20 +99,29 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
     )
     val status = rememberVaultProtectedDocuments(editor, visible)
     val protected = status.protected.filter { it in visible }
-    val covered = protected.firstOrNull { unlockedRoot == null || VaultFiles.treeOf(Uri.parse(it)) != unlockedRoot }
+    val revoked = listOfNotNull(editor, secondary).firstOrNull {
+        it.noteOpen && VaultPdfOwners.revoked(it.state.document)
+    }?.state?.document?.path
+    LaunchedEffect(generation, revoked) {
+        editor.suspendRevokedVaultPdf()
+        secondary?.suspendRevokedVaultPdf()
+    }
+    val covered = revoked ?: protected.firstOrNull { unlockedRoot == null || VaultFiles.treeOf(Uri.parse(it)) != unlockedRoot }
     // The password state is not observable, so the titles are read: a newly opened note recomposes this.
     editor.title
     secondary?.title
-    val sensitive = unlockedRoot != null || editor.holdsPasswordPdf || secondary?.holdsPasswordPdf == true
+    val sensitive = unlockedRoot != null || editor.holdsPasswordPdf || secondary?.holdsPasswordPdf == true ||
+        VaultPdfOwners.contains(editor.state.document) || secondary?.let { VaultPdfOwners.contains(it.state.document) } == true
     VaultNoteLifecycle(root, protected.firstOrNull(), visible, status.checked == visible, sensitive)
-    key(root, prompt) {
-        when (prompt) {
-            is VaultPrompt.Setup -> if (root != null) VaultSetupDialog(owner, root, prompt)
+    val visiblePrompt = if (revoked != null) null else prompt
+    key(root, visiblePrompt) {
+        when (visiblePrompt) {
+            is VaultPrompt.Setup -> if (root != null) VaultSetupDialog(owner, root, visiblePrompt)
             is VaultPrompt.Unlock -> {
-                val tree = prompt.uri?.let { VaultFiles.treeOf(Uri.parse(it)) } ?: root
-                VaultLockScreen(tree, prompt.name, { owner.vaultPrompt = null }, stillActive = { owner.vaultPrompt === prompt }) {
+                val tree = visiblePrompt.uri?.let { VaultFiles.treeOf(Uri.parse(it)) } ?: root
+                VaultLockScreen(tree, visiblePrompt.name, { owner.vaultPrompt = null }, stillActive = { owner.vaultPrompt === visiblePrompt }) {
                     owner.vaultPrompt = null
-                    prompt.then?.invoke() ?: prompt.uri?.let { editor.tabs.open(it, prompt.name) }
+                    visiblePrompt.then?.invoke() ?: visiblePrompt.uri?.let { editor.tabs.open(it, visiblePrompt.name) }
                 }
             }
             is VaultPrompt.RemoveFolderLock -> {
@@ -123,12 +134,12 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
                     foot = {
                         ConfirmButtons(stringResource(R.string.vault_unlock_note), close) {
                             close()
-                            prompt.confirm()
+                            visiblePrompt.confirm()
                         }
                     },
                 ) {}
             }
-            is VaultPrompt.Manage -> if (root != null) VaultManageDialog(root, prompt.action) { owner.vaultPrompt = null }
+            is VaultPrompt.Manage -> if (root != null) VaultManageDialog(root, visiblePrompt.action) { owner.vaultPrompt = null }
             null -> if (covered != null) {
                 key(covered) {
                     val name by produceState<String?>(null, covered) {
@@ -143,7 +154,7 @@ internal fun VaultHost(editor: Editor, leaveNote: () -> Unit) {
                             leaveNote()
                         },
                         stillActive = { editor.browseRoot == root },
-                        onOpened = {},
+                        onOpened = { if (revoked == covered) leaveNote() },
                     )
                 }
             }
