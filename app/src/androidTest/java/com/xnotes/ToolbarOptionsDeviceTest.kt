@@ -1,5 +1,6 @@
 package com.xnotes
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -40,6 +41,7 @@ class ToolbarOptionsDeviceTest {
                 }
                 ui.onNodeWithContentDescription(preferences).performClick()
                 ui.onNodeWithTag("pref-category-toolbar").performScrollTo().performClick()
+                ui.onNodeWithText(label(R.string.toolbar_edit_colours)).performScrollTo().assertIsDisplayed()
                 ui.onNodeWithTag("toolbar-swatch-0").performScrollTo().performClick()
                 androidx.test.espresso.Espresso.pressBack()
                 ui.onNodeWithText(label(R.string.pref_note_toolbar)).performClick()

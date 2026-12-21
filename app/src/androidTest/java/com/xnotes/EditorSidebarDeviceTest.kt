@@ -1,5 +1,6 @@
 package com.xnotes
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -42,6 +43,7 @@ class EditorSidebarDeviceTest {
                 }
                 ui.onNodeWithContentDescription(preferences).performClick()
                 ui.onNodeWithTag("pref-category-toolbar").performScrollTo().performClick()
+                ui.onNodeWithText(context.getString(R.string.editor_sidebar_tabs)).performScrollTo().assertIsDisplayed()
                 ui.onNodeWithTag("editor-sidebar-comments").performScrollTo().performClick()
                 ui.waitForIdle()
                 assertFalse("comments" in repo.load().prefs.editorSidebarTabs)
