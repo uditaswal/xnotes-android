@@ -196,10 +196,7 @@ internal fun ToolConfigPopup(
                 }
             }
             add {
-                MenuSlider(
-                    stringResource(R.string.caption_width), width,
-                    range.start.toFloat()..range.endInclusive.toFloat(), step = ToolConversions.WIDTH_STEP.toFloat(),
-                ) { width = it; emit() }
+                WidthSlider(stringResource(R.string.caption_width), width.toDouble(), ToolConversions.widthStops(range)) { width = it.toFloat(); emit() }
             }
             if (tool == Tool.HIGHLIGHTER) add { MenuSlider(stringResource(R.string.caption_intensity), intensity, 10f..100f) { intensity = it; emit() } }
             if (tool == Tool.DASHED) {
@@ -484,10 +481,7 @@ fun TapeConfigPopup(editor: ToolPopupHost, onDismiss: () -> Unit) {
             if (mode != TapeMode.RECTANGLE) {
                 add {
                     val range = ToolConversions.widthRange(Tool.TAPE)
-                    MenuSlider(
-                        stringResource(R.string.caption_width), width,
-                        range.start.toFloat()..range.endInclusive.toFloat(), step = ToolConversions.WIDTH_STEP.toFloat(),
-                    ) { width = it; emit() }
+                    WidthSlider(stringResource(R.string.caption_width), width.toDouble(), ToolConversions.widthStops(range)) { width = it.toFloat(); emit() }
                 }
                 add { MenuSwitch(stringResource(R.string.caption_scale), scale) { scale = it; emit() } }
             }

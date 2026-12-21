@@ -45,7 +45,7 @@ class DailyCalendarReachabilityTest {
     }
 
     @Test fun preferencesShowTheFolderAndTemplateChoice() {
-        assertTrue(Reachability.mentions("PreferencesPane.kt", "DailyPreferences()"))
+        assertTrue(Reachability.mentions("ForkPreferenceGroups.kt", "DailyPreferences()"))
         Reachability.assertAllUsed("DailyPreferences.kt", "DailyPreferences")
     }
 

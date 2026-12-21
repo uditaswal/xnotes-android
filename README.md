@@ -96,7 +96,7 @@ See the [architecture guide](docs/architecture.md) for implementation and build 
 - **Your notes, your folders**: notes are saved as files in a folder you choose, not locked away in an app's database, so you stay in full control of them.
 - **Works with stylus pens**: S Pen and many others.
 - **Always editable**: nothing gets flattened, so every stroke can be moved, restyled or erased later.
-- **Private**: open source, no account, no ads and no tracking. The Foss build has no Internet permission.
+- **Private**: open source, no ads or tracking. The Foss build has no Internet permission; the Full build can optionally sync with Google Drive.
 
 ## Stylus pens
 

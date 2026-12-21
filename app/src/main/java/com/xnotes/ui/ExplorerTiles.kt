@@ -51,6 +51,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -70,8 +71,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.xnotes.R
 import com.xnotes.core.model.Rgba
+import com.xnotes.core.sync.Mark
+import com.xnotes.core.sync.SyncPaths
 import com.xnotes.core.util.DocumentKind
 import com.xnotes.platform.DocMetaStore
+import com.xnotes.platform.sync.SyncEngine
 import com.xnotes.settings.ExplorerSortKey
 import com.xnotes.settings.ExplorerView
 import com.xnotes.settings.ThumbShape
@@ -79,6 +83,16 @@ import com.xnotes.ui.icons.XnotesIcons
 import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.toComposeColor
 import java.time.ZoneId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 /** What tiles do when they're used: every callback an explorer tile reaches for, built once per folder tree. */
 @Stable
@@ -111,6 +125,11 @@ internal class EntryActions(
     val exportPdf: (BrowseEntry) -> Unit,
     val convert: (BrowseEntry) -> Unit,
     val preview: (BrowseEntry) -> Unit,
+    /** Google Drive sync: a cloud-only note downloaded or deleted from Drive, an item kept out of sync or let back in, and a question answered. */
+    val download: (BrowseEntry) -> Unit = {},
+    val deleteFromDrive: (BrowseEntry) -> Unit = {},
+    val dontSync: (BrowseEntry, Boolean) -> Unit = { _, _ -> },
+    val resolve: (BrowseEntry) -> Unit = {},
 )
 
 /** Everything an explorer layout draws from: the view, what's in it, and how to describe each item. */
@@ -144,6 +163,8 @@ internal class ExplorerBody(
     val metaOverride: ((BrowseEntry) -> String?)? = null,
     /** The folder each item sits in, shown where items come from many folders. */
     val whereOf: ((BrowseEntry) -> String?)? = null,
+    /** Whether Google Drive sync is connected, so tiles carry its marks. */
+    val syncing: Boolean = false,
 ) {
     val zone: ZoneId = ZoneId.systemDefault()
 
@@ -172,6 +193,13 @@ internal class ExplorerBody(
     }
 
     fun colorOf(e: BrowseEntry): Rgba? = e.color.takeIf { view.showColour }
+
+    /** How faint [e] draws: a cut item faint, a note or folder only on Drive dimmed. */
+    fun dim(e: BrowseEntry): Float = when {
+        host.isCut(e) -> 0.4f
+        e.cloud -> 0.55f
+        else -> 1f
+    }
 }
 
 /** What [e] is, which for a file is what its name says: a note made from a PDF is a note, and only a `.pdf` is a PDF. */
@@ -217,6 +245,7 @@ internal fun EntryThumb(editor: Editor, entry: BrowseEntry, shape: ThumbShape, m
 /** The top of [entry]'s first page as a square, or with [whole] the page entire; seeded from memory, null until loaded. */
 @Composable
 internal fun rememberThumb(editor: Editor, entry: BrowseEntry, whole: Boolean): ImageBitmap? {
+    if (entry.cloud) return null
     if (vaultEntryLocked(editor, entry) != false) return null
     return key(editor, editor.thumbnailVersion, editor.treeVersion) {
         val thumb by produceState<ImageBitmap?>(
@@ -277,6 +306,7 @@ internal fun ThumbBadges(b: ExplorerBody, e: BrowseEntry, inset: Dp = 8.dp) {
             TileBadge(XnotesIcons.info, stringResource(R.string.sync_conflict_badge), Modifier.align(Alignment.TopStart))
         }
         ExportRing(e, Modifier.align(Alignment.TopEnd))
+        SyncBadge(b, e, Modifier.align(Alignment.TopStart))
     }
 }
 
@@ -310,8 +340,113 @@ internal fun ExportRing(e: BrowseEntry, modifier: Modifier = Modifier) {
     }
 }
 
+/** [e]'s sync mark, worked out off the main thread on each change, so a tile recomposes only when its own mark does. */
+@Composable
+private fun rememberSyncMark(e: BrowseEntry): Mark {
+    val marks = remember(e.documentUri, e.cloud, e.isDir, e.size, e.modified) {
+        SyncEngine.state.map { markOf(e, it) }.distinctUntilChanged().heldWhileMoving { it.moving }.flowOn(Dispatchers.Default)
+    }
+    return marks.collectAsState(remember(marks) { markOf(e, SyncEngine.state.value) }).value
+}
+
+private fun markOf(e: BrowseEntry, s: SyncEngine.State): Mark = when {
+    !e.cloud -> SyncEngine.markOf(e.documentUri, e.isDir, if (e.isDir) -1L else e.size, if (e.isDir) -1L else e.modified)
+    SyncPaths.key(e.cloudPath) in s.transfers -> Mark.FETCHING
+    else -> Mark.CLOUD
+}
+
+/** How long what moves stays shown once it stops: longer than the step from one transfer to the next. */
+private const val MOVING_HOLD_MS = 500L
+
+/** [this], holding a moving value a moment after it stops, so the step between two transfers never flashes what lies under it. */
+internal fun <T> Flow<T>.heldWhileMoving(moving: (T) -> Boolean): Flow<T> = channelFlow {
+    collectLatest { if (!moving(it)) delay(MOVING_HOLD_MS); send(it) }
+}
+
+/** How far what moves at [e] has got and, for a folder, how many move inside; null once nothing does. */
+@Composable
+private fun rememberMoving(b: ExplorerBody, e: BrowseEntry): Pair<Float, Int>? {
+    val path = remember(e.documentUri) { if (e.cloud) e.cloudPath else SyncEngine.pathOf(e.documentUri) } ?: return null
+    val now = { s: SyncEngine.State -> if (e.isDir) SyncEngine.movingIn(path) else s.transfers[SyncPaths.key(path)]?.let { it.fraction to 1 } }
+    // Under an open note the ring holds still: its steps would keep the window drawing.
+    val live = !b.editor.homeCovered
+    // Once its transfer ends it keeps the last step, for the moment its mark is held.
+    val moving by remember(path, e.isDir, live) { if (live) SyncEngine.state.map(now).filterNotNull().distinctUntilChanged() else emptyFlow() }
+        .collectAsState(now(SyncEngine.state.value))
+    return moving
+}
+
+/** A moving note's percent, or how many notes move inside a folder. */
+private fun movingLabel(fraction: Float, count: Int, folder: Boolean): String =
+    if (folder && count > 1) "$count" else "${(fraction * 100).toInt()}%"
+
+/**
+ * What sync says of [e] at the top left of its thumbnail: synced, waiting, on Drive only, paused,
+ * kept here only or needing the user, and while it moves a ring with how far it has got. The check
+ * ring takes the corner while selecting.
+ */
+@Composable
+internal fun SyncBadge(b: ExplorerBody, e: BrowseEntry, modifier: Modifier = Modifier) {
+    if (!b.syncing && !e.cloud || b.host.selecting()) return
+    val mark = rememberSyncMark(e)
+    val (icon, said) = syncMarkIcon(mark) ?: return
+    val palette = LocalPalette.current
+    if (mark.moving) {
+        val (fraction, count) = rememberMoving(b, e) ?: return
+        val label = movingLabel(fraction, count, e.isDir)
+        val shape = MaterialTheme.shapes.medium
+        val accent = palette.accent.toComposeColor()
+        Row(
+            modifier
+                .height(22.dp)
+                .clip(shape)
+                .background(palette.bg.withAlpha(if (palette.isDark) 200 else 235).toComposeColor())
+                .border(1.dp, palette.border.toComposeColor(), shape)
+                .padding(start = 3.dp, end = 7.dp)
+                .semantics(mergeDescendants = true) { contentDescription = "$said $label" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(16.dp), color = accent, trackColor = palette.border.toComposeColor(), strokeWidth = 2.dp)
+                Icon(icon, null, tint = accent, modifier = Modifier.size(9.dp))
+            }
+            Text(label, color = palette.text.toComposeColor(), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+        return
+    }
+    if (mark == Mark.PROBLEM) {
+        ProblemDot(said, 22.dp, modifier)
+        return
+    }
+    Box(
+        modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(palette.bg.withAlpha(if (palette.isDark) 200 else 235).toComposeColor())
+            .border(1.dp, palette.border.toComposeColor(), CircleShape)
+            .semantics { contentDescription = said },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = syncMarkTint(mark), modifier = Modifier.size(13.dp))
+    }
+}
+
+/** A red disc with an exclamation mark: a question waits on this note. */
+@Composable
+private fun ProblemDot(said: String, size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier.size(size).clip(CircleShape).background(LocalPalette.current.danger.toComposeColor()).semantics { contentDescription = said },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(XnotesIcons.exclaim, null, tint = Color.White, modifier = Modifier.size(size * 0.64f))
+    }
+}
+
 @Composable
 private fun EntryMenuButton(b: ExplorerBody, e: BrowseEntry, tint: Color, size: Dp = 32.dp) {
+    // A folder only on Drive has nothing to do but open; its slot stays so rows keep their columns.
+    if (e.cloud && e.isDir) return Spacer(Modifier.size(width = size, height = 36.dp))
     var open by remember { mutableStateOf(false) }
     Box {
         Tooltip(stringResource(R.string.more)) {
@@ -335,6 +470,24 @@ internal fun convertLabel(e: BrowseEntry): Int? = if (e.isDir) null else when (D
 internal fun EntryMenuFor(b: ExplorerBody, e: BrowseEntry, expanded: Boolean, onSelect: (() -> Unit)? = null, onDismiss: () -> Unit) {
     if (!expanded) return
     val m = b.host.menu
+    if (e.cloud) {
+        androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+            MenuItem(stringResource(R.string.sync_download), XnotesIcons.fromDrive, onClick = { onDismiss(); m.download(e) })
+            MenuItem(stringResource(R.string.sync_delete_from_drive), XnotesIcons.trash, danger = true, onClick = { onDismiss(); m.deleteFromDrive(e) })
+        }
+        return
+    }
+    val mark = if (b.syncing && expanded) com.xnotes.platform.sync.SyncEngine.markOf(e.documentUri, e.isDir) else com.xnotes.core.sync.Mark.NONE
+    // The toggle is the entry's own line only: a folder above or the top folder's Don't sync leaves it as it is.
+    val own = b.syncing && expanded && com.xnotes.platform.sync.SyncEngine.ownIgnore(e.documentUri, e.isDir)
+    val syncRows: (@Composable (() -> Unit) -> Unit)? = if (!b.syncing) null else ({ dismiss ->
+        when {
+            mark == com.xnotes.core.sync.Mark.PROBLEM ->
+                MenuItem(stringResource(R.string.sync_choose_version), XnotesIcons.alert, onClick = { dismiss(); m.resolve(e) })
+            own -> MenuItem(stringResource(R.string.sync_do_sync), XnotesIcons.sync, onClick = { dismiss(); m.dontSync(e, false) })
+            else -> MenuItem(stringResource(R.string.sync_dont_sync), XnotesIcons.thisDevice, onClick = { dismiss(); m.dontSync(e, true) })
+        }
+    })
     EntryMenu(
         expanded, onDismiss,
         onRename = { m.rename(e) }, onCopy = { m.copy(e) }, onCut = { m.cut(e) }, onDelete = { m.delete(e) },
@@ -362,6 +515,7 @@ internal fun EntryMenuFor(b: ExplorerBody, e: BrowseEntry, expanded: Boolean, on
                 onSelect()
             })
         },
+        syncRows = syncRows,
     )
 }
 
@@ -388,6 +542,33 @@ internal fun Modifier.registered(
         b.host.onLongClick(e)
         true
     }
+}
+
+/** What sync says of [e] before its name, where a row or a chip has no thumbnail to carry it: the badge's marks, smaller. */
+@Composable
+internal fun SyncMark(b: ExplorerBody, e: BrowseEntry, gap: Dp = 6.dp) {
+    if (!b.syncing && !e.cloud) return
+    val mark = rememberSyncMark(e)
+    val (icon, said) = syncMarkIcon(mark) ?: return
+    val palette = LocalPalette.current
+    if (mark.moving) {
+        val (fraction, count) = rememberMoving(b, e) ?: return
+        val label = movingLabel(fraction, count, e.isDir)
+        Row(
+            Modifier.padding(end = gap).semantics(mergeDescendants = true) { contentDescription = "$said $label" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            CircularProgressIndicator(progress = { fraction }, modifier = Modifier.size(13.dp), color = palette.accent.toComposeColor(), trackColor = palette.border.toComposeColor(), strokeWidth = 2.dp)
+            Text(label, color = palette.accent.toComposeColor(), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+        return
+    }
+    if (mark == Mark.PROBLEM) {
+        ProblemDot(said, 14.dp, Modifier.padding(end = gap))
+        return
+    }
+    Icon(icon, said, tint = syncMarkTint(mark), modifier = Modifier.padding(end = gap).size(14.dp))
 }
 
 /** The accent dot before the name of a file open in a tab, [gap] from the name. */
@@ -418,7 +599,7 @@ internal fun GridFileTile(b: ExplorerBody, e: BrowseEntry) {
     val shape = MaterialTheme.shapes.medium
     Column(
         Modifier
-            .alpha(if (b.host.isCut(e)) 0.4f else 1f)
+            .alpha(b.dim(e))
             .registered(b, e)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) },
     ) {
@@ -482,7 +663,7 @@ internal fun FolderChipTile(b: ExplorerBody, e: BrowseEntry, height: Dp = 60.dp)
                 indication = null,
                 onClick = { b.host.onClick(e) },
             )
-            .alpha(if (b.host.isCut(e)) 0.4f else 1f)
+            .alpha(b.dim(e))
             .padding(start = 12.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -491,6 +672,7 @@ internal fun FolderChipTile(b: ExplorerBody, e: BrowseEntry, height: Dp = 60.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 VaultBadge(b.editor, e)
+                SyncMark(b, e)
                 Text(b.label(e), color = if (active) onAccent else palette.text.toComposeColor(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val meta = b.metaOverride?.invoke(e) ?: b.counts[e.documentUri]?.let { itemsLabel(b.words, it) }
@@ -520,7 +702,7 @@ internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
     val shape = MaterialTheme.shapes.medium
     Column(
         Modifier
-            .alpha(if (b.host.isCut(e)) 0.4f else 1f)
+            .alpha(b.dim(e))
             .registered(b, e)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -535,6 +717,7 @@ internal fun FolderCardTile(b: ExplorerBody, e: BrowseEntry) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(XnotesIcons.folder, null, tint = code ?: palette.textDim.toComposeColor(), modifier = Modifier.size(44.dp))
+            SyncBadge(b, e, Modifier.align(Alignment.TopStart).padding(8.dp))
             if (selecting) CheckRing(b.host.isSelected(e), Modifier.align(Alignment.TopStart).padding(8.dp))
         }
         Row(
@@ -572,7 +755,7 @@ internal fun ListRow(b: ExplorerBody, e: BrowseEntry, wide: Boolean) {
         Modifier
             .fillMaxWidth()
             .height(if (!compact) 56.dp else if (e.isDir) 48.dp else 40.dp)
-            .alpha(if (b.host.isCut(e)) 0.4f else 1f)
+            .alpha(b.dim(e))
             .background(if (selected) palette.selectionBackground.toComposeColor() else Color.Transparent)
             .registered(b, e)
             .clickable(
@@ -600,6 +783,7 @@ internal fun ListRow(b: ExplorerBody, e: BrowseEntry, wide: Boolean) {
             Column(Modifier.weight(1f, fill = false)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     OpenMark(b, e)
+                    SyncMark(b, e)
                     Text(b.label(e), color = fg, fontSize = 14.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 val where = b.whereOf?.invoke(e)
@@ -646,7 +830,7 @@ internal fun GalleryItem(b: ExplorerBody, e: BrowseEntry, shelf: Dp) {
     Column(
         Modifier
             .fillMaxWidth()
-            .alpha(if (b.host.isCut(e)) 0.4f else 1f)
+            .alpha(b.dim(e))
             .registered(b, e)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) },
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -663,6 +847,7 @@ internal fun GalleryItem(b: ExplorerBody, e: BrowseEntry, shelf: Dp) {
                     if (selected) Box(Modifier.fillMaxSize().background(palette.selectionBackground.withAlpha(77).toComposeColor()))
                     if (selecting) CheckRing(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
                     ExportRing(e, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    SyncBadge(b, e, Modifier.align(Alignment.TopStart).padding(6.dp))
                 }
             }
         }
@@ -699,7 +884,7 @@ internal fun TimelineCard(b: ExplorerBody, e: BrowseEntry, side: Dp) {
     Column(
         Modifier
             .width(side)
-            .alpha(if (b.host.isCut(e)) 0.4f else 1f)
+            .alpha(b.dim(e))
             .registered(b, e)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) },
         verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -714,6 +899,7 @@ internal fun TimelineCard(b: ExplorerBody, e: BrowseEntry, side: Dp) {
                 }
             }
             ExportRing(e, Modifier.align(Alignment.TopEnd).padding(6.dp))
+            SyncBadge(b, e, Modifier.align(Alignment.TopStart).padding(6.dp))
             if (selecting) CheckRing(selected, Modifier.align(Alignment.TopStart).padding(6.dp))
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -754,14 +940,18 @@ internal fun GalleryFolderChip(b: ExplorerBody, e: BrowseEntry) {
                 indication = null,
                 onClick = { b.host.onClick(e) },
             )
+            .alpha(b.dim(e))
             .padding(start = 12.dp, end = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val fg = if (active) palette.selectionForeground.toComposeColor() else palette.text.toComposeColor()
         Icon(XnotesIcons.folder, null, tint = if (active) fg else (code ?: palette.textDim.toComposeColor()), modifier = Modifier.size(20.dp))
-        VaultBadge(b.editor, e)
-        Text(b.label(e), color = fg, fontSize = 14.sp, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            VaultBadge(b.editor, e)
+            SyncMark(b, e)
+            Text(b.label(e), color = fg, fontSize = 14.sp, maxLines = 1)
+        }
         b.counts[e.documentUri]?.let { Text("$it", color = if (active) fg else palette.textDim.toComposeColor(), fontSize = 12.sp) }
     }
 }
@@ -884,7 +1074,7 @@ internal fun PinnedCard(b: ExplorerBody, e: BrowseEntry, whole: Boolean) {
     Column(
         Modifier
             .width(width)
-            .alpha(if (b.host.isCut(e)) 0.4f else 1f)
+            .alpha(b.dim(e))
             .registered(b, e)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { b.host.onClick(e) },
         verticalArrangement = Arrangement.spacedBy(3.dp),

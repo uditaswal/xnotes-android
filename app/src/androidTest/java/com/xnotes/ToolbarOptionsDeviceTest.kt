@@ -4,6 +4,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
@@ -38,10 +39,13 @@ class ToolbarOptionsDeviceTest {
                     ui.onNodeWithContentDescription(label(R.string.show_sidebar)).performClick()
                 }
                 ui.onNodeWithContentDescription(preferences).performClick()
+                ui.onNodeWithTag("pref-category-toolbar").performScrollTo().performClick()
+                ui.onNodeWithTag("toolbar-swatch-0").performScrollTo().performClick()
+                androidx.test.espresso.Espresso.pressBack()
+                ui.onNodeWithText(label(R.string.pref_note_toolbar)).performClick()
                 ui.onNodeWithTag("toolbar-tool-pen").performScrollTo().performClick()
                 ui.onNodeWithContentDescription(context.getString(R.string.toolbar_show_item, label(R.string.tool_pen))).assertExists()
                 ui.onNodeWithTag("toolbar-tool-pen").performClick()
-                ui.onNodeWithTag("toolbar-swatch-0").performScrollTo().performClick()
             }
         } finally {
             repo.save(previous)

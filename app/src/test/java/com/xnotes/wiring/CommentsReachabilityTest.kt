@@ -36,7 +36,7 @@ class CommentsReachabilityTest {
     }
 
     @Test fun authorNameIsSetInPreferences() {
-        assertTrue(Reachability.mentions("PreferencesPane.kt", "CommentAuthorPreference("))
+        assertTrue(Reachability.mentions("ForkPreferenceGroups.kt", "CommentAuthorPreference("))
         assertTrue(Reachability.mentions("Preferences.kt", "comment_author"))
     }
 

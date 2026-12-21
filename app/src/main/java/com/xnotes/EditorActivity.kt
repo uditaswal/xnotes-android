@@ -61,6 +61,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,6 +86,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -95,6 +97,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.IntentCompat
 import androidx.core.view.WindowInsetsCompat
@@ -121,7 +124,11 @@ import com.xnotes.ui.theme.LocalPalette
 import com.xnotes.ui.theme.XnotesTheme
 import com.xnotes.ui.theme.toComposeColor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Minimum time the Classic icon's launch loader stays up, so its animation is seen even when the session restores at once. */
@@ -227,6 +234,7 @@ class EditorActivity : ComponentActivity() {
                 if (glitch && elapsed < MIN_LOADER_MS) delay(MIN_LOADER_MS - elapsed)
                 ready = true
                 ed.prewarmBackstage() // warm recents/explorer caches so the first backstage open is instant
+                com.xnotes.platform.sync.SyncEngine.appReturned() // Drive sync, when connected, checks at launch
             }
             XnotesTheme(ed.palette, ed.cornerStyle) {
                 CompositionLocalProvider(com.xnotes.ui.LocalToolbarLook provides ed.toolbarLook, com.xnotes.ui.glass.LocalGlassLook provides ed.glassLook) {
@@ -1334,6 +1342,7 @@ private fun EditorScreen(
     // inset. Insets are consumed below so inner imePadding only adds what the bars don't cover.
     val contentInsets = if (fullscreen) WindowInsets(0, 0, 0, 0) else WindowInsets.systemBars
     Scaffold(
+        modifier = Modifier.onFocusChanged { editor.focusHeld = it.hasFocus },
         snackbarHost = { SnackbarHost(snackbar, Modifier.windowInsetsPadding(WindowInsets.ime.exclude(contentInsets))) },
         contentWindowInsets = contentInsets,
     ) { inner ->
@@ -1399,6 +1408,11 @@ private fun EditorScreen(
 
             // A spreadsheet opens from Home, where no note is open, so its dialog lives out here.
             com.xnotes.ui.SheetScreen(editor, onOpenFile = { openTreeFile(it) })
+
+            // A question Drive sync holds on a note is put as the user leaves that note, never while it is on screen; read alone, so a transfer's steps never recompose the panes.
+            val syncAsk = remember { com.xnotes.platform.sync.SyncEngine.state.map { it.ask }.distinctUntilChanged().flowOn(Dispatchers.Default) }
+                .collectAsState(com.xnotes.platform.sync.SyncEngine.state.value.ask).value
+            if (syncAsk != null) com.xnotes.ui.SyncQuestionSheet(editor, syncAsk) { com.xnotes.platform.sync.SyncEngine.later() }
 
             // TOP LAYER: the open panes (toolbar + canvas each), pushed over backstage. Back acts on
             // the focused pane; its handlers live here so — composed after backstage — they win while
@@ -1537,6 +1551,7 @@ private fun EditorScreen(
                             onImportCodeTheme = importCodeTheme,
                             onImportFont = importFont,
                             onBackup = backup,
+                            onOpenSync = { backstageView = com.xnotes.ui.BackstageView.SYNC; goHome() },
                         )
                     }
                 }
@@ -1629,6 +1644,9 @@ private fun EditorScreen(
             },
         )
     }
+    // A conflict on the note just opened or just left is asked about there; Later leaves it on the Sync page.
+    val syncAsk by remember { com.xnotes.platform.sync.SyncEngine.state.map { it.ask }.distinctUntilChanged() }.collectAsState(null)
+    syncAsk?.let { path -> com.xnotes.ui.SyncQuestionSheet(editor, path) { com.xnotes.platform.sync.SyncEngine.later() } }
     // The memory budget would unload a tab whose edits nothing else keeps: Discard or Save, and no Cancel.
     tabs.unloadAsk?.let { id ->
         val title = tabs.titleOf(id)
@@ -1744,6 +1762,14 @@ private class ExportProgress(val done: Int, val total: Int, val counting: String
         /** What a document of [kind] counts on its way out. */
         fun countingFor(kind: com.xnotes.core.util.DocumentKind): String =
             if (kind == com.xnotes.core.util.DocumentKind.CANVAS) "item" else "page"
+    }
+}
+
+/** Tells [onTouch] of every touch that reaches the page itself, watched on the way in and never consumed. */
+private fun Modifier.onPageTouch(editor: Editor, onTouch: () -> Unit): Modifier = pointerInput(editor) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        onTouch()
     }
 }
 
@@ -2034,6 +2060,18 @@ private fun EditorPane(
     LaunchedEffect(focused, editor.noteOpen) {
         if (focused && editor.noteOpen) runCatching { focusRequester.requestFocus() }
     }
+    // Focus that lands nowhere (a field closing, a tab switch, a return to the app) comes back here.
+    val focusLost = LocalWindowInfo.current.isWindowFocused && !app.focusHeld
+    LaunchedEffect(focused, editor.noteOpen, focusLost) {
+        if (focused && editor.noteOpen && focusLost) runCatching { focusRequester.requestFocus() }
+    }
+    // A touch on the page takes the keyboard back from a field, unless the page is taking typing itself.
+    val pageTakesKeys = {
+        val canvas = editor.canvasOpen
+        val typing = if (canvas) editor.infinite.editingField != null || editor.infinite.surfaces.hasFocus()
+        else editor.editingField != null || editor.surfaces.hasFocus()
+        if (!typing) runCatching { focusRequester.requestFocus() }
+    }
     val takeFocus = Modifier.pointerInput(editor) {
         awaitPointerEventScope {
             while (true) {
@@ -2076,7 +2114,7 @@ private fun EditorPane(
                         com.xnotes.ui.StickySurface(canvas) { surface ->
                             AndroidView(
                                 factory = { detached(canvas.surfaces) },
-                                modifier = surface,
+                                modifier = surface.onPageTouch(editor, pageTakesKeys),
                                 update = { canvas.view.publish() },
                             )
                         }
@@ -2151,7 +2189,7 @@ private fun EditorPane(
                                 Box(surface.then(if (glassShown) Modifier.glassSource(backdrop) else Modifier)) {
                                     AndroidView(
                                         factory = { detached(editor.surfaces) },
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier.fillMaxSize().onPageTouch(editor, pageTakesKeys),
                                         update = { editor.view.requestRender() }, // repaint on (re)attach so a push never flashes blank
                                     )
                                 }

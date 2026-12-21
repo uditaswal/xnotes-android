@@ -88,6 +88,26 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
     val files = remember { OfficeFiles(context) }
     val untitled = stringResource(R.string.ux_sheet_untitled)
     val scope = rememberCoroutineScope()
+    val heldSession = remember(uri) { mutableStateOf<SheetSession?>(null) }
+    val discarded = remember(uri) { mutableStateOf(false) }
+    // Sheets are outside OpenTabs. Keep sync away until the last pending draft is saved.
+    DisposableEffect(uri) {
+        com.xnotes.platform.sync.SavingFiles.begin(uri.toString())
+        onDispose {
+            val session = heldSession.value
+            if (session == null || discarded.value) {
+                com.xnotes.platform.sync.SavingFiles.end(uri.toString())
+            } else {
+                editor.autosaveScope.launch(NonCancellable) {
+                    try {
+                        runCatching { session.commitDraft(); session.save() }
+                    } finally {
+                        com.xnotes.platform.sync.SavingFiles.end(uri.toString())
+                    }
+                }
+            }
+        }
+    }
     val loaded by produceState<Result<LoadedSheet>?>(null, uri) {
         value = withContext(Dispatchers.IO) {
             runCatching {
@@ -107,6 +127,7 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
             return@Column
         }
         val session = remember(pair) { SheetSession(files, uri, pair.book, pair.sealed) }
+        SideEffect { heldSession.value = session }
         var tab by remember { mutableIntStateOf(sheet.coerceIn(pair.book.sheets.indices)) }
         var busy by remember { mutableStateOf(false) }
         var finding by remember { mutableStateOf(false) }
@@ -130,14 +151,12 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
         // Edits not yet saved, a cell still being typed included, survive the sheet being closed from
         // outside (a search hit opening another sheet, the vault locking) and the app leaving the screen.
         // The editor's scope outlives this screen; only Discard lets them go.
-        var discarded by remember { mutableStateOf(false) }
         val keep: () -> Unit = {
-            if (!discarded) editor.autosaveScope.launch(NonCancellable) {
+            if (!discarded.value) editor.autosaveScope.launch(NonCancellable) {
                 runCatching { session.commitDraft(); session.save() }
             }
         }
         LifecycleEventEffect(Lifecycle.Event.ON_STOP) { keep() }
-        DisposableEffect(session) { onDispose { keep() } }
         val closeAndSave: () -> Unit = {
             if (!busy) {
                 busy = true
@@ -158,7 +177,7 @@ private fun SheetContent(editor: Editor, uri: Uri, sheet: Int, cell: CellAddress
             onDismiss = { saveFailed = false },
             foot = {
                 DialogButtons {
-                    DialogButton(stringResource(R.string.discard), onClick = { discarded = true; close() })
+                    DialogButton(stringResource(R.string.discard), onClick = { discarded.value = true; close() })
                     DialogButton(stringResource(R.string.sheet_keep_editing), ButtonKind.CONFIRM) { saveFailed = false }
                 }
             },

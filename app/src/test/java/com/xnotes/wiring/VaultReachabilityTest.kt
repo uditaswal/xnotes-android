@@ -5,7 +5,7 @@ import org.junit.Test
 
 class VaultReachabilityTest {
     @Test fun securityAndTheUnlockScreenAreReachable() {
-        assertTrue(Reachability.mentions("PreferencesPane.kt", "VaultSecuritySection(editor)"))
+        assertTrue(Reachability.mentions("ForkPreferenceGroups.kt", "VaultSecuritySection(s.editor)"))
         assertTrue(Reachability.mentions("EditorActivity.kt", "VaultHost(editor,"))
         assertTrue(Reachability.mentions("OpenTabs.kt", "vaultNeedsUnlock(app.appContext, uri)"))
         assertTrue(Reachability.mentions("VaultDialogs.kt", "is VaultPrompt.Unlock ->"))

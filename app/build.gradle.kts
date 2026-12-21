@@ -25,8 +25,8 @@ android {
         applicationId = "com.xnotes"
         minSdk = 26
         targetSdk = 36
-        versionCode = 74
-        versionName = "0.9.13"
+        versionCode = 75
+        versionName = "0.9.14"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk {
             // -Pxnotes.abi=arm64-v8a builds one ABI, which a 4 GB machine needs.

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ActivityScenario
@@ -144,6 +145,7 @@ class VaultDeviceTest {
                     compose.onNodeWithContentDescription(label(R.string.show_sidebar)).performClick()
                 }
                 compose.onNodeWithContentDescription(label(R.string.preferences)).performClick()
+                compose.onNodeWithTag("pref-category-notes").performScrollTo().performClick()
                 awaitText(R.string.vault_security)
                 awaitText(R.string.vault_lock_now)
             }

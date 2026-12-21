@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
@@ -40,7 +41,7 @@ class HandwritingModelDeviceTest {
                     ui.onNodeWithContentDescription(context.getString(R.string.show_sidebar)).performClick()
                 }
                 ui.onNodeWithContentDescription(preferences).performClick()
-                ui.onNodeWithText(context.getString(R.string.pref_input)).performScrollTo().assertIsDisplayed()
+                ui.onNodeWithTag("pref-category-pen").performScrollTo().performClick()
 
                 val title = ui.onNodeWithText(context.getString(R.string.hw_model_title))
                 val hasNetwork = context.packageManager.checkPermission(

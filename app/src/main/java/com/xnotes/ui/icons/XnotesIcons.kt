@@ -407,6 +407,24 @@ object XnotesIcons {
     val toolbarHide = icon(roundRect(3.0, 3.0, 18.0, 18.0, 2.0), "M3 9h18", "M9 16l3-3 3 3")
     val tune = icon("M21 4h-7", "M10 4H3", "M21 12h-9", "M8 12H3", "M21 20h-5", "M12 20H3", "M14 2v4", "M8 10v4", "M16 18v4")
     val restore = icon("M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5")
+
+    // Google Drive sync: the circular arrows, and the marks a note carries.
+    val sync = icon("M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8", "M21 3v5h-5", "M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16", "M8 16H3v5")
+    val fromDrive = icon("M12 3v12", "M7 10l5 5 5-5", "M5 21h14")
+    val thisDevice = icon(roundRect(5.0, 2.0, 14.0, 20.0, 2.5), "M12 18h.01")
+    // The Sync page's set: where a note lives, which way it moves, and what sync did.
+    val synced = icon(roundRect(2.5, 8.0, 8.5, 12.5, 1.6), "M5.5 17.8h2.5", "M13.2 15.5h5.3a3.3 3.3 0 0 0 .5-6.55 4.6 4.6 0 0 0-8.6-.9")
+    val cloud = icon("M7.5 18.5h10a4 4 0 0 0 .6-7.95 6 6 0 0 0-11.5 1.5A3.25 3.25 0 0 0 7.5 18.5z")
+    val push = icon("M12 15.5V4.5", "M7.5 9L12 4.5L16.5 9", "M4.5 15v3.25c0 .97.78 1.75 1.75 1.75h11.5c.97 0 1.75-.78 1.75-1.75V15")
+    val pull = icon("M12 4.5v11", "M7.5 11L12 15.5L16.5 11", "M4.5 15v3.25c0 .97.78 1.75 1.75 1.75h11.5c.97 0 1.75-.78 1.75-1.75V15")
+    val conflict = icon(circle(6.5, 5.5, 2.0), circle(17.5, 5.5, 2.0), circle(12.0, 18.5, 2.0), "M6.5 7.5v1.5a3 3 0 0 0 3 3h5a3 3 0 0 0 3-3V7.5", "M12 12v4.5")
+    val history = icon("M3.75 12a8.25 8.25 0 1 0 2.4-5.83", "M3.5 3.75v3.5H7", "M12 7.75V12l3 2")
+    val fetch = icon("M20 12a8 8 0 1 1-2.35-5.65", "M20 4v4h-4")
+    val space = icon(circle(12.0, 12.0, 8.25), "M12 3.75V12l5.85 5.85")
+    val wifi = icon("M2.75 9.25a13 13 0 0 1 18.5 0", "M5.9 12.6a8.5 8.5 0 0 1 12.2 0", "M9.1 15.9a4 4 0 0 1 5.8 0", "M12 19.25h.01")
+    val dot = solid(circle(12.0, 12.0, 3.5))
+    val exclaim = icon("M12 6v8", "M12 18h.01")
+    val alert = icon(circle(12.0, 12.0, 10.0), "M12 8v4", "M12 16h.01")
     val moveToFolder = icon(
         "M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1",
         "M2 13h10", "M9 16l3-3-3-3",
@@ -450,4 +468,23 @@ object XnotesIcons {
     )
     val github = icon("M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22")
     val heart = icon("M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z")
+
+    // The Preferences categories.
+    /** Light and dark: a circle, its right half filled. */
+    val theme: ImageVector = ImageVector.Builder(name = "xn", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+        .addPath(
+            pathData = PathParser().parsePathString(circle(12.0, 12.0, 9.0)).toNodes(),
+            stroke = SolidColor(Color.White),
+            strokeLineWidth = 2f,
+        )
+        .addPath(pathData = PathParser().parsePathString("M12 3a9 9 0 0 1 0 18Z").toNodes(), fill = SolidColor(Color.White))
+        .build()
+    /** A floating bar of tools over the lines of a page. */
+    val toolbarPrefs = icon("M5 4h14a3 3 0 0 1 0 6H5a3 3 0 0 1 0-6Z", "M8 7h.01", "M12 7h.01", "M16 7h.01", "M5 15h14", "M5 19h9")
+    val stylus = icon("M15 4l5 5L9 20H4v-5Z", "M13 6l5 5")
+    val touch = icon("M10 15V5.5a1.5 1.5 0 0 1 3 0V11l4.6 1.1a2 2 0 0 1 1.5 2.3L18 20h-7.5l-4.2-4.6a1.6 1.6 0 0 1 2.4-2.1Z")
+    val filePlus = icon("M6 3h9l4 4v14H6Z", "M12.5 11v6", "M9.5 14h6")
+    /** A letter A beside the angle brackets of code. */
+    val textCode = icon("M3 19 8 5l5 14", "M5 14h6", "M17 9l-2.5 3 2.5 3", "M20 9l2.5 3-2.5 3")
+    val tablet = icon(roundRect(4.0, 3.0, 16.0, 18.0, 2.0), "M11 18h2")
 }
