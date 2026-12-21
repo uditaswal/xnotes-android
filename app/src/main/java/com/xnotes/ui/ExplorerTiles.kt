@@ -524,7 +524,7 @@ internal fun Modifier.registered(
     b: ExplorerBody,
     e: BrowseEntry,
     onHover: () -> Unit = { b.host.onHoverFolder(e) },
-): Modifier = explorerDragSpot(
+): Modifier = if (e.cloud) this else explorerDragSpot(
     entry = e,
     destination = if (e.isDir) ExplorerDestination(b.editor.browseDocId(e.documentUri), setOf(e.parentDocId)) else null,
     onHold = onHover,

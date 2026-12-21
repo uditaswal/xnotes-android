@@ -152,5 +152,7 @@ threads in a `.<name>.comments.json` sidecar anchored by quote plus context (`co
 `format/CommentSidecar.kt`), so the `.md` stays clean. The author name is a preference.
 
 ## Sync
-The app stays offline. A sync app mirrors the notes folder; the app's part is to notice external
-changes, recognise conflict copies and explain the setup.
+The app can use a separate sync app to mirror the notes folder; it notices external changes and
+recognises conflict copies. The upstream Google Drive engine is present on this integration branch,
+but sign-in is disabled in both flavours while vault metadata and linked-file handling are reviewed.
+The Foss flavour has no Internet permission.

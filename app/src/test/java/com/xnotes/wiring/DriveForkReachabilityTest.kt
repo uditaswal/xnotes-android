@@ -13,6 +13,10 @@ class DriveForkReachabilityTest {
         assertTrue(Reachability.mentions("SyncEngine.kt", "SavingFiles.isSaving(uri)"))
     }
 
+    @Test fun cloudOnlyItemsDoNotEnterLocalDragAndDrop() {
+        assertTrue(Reachability.mentions("ExplorerTiles.kt", "if (e.cloud) this else explorerDragSpot("))
+    }
+
     @Test fun incomingDocumentsConsultVaultProtection() {
         assertTrue(Reachability.mentions("SafFolder.kt", "tree.mayWriteDocument(path, from)"))
         assertTrue(Reachability.mentions("SafFolder.kt", "tree.mayWriteDocument(path, to)"))
