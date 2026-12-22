@@ -69,24 +69,51 @@ class CloudException(val kind: Kind, message: String) : IOException(message) {
 /** The top folder looked empty while the records say it held notes: a storage read gone wrong, never a reason to delete. */
 class UnreadableFolder : IOException("the synced folder reads as empty")
 
+/** An existing or potentially present ignore file could not be read. */
+class UnreadableIgnore : IOException("the sync ignore file could not be read")
+
+/** A local attachment move was interrupted and requires review before sync can resume. */
+class InterruptedAttachmentMove(val folder: String) : IOException("an attachment move was interrupted")
+
 /** A pass stopped between notes, as Wi-Fi only asked. */
 class Stopped : IOException("sync stopped")
+
+/** A vault file could not be safely synchronized; protected notes must wait. */
+class VaultMetadataBlocked : IOException("vault metadata could not sync safely")
 
 /** The local folder a pass syncs, by paths relative to its top. */
 interface Folder {
 
     /** What a scan found; [unread] folders could not be listed, and [empty] says the top folder listed nothing at all. */
-    class Scan(val items: List<LocalItem>, val unread: List<String> = emptyList(), val empty: Boolean = false) {
+    class Scan(
+        val items: List<LocalItem>, val unread: List<String> = emptyList(), val empty: Boolean = false,
+        val protectedPaths: Set<String> = emptySet(), val interruptedMoves: List<String> = emptyList(),
+    ) {
         val byKey: Map<String, LocalItem> = items.associateBy { SyncPaths.key(it.path) }
     }
 
     /** A file copied aside whole, with the hash of exactly those bytes. */
-    class Snap(val md5: String, val size: Long, val modified: Long)
+    class Snap(val md5: String, val size: Long, val modified: Long, val vaultProtected: Boolean = false, val localMd5: String = "")
+
+    /** Local state after authenticating and restoring an encrypted attachment. */
+    class Restored(val localMd5: String, val size: Long, val modified: Long)
 
     /** Every item sync cares about under the top folder. */
     fun scan(): Scan
 
     fun md5(path: String): String?
+
+    /** Changes before a local lock operation can change attachment ownership. */
+    fun protectionEpoch(): Long = 0L
+
+    /** Whether the local file is sealed, or null when its protection cannot be read. */
+    fun vaultProtected(path: String): Boolean? = null
+
+    /** Whether [remoteFile] belongs to the same vault as this device's metadata. */
+    fun vaultMetadataCompatible(path: String, remoteFile: File): Boolean = false
+
+    /** Whether a downloaded linked file matches local note and folder protection. */
+    fun linkedFileCompatible(path: String, source: File): Boolean = false
 
     /** The file at [path] with its size and modified time, or null when there is none. */
     fun stamp(path: String): LocalItem?
@@ -94,7 +121,17 @@ interface Folder {
     /** Copies the file at [path] into [to]; null when it could not be read whole, as while a save lands. */
     fun snapshot(path: String, to: File): Snap?
 
+    /** Stages an encrypted Drive copy of a locally plaintext attachment. */
+    fun snapshotEncryptedAttachment(path: String, to: File, stopped: () -> Boolean): Snap? = null
+
+    /** Restores a sealed attachment only after authentication and the planned local stamp still matches. */
+    fun restoreEncryptedAttachment(path: String, from: File, planned: LocalItem?, stopped: () -> Boolean): Restored? = null
+
     fun readText(path: String): String?
+
+    /** A bounded, stable read of an unsealed Markdown note; null when its ownership is unknown. */
+    fun readMarkdown(path: String, maxBytes: Int): String? =
+        readText(path)?.takeIf { it.toByteArray(Charsets.UTF_8).size <= maxBytes }
 
     /** A new file at [path] holding [from], with its folders made; false when it could not be made or the path is taken. */
     fun create(path: String, from: File): Boolean
@@ -116,6 +153,15 @@ interface Folder {
 
     /** Puts [file], a version of [path] that was not kept, in xnotes Trash as though it had been there. */
     fun keepInTrash(file: File, path: String): Boolean
+
+    /** Whether a staged attachment is an encrypted vault stream. */
+    fun isEncryptedAttachment(file: File): Boolean = false
+
+    /** Keep a linked version in Trash in the form the local app can open. */
+    fun keepLinkedVersionInTrash(file: File, path: String, stopped: () -> Boolean): Boolean = keepInTrash(file, path)
+
+    /** Removes a temporary plaintext staging file. */
+    fun clearTemporary(file: File) { file.delete() }
 
     /** A small cover of the note at [path] for the cloud to show, or null. */
     fun cover(path: String, modified: Long): ByteArray?

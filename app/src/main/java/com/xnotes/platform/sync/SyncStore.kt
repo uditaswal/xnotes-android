@@ -36,6 +36,9 @@ class SyncStore(private val dir: File) : RecordStore {
     /** Whether this device has finished its first sync with Drive; until then two notes at one path are asked about. */
     @Volatile var joined = false
 
+    /** Whether this device opted in to syncing locked notes for this account and folder. */
+    @Volatile var syncLockedNotes = false
+
     /** The explorer deleted or moved notes away since the last pass: a top folder found empty is believed. */
     @Volatile var deletedHere = false
 
@@ -62,6 +65,7 @@ class SyncStore(private val dir: File) : RecordStore {
         val o = runCatching { JSONObject(File(dir, STATE).readText()) }.getOrNull() ?: return@synchronized
         root = o.optString("root").ifEmpty { null }
         appFolder = o.optString("appFolder").ifEmpty { null }
+        syncLockedNotes = root != null && o.optBoolean("syncLockedNotes", false)
         val current = o.optInt("version", 1) >= VERSION
         pageToken = if (current) o.optString("pageToken").ifEmpty { null } else null
         joined = current && o.optBoolean("joined", false)
@@ -77,6 +81,14 @@ class SyncStore(private val dir: File) : RecordStore {
             val r = a.optJSONObject(i)?.let(::recordOf) ?: continue
             records[SyncPaths.key(r.path)] = r
         }
+    }
+
+    /** Whether a fresh load can observe locked-note sync as off. */
+    fun optOutSaved(): Boolean = synchronized(writing) {
+        val state = File(dir, STATE)
+        if (!state.exists()) true else runCatching {
+            !JSONObject(state.readText()).optBoolean("syncLockedNotes", false)
+        }.getOrDefault(false)
     }
 
     fun setAccount(a: Account?) = synchronized(this) {
@@ -122,6 +134,7 @@ class SyncStore(private val dir: File) : RecordStore {
             records.clear()
             root = null
             appFolder = null
+            syncLockedNotes = false
             pageToken = null
             joined = false
             deletedHere = false
@@ -142,6 +155,7 @@ class SyncStore(private val dir: File) : RecordStore {
                 .put("version", VERSION)
                 .put("root", root ?: "")
                 .put("appFolder", appFolder ?: "")
+                .put("syncLockedNotes", syncLockedNotes)
                 .put("pageToken", pageToken ?: "")
                 .put("joined", joined)
                 .put("deletedHere", deletedHere)
@@ -221,6 +235,8 @@ class SyncStore(private val dir: File) : RecordStore {
             if (r.theirRevision.isNotEmpty()) put("theirRev", r.theirRevision)
             if (r.theirDevice.isNotEmpty()) put("theirDevice", r.theirDevice)
             r.base?.let { put("base", it) }
+            if (r.vaultProtected) put("vaultProtected", true)
+            if (r.localMd5.isNotEmpty()) put("localMd5", r.localMd5)
         }
 
     private fun recordOf(o: JSONObject): SyncRecord? {
@@ -237,6 +253,8 @@ class SyncStore(private val dir: File) : RecordStore {
             theirRevision = o.optString("theirRev"),
             theirDevice = o.optString("theirDevice"),
             base = if (o.has("base")) o.optString("base") else null,
+            vaultProtected = o.optBoolean("vaultProtected", false),
+            localMd5 = o.optString("localMd5"),
         )
     }
 

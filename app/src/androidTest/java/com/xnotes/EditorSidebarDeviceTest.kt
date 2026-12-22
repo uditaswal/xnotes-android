@@ -16,6 +16,7 @@ import com.xnotes.settings.EditorSidebarTabs
 import com.xnotes.settings.LiveSettings
 import com.xnotes.settings.SettingsRepository
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +48,9 @@ class EditorSidebarDeviceTest {
                 ui.onNodeWithTag("editor-sidebar-comments").performScrollTo().performClick()
                 ui.waitForIdle()
                 assertFalse("comments" in repo.load().prefs.editorSidebarTabs)
+                ui.onNodeWithText(context.getString(R.string.pref_reset_page)).performScrollTo().performClick()
+                ui.waitUntil(10_000) { "comments" in repo.load().prefs.editorSidebarTabs }
+                assertTrue("comments" in repo.load().prefs.editorSidebarTabs)
             }
         } finally {
             repo.save(previous)

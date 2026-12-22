@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sync_locked_notes">Sync locked notes</string>
+    <string name="sync_locked_notes_summary">Includes locked notes and encrypted vault files when enabled</string>
+    <string name="sync_locked_notes_info">Uploads locked notes and the encrypted vault files needed on another device. Attachments belonging to locked notes are encrypted for Drive while the vault is unlocked; their local copies remain unencrypted. Turning this off stops future sync; existing Drive copies remain until you delete them. Locking a note does not remove older unencrypted copies from Drive.</string>
+    <string name="sync_vault_conflict">Vault files differ. Automatic resolution is unavailable; keep both vaults safe until the conflict is resolved.</string>
+    <string name="sync_vault_blocked">Vault files could not be synchronized safely. Locked notes will wait; check that both devices use the same vault and that locked folders contain no unencrypted notes.</string>
+    <string name="sync_comment_conflict">Comments differ between devices. Choose a version; the other is kept in Trash.</string>
+    <string name="sync_comment_pending">Comment changes are waiting for their note to be synchronized.</string>
+    <string name="sync_comment_deleted_there">These comments were deleted on Drive and changed here. Keep them or delete the local copy to Trash.</string>
+    <string name="sync_comment_edited_there">These comments were deleted here and changed on Drive. Keep them or delete the Drive copy after saving it to Trash.</string>
+    <string name="sync_attachment_conflict">Attachment versions differ. Choose a version; the other is kept in Trash.</string>
+    <string name="sync_attachment_deleted_there">This attachment was deleted on Drive and changed here. Keep it or delete the local copy to Trash.</string>
+    <string name="sync_attachment_edited_there">This attachment was deleted here and changed on Drive. Keep it or delete the Drive copy after saving it to Trash.</string>
+    <string name="sync_attachment_pending">Attachment changes are waiting for their notes to be synchronized.</string>
+    <string name="sync_ignore_unreadable">Sync paused because the list of files excluded from Drive could not be read. Check access to the notes folder and try again.</string>
+    <string name="sync_move_interrupted">An attachment move into %1$s was interrupted. Review the source and destination files in a file manager, then remove the hidden .xnotes-sync-move-pending file from that folder to resume sync.</string>
+</resources>

@@ -72,7 +72,8 @@ internal class DriveCloud(private val api: DriveApi, private val store: SyncStor
     override fun upload(path: String, over: String?, source: File, cover: ByteArray?, device: String, progress: (Long) -> Unit, cancelled: () -> Boolean): RemoteItem = drive {
         val name = SyncPaths.name(path)
         val total = source.length()
-        val props = mapOf(DriveApi.PROP_DEVICE to device)
+        val protectedFile = isSealedSnapshot(source) || SyncPaths.kind(path, false, includeVault = true) == SyncPaths.Kind.VAULT
+        val props = mapOf(DriveApi.PROP_DEVICE to device, DriveApi.PROP_VAULT to if (protectedFile) "1" else "0")
         // Drive keeps a custom thumbnail across revisions. Replace an old plaintext preview
         // when a document is sealed, rather than merely omitting a new thumbnail.
         val thumbnail = if (isSealedSnapshot(source)) sealedCover() else cover
@@ -170,7 +171,8 @@ internal class DriveCloud(private val api: DriveApi, private val store: SyncStor
     }
 
     private fun remoteOf(item: DriveApi.Item, path: String) = RemoteItem(
-        item.id, path, item.folder, item.md5, item.revision, item.size, item.modified, item.created, item.properties[DriveApi.PROP_DEVICE].orEmpty(),
+        item.id, path, item.folder, item.md5, item.revision, item.size, item.modified, item.created,
+        item.properties[DriveApi.PROP_DEVICE].orEmpty(), vaultProtected = item.properties[DriveApi.PROP_VAULT] == "1",
     )
 
     private fun mimeOf(name: String): String = when {

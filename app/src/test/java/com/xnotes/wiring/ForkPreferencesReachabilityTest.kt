@@ -11,4 +11,13 @@ class ForkPreferencesReachabilityTest {
         assertTrue(Reachability.mentions("ForkPreferenceGroups.kt", "VaultSecuritySection(s.editor)"))
         assertTrue(Reachability.mentions("ForkPreferenceGroups.kt", "DailyPreferences()"))
     }
+
+    @Test fun pageResetsIncludeForkPreferences() {
+        assertTrue(Reachability.mentions("PreferencePages.kt", "navPanel = d.navPanel"))
+        assertTrue(Reachability.mentions("PreferencePages.kt", "editorSidebarTabs = d.editorSidebarTabs"))
+        assertTrue(Reachability.mentions("PreferencePages.kt", "commentAuthor = d.commentAuthor"))
+        assertTrue(Reachability.mentions("PreferencePages.kt", "s.editor.resetToolbarColors()"))
+        assertTrue(Reachability.mentions("PreferencePages.kt", "s.resetDailyDefaults()"))
+        assertTrue(Reachability.mentions("DailyStore.kt", "DailyDefaults.keysToReset(prefs.all.keys)"))
+    }
 }

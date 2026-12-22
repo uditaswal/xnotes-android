@@ -11,6 +11,13 @@ object SyncPaths {
     /** The hidden folder beside a folder's items: colour codes there, and in the top folder the rest of the helper files. */
     const val SIDECAR = ".xnote"
 
+    /** The root's wrapped vault files and a protected folder's marker. */
+    const val VAULT_DIR = ".xnotes-vault"
+    const val VAULT_MARKER = ".xnotes-folder-lock"
+    const val VAULT_KEYS = "$VAULT_DIR/keys.bin"
+    const val VAULT_RECOVERY = "$VAULT_DIR/recovery.bin"
+    private val VAULT_FILES = setOf("keys.bin", "recovery.bin")
+
     /** Inside the top folder's sidecar: Trash, which never syncs. */
     const val TRASH = "trash"
 
@@ -31,6 +38,15 @@ object SyncPaths {
 
         /** A folder mirrored as one on Drive. */
         FOLDER,
+
+        /** A Markdown note's comments, kept beside the note. */
+        COMMENT,
+
+        /** A file in a Markdown attachments folder; sync requires an eligible owner. */
+        ASSET,
+
+        /** Wrapped vault files and protected-folder markers, only after a separate opt-in. */
+        VAULT,
 
         /** A sidecar's colours, colour names or pins: merged entry by entry on a clash. */
         HELPER,
@@ -80,8 +96,19 @@ object SyncPaths {
         else -> null
     }
 
-    /** What [path] is to sync; [folder] says whether it names a folder. */
-    fun kind(path: String, folder: Boolean): Kind {
+    /** The Markdown note whose comment sidecar is at [path], or null for any other path. */
+    fun commentOwner(path: String): String? {
+        val parts = path.split('/')
+        if (parts.isEmpty() || parts.dropLast(1).any { it.isEmpty() || it.startsWith(".") }) return null
+        val name = parts.last()
+        if (!name.startsWith(".") || !name.endsWith(".comments.json")) return null
+        val note = name.removePrefix(".").removeSuffix(".comments.json")
+        if (note.startsWith(".") || DocumentKind.ofName(note) != DocumentKind.MARKDOWN) return null
+        return join(parent(path), note)
+    }
+
+    /** What [path] is to sync. Vault metadata is excluded unless [includeVault] is explicitly true. */
+    fun kind(path: String, folder: Boolean, includeVault: Boolean = false): Kind {
         if (path.isEmpty()) return Kind.OTHER
         val parts = path.split('/')
         if (parts.any { it.isEmpty() }) return Kind.OTHER
@@ -89,13 +116,19 @@ object SyncPaths {
         if (folder) {
             if (plain) return Kind.FOLDER
             val n = parts.size
-            // A folder's sidecar, which holds its colour codes, and the top folder's template library.
+            // A folder's sidecar, the top folder's vault, and the template library.
+            if (includeVault && n == 1 && parts[0] == VAULT_DIR) return Kind.FOLDER
             if (parts[n - 1] == SIDECAR && parts.dropLast(1).none { it.startsWith(".") }) return Kind.FOLDER
             if (n == 2 && parts[0] == SIDECAR && parts[1] == TEMPLATES) return Kind.FOLDER
             return Kind.OTHER
         }
         val name = parts.last()
-        if (plain) return if (DocumentKind.isDocument(name)) Kind.DOCUMENT else Kind.OTHER
+        if (commentOwner(path) != null) return Kind.COMMENT
+        if (includeVault && parts.size == 2 && parts[0] == VAULT_DIR && name in VAULT_FILES) return Kind.VAULT
+        if (includeVault && name == VAULT_MARKER && parts.dropLast(1).none { it.startsWith(".") }) return Kind.VAULT
+        if (plain && DocumentKind.isDocument(name)) return Kind.DOCUMENT
+        if (plain && parts.dropLast(1).any { it.equals("attachments", ignoreCase = true) }) return Kind.ASSET
+        if (plain) return Kind.OTHER
         val n = parts.size
         if (n >= 2 && parts[n - 2] == SIDECAR && name in HELPER_FILES && parts.dropLast(2).none { it.startsWith(".") }) return Kind.HELPER
         if (n == 3 && parts[0] == SIDECAR && parts[1] == TEMPLATES && !name.startsWith(".")) return Kind.TEMPLATE

@@ -140,6 +140,7 @@ class DriveApi(
         onProgress: (Float) -> Unit = {},
         cancelled: () -> Boolean = { false },
     ): Item {
+        if (cancelled()) throw com.xnotes.core.sync.Stopped()
         val meta = JSONObject()
         name?.let { meta.put("name", it) }
         if (id == null) {
@@ -163,18 +164,29 @@ class DriveApi(
             mapOf("X-Upload-Content-Type" to mime, "X-Upload-Content-Length" to size.toString()),
         )
         val session = start.header("location") ?: throw IOException("no upload session")
+        if (cancelled()) throw com.xnotes.core.sync.Stopped()
         if (size == 0L) return item(Http.put(session, null, 0, "bytes */0").json())
         var at = 0L
         var failures = 0
         RandomAccessFile(source, "r").use { raf ->
             while (true) {
-                if (cancelled()) throw IOException("cancelled")
+                if (cancelled()) throw com.xnotes.core.sync.Stopped()
                 val len = minOf(chunk, size - at)
                 val res = try {
                     raf.seek(at)
-                    val input = java.nio.channels.Channels.newInputStream(raf.channel)
+                    val input = object : java.io.FilterInputStream(java.nio.channels.Channels.newInputStream(raf.channel)) {
+                        override fun read(): Int {
+                            if (cancelled()) throw com.xnotes.core.sync.Stopped()
+                            return super.read()
+                        }
+                        override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                            if (cancelled()) throw com.xnotes.core.sync.Stopped()
+                            return super.read(bytes, offset, length)
+                        }
+                    }
                     Http.put(session, input, len, "bytes $at-${at + len - 1}/$size") { sent -> onProgress((at + sent).toFloat() / size) }
                 } catch (e: IOException) {
+                    if (e is com.xnotes.core.sync.Stopped || cancelled()) throw e
                     if (e is GoogleException && !e.passing) throw e
                     if (++failures > RETRIES) throw e
                     Thread.sleep(1000L * failures * failures)
@@ -286,6 +298,7 @@ class DriveApi(
 
         /** Properties xnotes keeps on its Drive files. */
         const val PROP_DEVICE = "xnotesDevice"
+        const val PROP_VAULT = "xnotesVault"
         const val PROP_ROOT = "xnotesRoot"
     }
 }

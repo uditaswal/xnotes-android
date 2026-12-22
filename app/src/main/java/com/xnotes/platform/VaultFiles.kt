@@ -312,13 +312,24 @@ object VaultFiles {
     }
 
     private val folderWrites = Any()
+    private val protectionVersion = java.util.concurrent.atomic.AtomicLong()
+
+    /** Changes whenever a local lock or sync exclusion can change upload eligibility. */
+    internal fun protectionEpoch(): Long = protectionVersion.get()
+
+    /** Invalidates in-flight uploads before a protection or exclusion change. */
+    internal fun protectionChanging() { protectionVersion.incrementAndGet() }
 
     /** Keep the protection decision and the write together, preserving provider failures. */
     internal fun <T> withFolderPolicy(write: () -> T): T = synchronized(folderWrites, write)
 
     /** Orders a folder-marker change and a transfer so the transfer sees the active policy. */
-    internal fun <T> folderWrite(write: () -> T): T? = synchronized(folderWrites) {
-        runCatching(write).getOrNull()
+    internal fun <T> folderWrite(write: () -> T): T? {
+        protectionChanging()
+        return synchronized(folderWrites) {
+            protectionChanging()
+            runCatching(write).getOrNull()
+        }
     }
 
     /** A raw provider transfer into a marked folder must already carry sealed note bytes. */

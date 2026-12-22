@@ -33,6 +33,34 @@ class SyncPathsTest {
         assertEquals(Kind.TEMPLATE, SyncPaths.kind(".xnote/templates/Dots.xtemplate", false))
     }
 
+    @Test fun markdownCommentsHaveAnOwnerAndOtherHiddenFilesStayExcluded() {
+        assertEquals("Notes/Plan.md", SyncPaths.commentOwner("Notes/.Plan.md.comments.json"))
+        assertEquals(Kind.COMMENT, SyncPaths.kind("Notes/.Plan.md.comments.json", false))
+        assertNull(SyncPaths.commentOwner(".hidden/.Plan.md.comments.json"))
+        assertNull(SyncPaths.commentOwner(".Plan.pdf.comments.json"))
+        assertNull(SyncPaths.commentOwner("..Plan.md.comments.json"))
+    }
+
+    @Test fun attachmentPathsAreDistinctFromOrdinaryDocuments() {
+        assertEquals(Kind.ASSET, SyncPaths.kind("Notes/attachments/photo.png", false))
+        assertEquals(Kind.ASSET, SyncPaths.kind("attachments/sub/audio.m4a", false))
+        assertEquals(Kind.OTHER, SyncPaths.kind(".hidden/attachments/photo.png", false))
+        assertEquals(Kind.FOLDER, SyncPaths.kind("Notes/attachments", true))
+        assertEquals(Kind.DOCUMENT, SyncPaths.kind("Notes/attachments/Nested.md", false))
+    }
+
+    @Test fun vaultMetadataRequiresExplicitOptIn() {
+        assertEquals(Kind.OTHER, SyncPaths.kind(".xnotes-vault", true))
+        assertEquals(Kind.OTHER, SyncPaths.kind(".xnotes-vault/keys.bin", false))
+        assertEquals(Kind.OTHER, SyncPaths.kind("Maths/.xnotes-folder-lock", false))
+        assertEquals(Kind.FOLDER, SyncPaths.kind(".xnotes-vault", true, includeVault = true))
+        assertEquals(Kind.VAULT, SyncPaths.kind(".xnotes-vault/keys.bin", false, includeVault = true))
+        assertEquals(Kind.VAULT, SyncPaths.kind(".xnotes-vault/recovery.bin", false, includeVault = true))
+        assertEquals(Kind.VAULT, SyncPaths.kind("Maths/.xnotes-folder-lock", false, includeVault = true))
+        assertEquals(Kind.OTHER, SyncPaths.kind(".xnotes-vault/other.bin", false, includeVault = true))
+        assertEquals(Kind.OTHER, SyncPaths.kind(".hidden/.xnotes-folder-lock", false, includeVault = true))
+    }
+
     @Test fun trashNeverSyncs() {
         assertEquals(Kind.OTHER, SyncPaths.kind(".xnote/trash", true))
         assertEquals(Kind.OTHER, SyncPaths.kind(".xnote/trash/123-abc", true))

@@ -33,7 +33,8 @@ class SyncerTest {
         inner class Rev(val id: String, val bytes: ByteArray, val modified: Long)
         inner class F(val id: String, var path: String, val created: Long, val revs: MutableList<Rev>, var device: String) {
             val head get() = revs.last()
-            fun item() = RemoteItem(id, path, false, md5(head.bytes), head.id, head.bytes.size.toLong(), head.modified, created, device = device)
+            var vaultProtected = false
+            fun item() = RemoteItem(id, path, false, md5(head.bytes), head.id, head.bytes.size.toLong(), head.modified, created, device = device, vaultProtected = vaultProtected)
         }
 
         val files = LinkedHashMap<String, F>()
@@ -60,6 +61,7 @@ class SyncerTest {
                 beforeUpload = null
                 it()
             }
+            if (cancelled()) throw Stopped()
             val rev = Rev("r${++next}", source.readBytes(), tick())
             val f = if (over != null) {
                 (files[over] ?: throw CloudException(CloudException.Kind.GONE, "gone")).also { it.revs += rev }
@@ -67,6 +69,7 @@ class SyncerTest {
                 F("f${++next}", path, tick(), mutableListOf(rev), device).also { files[it.id] = it }
             }
             f.device = device
+            f.vaultProtected = com.xnotes.core.crypt.Vault.isLocked(rev.bytes)
             mkdirs(path)
             return f.item()
         }
@@ -113,6 +116,14 @@ class SyncerTest {
         val dirs = LinkedHashMap<String, String>()
         val trash = ArrayList<Pair<String, String>>()
         var readsEmpty = false
+        var protectionVersion = 0L
+        override fun protectionEpoch() = protectionVersion
+        val unreadableText = HashSet<String>()
+        val unreadPaths = ArrayList<String>()
+        val interruptedMoves = ArrayList<String>()
+        var afterMove: (() -> Unit)? = null
+        var refuseSnapshot: String? = null
+        val protectedPaths = HashSet<String>()
 
         private fun mkdirs(path: String) {
             for (a in SyncPaths.ancestors(path)) if (a.isNotEmpty()) dirs.getOrPut(key(a)) { a }
@@ -132,19 +143,42 @@ class SyncerTest {
         override fun scan(): Folder.Scan {
             if (readsEmpty) return Folder.Scan(emptyList(), empty = true)
             val items = dirs.values.map { LocalItem(it, true) } + files.values.map { LocalItem(it.path, false, it.bytes.size.toLong(), it.modified) }
-            return Folder.Scan(items, empty = items.isEmpty())
+            return Folder.Scan(items, unread = unreadPaths.toList(), empty = items.isEmpty(), protectedPaths = protectedPaths, interruptedMoves = interruptedMoves.toList())
         }
 
         override fun md5(path: String) = files[key(path)]?.let { md5(it.bytes) }
         override fun stamp(path: String) = files[key(path)]?.let { LocalItem(it.path, false, it.bytes.size.toLong(), it.modified) }
 
         override fun snapshot(path: String, to: File): Folder.Snap? {
+            if (path == refuseSnapshot) return null
             val e = files[key(path)] ?: return null
             to.writeBytes(e.bytes)
             return Folder.Snap(md5(e.bytes), e.bytes.size.toLong(), e.modified)
         }
 
-        override fun readText(path: String) = files[key(path)]?.bytes?.toString(Charsets.UTF_8)
+        override fun snapshotEncryptedAttachment(path: String, to: File, stopped: () -> Boolean): Folder.Snap? {
+            val e = files[key(path)] ?: return null
+            com.xnotes.core.crypt.Vault.fromKey(ByteArray(32) { it.toByte() }).use { vault ->
+                AttachmentVaultTransfer.encrypt(vault, e.bytes.inputStream(), to.outputStream(), stopped)
+            }
+            return Folder.Snap(md5(to.readBytes()), e.bytes.size.toLong(), e.modified, vaultProtected = true, localMd5 = md5(e.bytes))
+        }
+
+        override fun restoreEncryptedAttachment(path: String, from: File, planned: LocalItem?, stopped: () -> Boolean): Folder.Restored? {
+            val current = stamp(path)
+            if (planned == null && current != null || planned != null && current != planned) return null
+            val plain = java.io.ByteArrayOutputStream()
+            com.xnotes.core.crypt.Vault.fromKey(ByteArray(32) { it.toByte() }).use { vault ->
+                AttachmentVaultTransfer.decrypt(vault, from.inputStream(), plain, stopped)
+            }
+            put(path, plain.toString(Charsets.UTF_8.name()))
+            val stamp = stamp(path) ?: return null
+            return Folder.Restored(md5(plain.toByteArray()), stamp.size, stamp.modified)
+        }
+
+        override fun linkedFileCompatible(path: String, source: File) = true
+
+        override fun readText(path: String) = if (key(path) in unreadableText) null else files[key(path)]?.bytes?.toString(Charsets.UTF_8)
 
         override fun create(path: String, from: File): Boolean {
             if (key(path) in files) return false
@@ -166,6 +200,7 @@ class SyncerTest {
             e.path = to
             files[key(to)] = e
             mkdirs(to)
+            afterMove?.invoke()
             return true
         }
 
@@ -190,6 +225,18 @@ class SyncerTest {
 
         override fun keepInTrash(file: File, path: String): Boolean {
             trash += path to file.readText()
+            return true
+        }
+
+        override fun isEncryptedAttachment(file: File) = com.xnotes.core.crypt.Vault.isLocked(file.readBytes())
+
+        override fun keepLinkedVersionInTrash(file: File, path: String, stopped: () -> Boolean): Boolean {
+            if (!isEncryptedAttachment(file) || SyncPaths.kind(path, false) != SyncPaths.Kind.ASSET) return keepInTrash(file, path)
+            val plain = java.io.ByteArrayOutputStream()
+            com.xnotes.core.crypt.Vault.fromKey(ByteArray(32) { it.toByte() }).use { vault ->
+                AttachmentVaultTransfer.decrypt(vault, file.inputStream(), plain, stopped)
+            }
+            trash += path to plain.toString(Charsets.UTF_8.name())
             return true
         }
 
@@ -275,6 +322,483 @@ class SyncerTest {
     }
 
     // --- push and pull ---
+
+    @Test fun encryptedAttachmentConflictCanKeepTheOtherDeviceAndBackUpMine() {
+        a.write(SyncPaths.VAULT_KEYS, "shared vault metadata")
+        a.write("Locked.md", "![photo](attachments/a.png)")
+        a.folder.protectedPaths += "Locked.md"
+        a.write("attachments/a.png", "original")
+        fun Device.lockedPass() {
+            syncer.refresh(true)
+            syncer.pass(Direction.SYNC, Holds(), Options(fetchAll = true, syncLockedNotes = true))
+        }
+        a.lockedPass()
+        cloud.at("Locked.md").single().vaultProtected = true
+        a.lockedPass()
+        b.folder.protectedPaths += "Locked.md"
+        b.lockedPass()
+        b.lockedPass()
+        a.write("attachments/a.png", "tablet image")
+        b.write("attachments/a.png", "phone image")
+        a.lockedPass()
+        b.lockedPass()
+        assertEquals(Question.CONFLICT, b.question("attachments/a.png"))
+        assertFalse(b.syncer.answer("attachments/a.png", Answer.THEIRS))
+        assertEquals("phone image", b.read("attachments/a.png"))
+        assertTrue(b.syncer.answer("attachments/a.png", Answer.THEIRS, Options(syncLockedNotes = true)))
+        assertEquals("tablet image", b.read("attachments/a.png"))
+        assertTrue(b.folder.trash.any { it.first == "attachments/a.png" && it.second == "phone image" })
+        assertEquals(md5("tablet image".toByteArray()), checkNotNull(b.records["attachments/a.png"]).localMd5)
+    }
+
+    @Test fun encryptedAttachmentConflictCanKeepMineAndBackUpTheOtherDevice() {
+        a.write(SyncPaths.VAULT_KEYS, "shared vault metadata")
+        a.write("Locked.md", "![photo](attachments/a.png)")
+        a.folder.protectedPaths += "Locked.md"
+        a.write("attachments/a.png", "original")
+        fun Device.lockedPass() {
+            syncer.refresh(true)
+            syncer.pass(Direction.SYNC, Holds(), Options(fetchAll = true, syncLockedNotes = true))
+        }
+        a.lockedPass()
+        cloud.at("Locked.md").single().vaultProtected = true
+        a.lockedPass()
+        b.folder.protectedPaths += "Locked.md"
+        b.lockedPass()
+        b.lockedPass()
+        a.write("attachments/a.png", "tablet image")
+        b.write("attachments/a.png", "phone image")
+        a.lockedPass()
+        b.lockedPass()
+        assertTrue(b.syncer.answer("attachments/a.png", Answer.MINE, Options(syncLockedNotes = true)))
+        assertEquals("phone image", b.read("attachments/a.png"))
+        assertTrue(b.folder.trash.any { it.first == "attachments/a.png" && it.second == "tablet image" })
+        assertTrue(com.xnotes.core.crypt.Vault.isLocked(cloud.at("attachments/a.png").single().head.bytes))
+    }
+
+    @Test fun deletingAnEditedEncryptedAttachmentKeepsAUsableTrashCopy() {
+        a.write(SyncPaths.VAULT_KEYS, "shared vault metadata")
+        a.write("Locked.md", "![photo](attachments/a.png)")
+        a.folder.protectedPaths += "Locked.md"
+        a.write("attachments/a.png", "original")
+        fun Device.lockedPass() {
+            syncer.refresh(true)
+            syncer.pass(Direction.SYNC, Holds(), Options(fetchAll = true, syncLockedNotes = true))
+        }
+        a.lockedPass()
+        cloud.at("Locked.md").single().vaultProtected = true
+        a.lockedPass()
+        b.folder.protectedPaths += "Locked.md"
+        b.lockedPass()
+        b.lockedPass()
+        b.rm("attachments/a.png")
+        a.write("attachments/a.png", "updated")
+        a.lockedPass()
+        b.lockedPass()
+        assertEquals(Question.EDITED_THERE, b.question("attachments/a.png"))
+        assertTrue(b.syncer.answer("attachments/a.png", Answer.DELETE, Options(syncLockedNotes = true)))
+        assertTrue(cloud.at("attachments/a.png").isEmpty())
+        assertTrue(b.folder.trash.any { it.first == "attachments/a.png" && it.second == "updated" })
+    }
+
+    @Test fun plaintextAdvertisedAsEncryptedDoesNotReplaceLocalAttachment() {
+        a.write(SyncPaths.VAULT_KEYS, "shared vault metadata")
+        a.write("Locked.md", "![photo](attachments/a.png)")
+        a.folder.protectedPaths += "Locked.md"
+        a.write("attachments/a.png", "original image")
+        fun Device.lockedPass() {
+            syncer.refresh(true)
+            syncer.pass(Direction.SYNC, Holds(), Options(fetchAll = true, syncLockedNotes = true))
+        }
+        a.lockedPass()
+        cloud.at("Locked.md").single().vaultProtected = true
+        a.lockedPass()
+        b.folder.protectedPaths += "Locked.md"
+        b.lockedPass()
+        b.lockedPass()
+        assertEquals("original image", b.read("attachments/a.png"))
+        val remote = cloud.at("attachments/a.png").single()
+        val source = File(work, "incorrectly-labelled-attachment").apply { writeText("replacement") }
+        cloud.upload("attachments/a.png", remote.id, source, null, "Other", {}, { false })
+        remote.vaultProtected = true
+        b.lockedPass()
+        assertEquals("original image", b.read("attachments/a.png"))
+    }
+
+    @Test fun encryptedAttachmentWithoutDrivePropertyStillRestoresAsPlaintextLocally() {
+        a.write(SyncPaths.VAULT_KEYS, "shared vault metadata")
+        a.write("Locked.md", "![photo](attachments/a.png)")
+        a.folder.protectedPaths += "Locked.md"
+        a.write("attachments/a.png", "private image bytes")
+        fun Device.lockedPass() {
+            syncer.refresh(true)
+            syncer.pass(Direction.SYNC, Holds(), Options(fetchAll = true, syncLockedNotes = true))
+        }
+        a.lockedPass()
+        cloud.at("Locked.md").single().vaultProtected = true
+        a.lockedPass()
+        cloud.at("attachments/a.png").single().vaultProtected = false
+        b.folder.protectedPaths += "Locked.md"
+        b.lockedPass()
+        b.lockedPass()
+        assertEquals("private image bytes", b.read("attachments/a.png"))
+        assertTrue(checkNotNull(b.records["attachments/a.png"]).vaultProtected)
+    }
+
+    @Test fun lockedMarkdownAttachmentTravelsEncryptedAndRestoresLocally() {
+        a.write(SyncPaths.VAULT_KEYS, "shared vault metadata")
+        a.write("Locked.md", "![photo](attachments/a.png)")
+        a.folder.protectedPaths += "Locked.md"
+        a.write("attachments/a.png", "private image bytes")
+        fun Device.lockedPass() {
+            syncer.refresh(true)
+            syncer.pass(Direction.SYNC, Holds(), Options(fetchAll = true, syncLockedNotes = true))
+        }
+        a.lockedPass()
+        cloud.at("Locked.md").single().vaultProtected = true
+        a.lockedPass()
+        val encrypted = cloud.at("attachments/a.png").single().head.bytes
+        assertFalse(encrypted.toString(Charsets.ISO_8859_1).contains("private image bytes"))
+        assertTrue(com.xnotes.core.crypt.Vault.isLocked(encrypted))
+        b.folder.protectedPaths += "Locked.md"
+        b.lockedPass()
+        b.lockedPass()
+        assertEquals("private image bytes", b.read("attachments/a.png"))
+        val record = checkNotNull(b.records["attachments/a.png"])
+        assertTrue(record.vaultProtected)
+        assertEquals(md5("private image bytes".toByteArray()), record.localMd5)
+        val revision = cloud.at("attachments/a.png").single().head.id
+        b.write("attachments/a.png", "private image bytes")
+        b.lockedPass()
+        assertEquals(revision, cloud.at("attachments/a.png").single().head.id)
+    }
+
+    @Test fun changingSyncPolicyDuringANoteUploadCancelsBeforeItLands() {
+        a.write("Plan.md", "private note")
+        cloud.beforeUpload = { a.folder.protectionVersion++ }
+        assertThrows(Stopped::class.java) { a.sync() }
+        assertTrue(cloud.at("Plan.md").isEmpty())
+        assertEquals("private note", a.read("Plan.md"))
+    }
+
+    @Test fun lockingDuringAnAttachmentUploadCancelsBeforeItLands() {
+        a.write("Plan.md", "![photo](attachments/a.png)")
+        a.sync()
+        a.write("attachments/a.png", "private image")
+        cloud.beforeUpload = { a.folder.protectionVersion++ }
+        assertThrows(Stopped::class.java) { a.sync() }
+        assertTrue(cloud.at("attachments/a.png").isEmpty())
+        assertEquals("private image", a.read("attachments/a.png"))
+    }
+
+    @Test fun referencedMarkdownAttachmentFollowsItsSynchronizedNote() {
+        synced("Plan.md", "![photo](attachments/a.png)")
+        a.write("attachments/a.png", "image bytes")
+        a.sync()
+        b.sync()
+        assertEquals("image bytes", b.read("attachments/a.png"))
+    }
+
+    @Test fun unreferencedAttachmentDoesNotUpload() {
+        synced("Plan.md", "A note without an image")
+        a.write("attachments/private.png", "private bytes")
+        a.sync()
+        assertTrue(cloud.at("attachments/private.png").isEmpty())
+    }
+
+    @Test fun attachmentSharedWithIgnoredNoteDoesNotUpload() {
+        a.write("Plan.md", "![photo](attachments/a.png)")
+        a.write("Ignored.md", "![photo](attachments/a.png)")
+        a.sync()
+        assertTrue(a.syncer.ignore("Ignored.md", false, true))
+        a.write("attachments/a.png", "image bytes")
+        a.sync()
+        assertTrue(cloud.at("attachments/a.png").isEmpty())
+    }
+
+    @Test fun unreadableLockedNoteHoldsSiblingAttachments() {
+        a.write("Plan.md", "![photo](attachments/a.png)")
+        a.sync()
+        a.write("Locked.md", "sealed")
+        a.folder.protectedPaths += "Locked.md"
+        a.write("attachments/a.png", "image bytes")
+        a.sync()
+        assertTrue(cloud.at("attachments/a.png").isEmpty())
+    }
+
+    @Test fun attachmentConflictChoiceKeepsTheOtherVersionInTrash() {
+        synced("Plan.md", "![photo](attachments/a.png)")
+        a.write("attachments/a.png", "original")
+        a.sync()
+        b.sync()
+        a.write("attachments/a.png", "tablet image")
+        b.write("attachments/a.png", "phone image")
+        a.sync()
+        b.sync()
+        assertEquals(Question.CONFLICT, b.question("attachments/a.png"))
+        assertTrue(b.syncer.answer("attachments/a.png", Answer.THEIRS))
+        assertEquals("tablet image", b.read("attachments/a.png"))
+        assertTrue(b.folder.trash.any { it.first == "attachments/a.png" && it.second == "phone image" })
+    }
+
+    @Test fun attachmentChoiceWaitsWhenAReferencingNoteChangesOnDrive() {
+        a.write("One.md", "![photo](attachments/a.png)")
+        a.write("Two.md", "![photo](attachments/a.png)")
+        a.sync()
+        b.sync()
+        a.write("attachments/a.png", "original")
+        a.sync()
+        b.sync()
+        a.write("attachments/a.png", "tablet image")
+        b.write("attachments/a.png", "phone image")
+        a.sync()
+        b.sync()
+        a.write("Two.md", "Changed ![photo](attachments/a.png)")
+        a.sync()
+        assertFalse(b.syncer.answer("attachments/a.png", Answer.THEIRS))
+        assertEquals("phone image", b.read("attachments/a.png"))
+        assertEquals(Question.CONFLICT, b.question("attachments/a.png"))
+    }
+
+    @Test fun deletingRemotelyEditedAttachmentKeepsItInTrash() {
+        synced("Plan.md", "![photo](attachments/a.png)")
+        a.write("attachments/a.png", "original")
+        a.sync()
+        b.sync()
+        b.rm("attachments/a.png")
+        a.write("attachments/a.png", "updated")
+        a.sync()
+        b.sync()
+        assertEquals(Question.EDITED_THERE, b.question("attachments/a.png"))
+        assertTrue(b.syncer.answer("attachments/a.png", Answer.DELETE))
+        assertTrue(cloud.at("attachments/a.png").isEmpty())
+        assertTrue(b.folder.trash.any { it.first == "attachments/a.png" && it.second == "updated" })
+    }
+
+    @Test fun interruptedAttachmentMoveStopsThePassWithoutUploading() {
+        a.write("Plan.md", "A note")
+        a.folder.interruptedMoves += "Destination"
+        assertThrows(InterruptedAttachmentMove::class.java) { a.sync() }
+        assertTrue(cloud.paths().isEmpty())
+        assertEquals("A note", a.read("Plan.md"))
+    }
+
+    @Test fun recoveryBarrierCreatedByAMoveStopsTheRestOfThePass() {
+        synced("a.xnote", "original")
+        a.mv("a.xnote", "b.xnote")
+        a.sync()
+        b.write("z.xnote", "must wait")
+        b.folder.afterMove = { b.folder.interruptedMoves += "Destination" }
+        val error = assertThrows(InterruptedAttachmentMove::class.java) { b.sync() }
+        assertEquals("Destination", error.folder)
+        assertTrue(cloud.at("z.xnote").isEmpty())
+        assertEquals("must wait", b.read("z.xnote"))
+    }
+
+    @Test fun recoveryBarrierStopsManualCloudDeletion() {
+        a.write("a.xnote", "original")
+        a.sync()
+        b.syncer.refresh(true)
+        b.folder.interruptedMoves += "Destination"
+        assertThrows(InterruptedAttachmentMove::class.java) { b.syncer.deleteCloudOnly("a.xnote") }
+        assertEquals("original", cloud.text("a.xnote"))
+    }
+
+    @Test fun unreadableIgnoreFileStopsBeforeUploadingNotesOrChangingRules() {
+        a.write(SyncPaths.IGNORE_PATH, "/Private.md\n")
+        a.write("Private.md", "private")
+        a.folder.unreadableText += key(SyncPaths.IGNORE_PATH)
+        assertThrows(UnreadableIgnore::class.java) { a.sync() }
+        assertTrue(cloud.paths().isEmpty())
+        assertThrows(UnreadableIgnore::class.java) { a.syncer.ignore("Private.md", false, false) }
+        a.folder.unreadableText.clear()
+        assertEquals("/Private.md\n", a.read(SyncPaths.IGNORE_PATH))
+    }
+
+    @Test fun unreadableIgnoreFolderStopsBeforeUploadingNotes() {
+        a.write("Private.md", "private")
+        a.folder.unreadPaths += SyncPaths.SIDECAR
+        assertThrows(UnreadableIgnore::class.java) { a.sync() }
+        assertTrue(cloud.paths().isEmpty())
+    }
+
+    @Test fun markdownCommentsFollowTheirSynchronizedNote() {
+        synced("Plan.md", "A note")
+        a.write(".Plan.md.comments.json", "comments")
+        a.sync()
+        b.sync()
+        assertEquals("comments", b.read(".Plan.md.comments.json"))
+    }
+
+    @Test fun markdownCommentsDoNotUploadWhenTheirNoteIsIgnored() {
+        a.write("Plan.md", "A note")
+        a.sync()
+        assertTrue(a.syncer.ignore("Plan.md", false, true))
+        a.write(".Plan.md.comments.json", "private comments")
+        a.sync()
+        assertTrue(cloud.at(".Plan.md.comments.json").isEmpty())
+    }
+
+    @Test fun differentMarkdownCommentCopiesDoNotGetRenamed() {
+        synced("Plan.md", "A note")
+        a.write(".Plan.md.comments.json", "tablet comments")
+        a.sync()
+        b.write(".Plan.md.comments.json", "phone comments")
+        b.sync()
+        assertEquals(Question.CONFLICT, b.records[".Plan.md.comments.json"]?.question)
+        assertEquals(listOf(".Plan.md.comments.json"), cloud.paths().filter { it.contains("comments.json") })
+        assertEquals("phone comments", b.read(".Plan.md.comments.json"))
+    }
+
+    @Test fun choosingCommentsKeepsTheOtherVersionInTrash() {
+        synced("Plan.md", "A note")
+        a.write(".Plan.md.comments.json", "tablet comments")
+        a.sync()
+        b.write(".Plan.md.comments.json", "phone comments")
+        b.sync()
+        assertTrue(b.syncer.answer(".Plan.md.comments.json", Answer.THEIRS))
+        assertEquals("tablet comments", b.read(".Plan.md.comments.json"))
+        assertTrue(b.folder.trash.any { it.first == ".Plan.md.comments.json" && it.second == "phone comments" })
+        assertNull(b.question(".Plan.md.comments.json"))
+    }
+
+    @Test fun linkedConflictCannotBeAnsweredWhileItsNoteIsHeld() {
+        synced("Plan.md", "A note")
+        a.write(".Plan.md.comments.json", "tablet comments")
+        a.sync()
+        b.write(".Plan.md.comments.json", "phone comments")
+        b.sync()
+        assertFalse(b.syncer.answer(".Plan.md.comments.json", Answer.THEIRS, holds = Holds({ it == "Plan.md" })))
+        assertEquals("phone comments", b.read(".Plan.md.comments.json"))
+        assertEquals(Question.CONFLICT, b.question(".Plan.md.comments.json"))
+    }
+
+    @Test fun linkedConflictWaitsWhenOwnerChangedOnDriveAfterListing() {
+        synced("Plan.md", "A note")
+        a.write(".Plan.md.comments.json", "tablet comments")
+        a.sync()
+        b.write(".Plan.md.comments.json", "phone comments")
+        b.sync()
+        a.write("Plan.md", "A newer note")
+        a.sync()
+        assertFalse(b.syncer.answer(".Plan.md.comments.json", Answer.THEIRS))
+        assertEquals("phone comments", b.read(".Plan.md.comments.json"))
+        assertEquals(Question.CONFLICT, b.question(".Plan.md.comments.json"))
+    }
+
+    @Test fun deletedRemoteCommentsCanBeKeptOnDrive() {
+        synced("Plan.md", "A note")
+        a.write(".Plan.md.comments.json", "original")
+        a.sync()
+        b.sync()
+        a.rm(".Plan.md.comments.json")
+        a.sync()
+        b.write(".Plan.md.comments.json", "changed on phone")
+        b.sync()
+        assertEquals(Question.DELETED_THERE, b.question(".Plan.md.comments.json"))
+        assertTrue(b.syncer.answer(".Plan.md.comments.json", Answer.KEEP))
+        assertEquals("changed on phone", cloud.text(".Plan.md.comments.json"))
+    }
+
+    @Test fun deletingRemotelyEditedCommentsKeepsTheirCopyInTrash() {
+        synced("Plan.md", "A note")
+        a.write(".Plan.md.comments.json", "original")
+        a.sync()
+        b.sync()
+        b.rm(".Plan.md.comments.json")
+        a.write(".Plan.md.comments.json", "changed on tablet")
+        a.sync()
+        b.sync()
+        assertEquals(Question.EDITED_THERE, b.question(".Plan.md.comments.json"))
+        assertTrue(b.syncer.answer(".Plan.md.comments.json", Answer.DELETE))
+        assertTrue(cloud.at(".Plan.md.comments.json").isEmpty())
+        assertTrue(b.folder.trash.any { it.first == ".Plan.md.comments.json" && it.second == "changed on tablet" })
+    }
+
+    @Test fun staleRemoteCommentDeletionDoesNotRemoveNewerComments() {
+        synced("Plan.md", "A note")
+        a.write(".Plan.md.comments.json", "original")
+        a.sync()
+        b.sync()
+        b.rm(".Plan.md.comments.json")
+        a.write(".Plan.md.comments.json", "first change")
+        a.sync()
+        b.sync()
+        a.write(".Plan.md.comments.json", "later change")
+        a.sync()
+        assertFalse(b.syncer.answer(".Plan.md.comments.json", Answer.DELETE))
+        assertEquals("later change", cloud.text(".Plan.md.comments.json"))
+    }
+
+    @Test fun failedVaultMetadataStopsThePassBeforeProtectedNotes() {
+        a.write(SyncPaths.VAULT_KEYS, "vault metadata")
+        a.write("locked.xnote", "protected note")
+        a.folder.refuseSnapshot = SyncPaths.VAULT_KEYS
+        a.syncer.refresh(true)
+        assertThrows(VaultMetadataBlocked::class.java) {
+            a.syncer.pass(Direction.SYNC, Holds(), Options(syncLockedNotes = true))
+        }
+        assertTrue(cloud.paths().isEmpty())
+    }
+
+    @Test fun conflictingRecoveryFileHoldsProtectedNotesEvenWhenKeysAgree() {
+        a.write(SyncPaths.VAULT_KEYS, "same key")
+        a.write(SyncPaths.VAULT_RECOVERY, "recovery from tablet")
+        a.syncer.refresh(true)
+        a.syncer.pass(Direction.SYNC, Holds(), Options(syncLockedNotes = true))
+
+        b.write(SyncPaths.VAULT_KEYS, "same key")
+        b.write(SyncPaths.VAULT_RECOVERY, "different recovery")
+        b.write("private.xnote", "sealed note")
+        b.folder.protectedPaths += "private.xnote"
+        b.syncer.refresh(true)
+        b.syncer.pass(Direction.SYNC, Holds(), Options(syncLockedNotes = true))
+
+        assertEquals(Question.CONFLICT, b.records[SyncPaths.VAULT_RECOVERY]?.question)
+        assertTrue(cloud.at("private.xnote").isEmpty())
+        assertEquals("recovery from tablet", cloud.text(SyncPaths.VAULT_RECOVERY))
+    }
+
+    @Test fun cancellingCloudOnlyFetchDoesNotCreateTheNote() {
+        a.write("a.xnote", "content")
+        a.sync()
+        b.syncer.refresh(true)
+        var cancelled = false
+        b.onDownload = { cancelled = true }
+        assertThrows(Stopped::class.java) { b.syncer.fetch("a.xnote") { cancelled } }
+        assertNull(b.read("a.xnote"))
+        assertEquals("content", cloud.text("a.xnote"))
+    }
+
+    @Test fun openingLockedCloudOnlyNoteRequiresConsentAndMatchingVaultMetadata() {
+        a.write("private.xnote", "sealed note")
+        a.sync()
+        cloud.at("private.xnote").single().vaultProtected = true
+        b.syncer.refresh(true)
+
+        assertFalse(b.syncer.fetch("private.xnote"))
+        assertFalse(b.syncer.fetch("private.xnote", Options(syncLockedNotes = true)))
+        assertNull(b.read("private.xnote"))
+        assertEquals("sealed note", cloud.text("private.xnote"))
+    }
+
+    @Test fun cancellingCloudOnlyDeleteKeepsTheDriveCopy() {
+        a.write("a.xnote", "content")
+        a.sync()
+        b.syncer.refresh(true)
+        assertThrows(Stopped::class.java) { b.syncer.deleteCloudOnly("a.xnote") { true } }
+        assertEquals("content", cloud.text("a.xnote"))
+    }
+
+    @Test fun optingOutDoesNotDeleteARecordedLockedNoteFromDrive() {
+        synced()
+        val record = checkNotNull(a.records["a.xnote"])
+        a.records.put(record.copy(vaultProtected = true))
+        a.rm("a.xnote")
+        a.sync()
+        assertEquals("1", cloud.text("a.xnote"))
+        assertTrue(checkNotNull(a.records["a.xnote"]).vaultProtected)
+    }
 
     @Test fun aNoteGoesAcross() {
         synced()

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,7 +48,9 @@ internal fun forkPreferenceGroups(s: PrefsState, category: PrefCategory): List<P
             PrefItem(stringResource(R.string.vault_security)) { ForkPreferenceBlock { VaultSecuritySection(s.editor) } },
         )
         PrefCategory.HOME -> listOf(
-            PrefItem(stringResource(R.string.pref_daily_folder)) { ForkPreferenceBlock { DailyPreferences() } },
+            PrefItem(stringResource(R.string.pref_daily_folder)) {
+                ForkPreferenceBlock { key(s.dailyDefaultsVersion) { DailyPreferences() } }
+            },
         )
         else -> emptyList()
     }

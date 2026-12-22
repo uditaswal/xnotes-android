@@ -58,7 +58,6 @@ import com.xnotes.settings.MaterialColourMode
 import com.xnotes.settings.MaterialStyle
 import com.xnotes.core.tools.InkPalette
 import com.xnotes.settings.Preferences
-import com.xnotes.settings.Settings
 import com.xnotes.settings.ToolbarPosition
 import com.xnotes.settings.ToolbarSize
 
@@ -115,11 +114,13 @@ private fun resetPage(s: PrefsState, c: PrefCategory) {
                 cornerStyle = d.cornerStyle,
                 liquidGlass = d.liquidGlass,
                 glassIntensity = d.glassIntensity,
+                navPanel = d.navPanel,
+                navPanelCustom = d.navPanelCustom,
             ),
         )
         PrefCategory.TOOLBAR -> {
-            s.updateHome(p.copy(toolbarLook = d.toolbarLook))
-            s.editor.applyToolbarColorCount(Settings().toolbarColorCount)
+            s.updateAll(p.copy(toolbarLook = d.toolbarLook, editorSidebarTabs = d.editorSidebarTabs))
+            s.editor.resetToolbarColors()
         }
         PrefCategory.PEN -> s.update(
             p.copy(
@@ -148,6 +149,7 @@ private fun resetPage(s: PrefsState, c: PrefCategory) {
                 startFullscreen = d.startFullscreen,
                 openInTabs = d.openInTabs,
                 keepScreenOn = d.keepScreenOn,
+                commentAuthor = d.commentAuthor,
                 sideMargin = d.sideMargin,
                 hidePageBorders = d.hidePageBorders,
                 minZoomEnabled = d.minZoomEnabled,
@@ -174,24 +176,27 @@ private fun resetPage(s: PrefsState, c: PrefCategory) {
             s.editor.setSlashCommandsPref(d.slashCommands)
             s.update(s.editor.preferences.copy(defaultCodeLanguage = d.defaultCodeLanguage))
         }
-        PrefCategory.HOME -> s.updateHome(
-            p.copy(
-                homeOpensTo = d.homeOpensTo,
-                sidebarRecent = d.sidebarRecent,
-                sidebarPinned = d.sidebarPinned,
-                sidebarColours = d.sidebarColours,
-                sidebarTrash = d.sidebarTrash,
-                sidebarSync = d.sidebarSync,
-                switcherLayouts = d.switcherLayouts,
-                tapPreviews = d.tapPreviews,
-                dateStyle = d.dateStyle,
-                showFolderCounts = d.showFolderCounts,
-                showExtensions = d.showExtensions,
-                trashDays = d.trashDays,
-                importPdfAs = d.importPdfAs,
-                pdfHeadingBookmarks = d.pdfHeadingBookmarks,
-            ),
-        )
+        PrefCategory.HOME -> {
+            s.resetDailyDefaults()
+            s.updateHome(
+                p.copy(
+                    homeOpensTo = d.homeOpensTo,
+                    sidebarRecent = d.sidebarRecent,
+                    sidebarPinned = d.sidebarPinned,
+                    sidebarColours = d.sidebarColours,
+                    sidebarTrash = d.sidebarTrash,
+                    sidebarSync = d.sidebarSync,
+                    switcherLayouts = d.switcherLayouts,
+                    tapPreviews = d.tapPreviews,
+                    dateStyle = d.dateStyle,
+                    showFolderCounts = d.showFolderCounts,
+                    showExtensions = d.showExtensions,
+                    trashDays = d.trashDays,
+                    importPdfAs = d.importPdfAs,
+                    pdfHeadingBookmarks = d.pdfHeadingBookmarks,
+                ),
+            )
+        }
         PrefCategory.SYNC -> s.updateHome(
             p.copy(syncDownloads = d.syncDownloads, syncInterval = d.syncInterval, syncWifiOnly = d.syncWifiOnly),
         )
@@ -211,6 +216,8 @@ private fun resetEverything(s: PrefsState) {
     val d = Preferences()
     e.setMarkdownInputPref(d.markdownInput)
     e.setSlashCommandsPref(d.slashCommands)
+    e.resetToolbarColors()
+    s.resetDailyDefaults()
     s.updateAll(d.copy(codeThemePath = e.preferences.codeThemePath, codeThemeName = e.preferences.codeThemeName))
 }
 
@@ -1002,6 +1009,12 @@ private fun syncGroups(s: PrefsState): List<PrefGroup> {
                 switchItem(stringResource(R.string.sync_wifi_only), p.syncWifiOnly, stringResource(R.string.pref_wifi_only_desc)) {
                     s.updateHome(p.copy(syncWifiOnly = it))
                 },
+                switchItem(
+                    stringResource(R.string.sync_locked_notes), sync.syncLockedNotes,
+                    stringResource(R.string.sync_locked_notes_summary),
+                    info = stringResource(R.string.sync_locked_notes_info),
+                    enabled = sync.connected && sync.trouble != SyncEngine.Trouble.OTHER_FOLDER && sync.status != SyncEngine.Status.CHECKING,
+                ) { SyncEngine.setSyncLockedNotes(it) },
             ),
             caption = stringResource(R.string.pref_on_this_device),
             info = stringResource(R.string.pref_on_this_device_info),
@@ -1046,7 +1059,7 @@ private fun AccountRow(sync: SyncEngine.State) {
             val desc = when {
                 !SyncEngine.configured -> stringResource(R.string.sync_no_client)
                 sync.status == SyncEngine.Status.SIGNING_IN -> stringResource(R.string.sync_signing_in)
-                trouble != null -> troubleText(trouble)
+                trouble != null -> troubleText(trouble, sync.interruptedMoveFolder)
                 else -> stringResource(R.string.sync_connect_hint)
             }
             PrefLabel(stringResource(R.string.sync_drive), desc, modifier = Modifier.weight(1f))

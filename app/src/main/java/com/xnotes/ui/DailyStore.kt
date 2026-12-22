@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import com.xnotes.core.calendar.DailyNames
+import com.xnotes.core.calendar.DailyDefaults
 import com.xnotes.core.calendar.DailyHours
 import com.xnotes.core.calendar.DailyHoursPlan
 import com.xnotes.core.calendar.DailyHoursMarkdown
@@ -47,6 +48,13 @@ internal class DailySettings(context: Context) {
 
     fun setDateHours(date: LocalDate, hours: DailyHours?) =
         prefs.edit().putString("hours.date.$date", hours?.encode()).apply()
+
+    /** Reset daily defaults while preserving date-specific schedules. */
+    fun resetDefaults() {
+        val edit = prefs.edit()
+        DailyDefaults.keysToReset(prefs.all.keys).forEach { edit.remove(it) }
+        edit.apply()
+    }
 
     /** The file under `assets/md_templates` a new day starts from; empty means a blank note. */
     var template: String

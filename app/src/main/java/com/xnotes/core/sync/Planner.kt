@@ -23,6 +23,12 @@ class PlanInputs(
     val fetchAll: Boolean = false,
     /** When set, only these paths (by key) are planned: the ignore file before the rest, or one note. */
     val only: Set<String>? = null,
+    /** Paths kept untouched, rather than treated as ignored or deleted. */
+    val excluded: (String) -> Boolean = { false },
+    /** Metadata is considered only while the separate vault opt-in is active. */
+    val includeVault: Boolean = false,
+    /** A linked attachment must be protected on Drive when any owner is locked. */
+    val requiresEncrypted: (String) -> Boolean = { false },
 )
 
 /**
@@ -85,7 +91,7 @@ object Planner {
             return Plan(order(), waits, cloudOnly.sortedBy { key(it.path) }, ignored.sortedBy { key(it) })
         }
 
-        private fun wanted(path: String) = i.only == null || key(path) in i.only
+        private fun wanted(path: String) = (i.only == null || key(path) in i.only) && !i.excluded(path)
 
         private fun load() {
             for (r in i.records) {
@@ -123,7 +129,7 @@ object Planner {
             for (d in duplicates) {
                 val k = key(d.path)
                 val first = remote[k] ?: continue
-                val kind = SyncPaths.kind(d.path, false)
+                val kind = SyncPaths.kind(d.path, false, includeVault = i.includeVault)
                 if (!SyncPaths.synced(kind) || ignore(d.path)) continue
                 if (d.md5.isNotEmpty() && d.md5 == first.md5) {
                     steps += Step.DeleteThere(d.path, d)
@@ -131,6 +137,12 @@ object Planner {
                 }
                 val own = records[k]?.takeIf { it.id == d.id }
                 val l = local[k]
+                if (kind == Kind.VAULT || kind == Kind.COMMENT || kind == Kind.ASSET) {
+                    // Metadata and comments cannot be given numbered document names.
+                    frozen += k
+                    if (steps.none { it is Step.Ask && key(it.path) == k }) ask(d.path, Question.CONFLICT, records[k], first)
+                    continue
+                }
                 if (kind == Kind.HELPER || kind == Kind.TEMPLATE) {
                     if (own != null && l != null) {
                         // Without the record, the table meets the earliest as a helper added on both sides.
@@ -221,7 +233,9 @@ object Planner {
         /** Whether a note at [path] can be matched as a rename: a document, helper or template that syncs. */
         private fun movable(path: String): Boolean {
             if (key(path) == key(SyncPaths.IGNORE_PATH)) return false
-            return SyncPaths.synced(SyncPaths.kind(path, false)) && !ignore(path)
+            val kind = SyncPaths.kind(path, false, includeVault = i.includeVault)
+            // Empty folder markers and wrapped key files are not content-based renames.
+            return kind != Kind.VAULT && kind != Kind.COMMENT && kind != Kind.ASSET && SyncPaths.synced(kind) && !ignore(path)
         }
 
         /** Candidates for a rename of [path], likeliest first: the same name, then the same folder, then by path. */
@@ -244,12 +258,14 @@ object Planner {
             val l = local[k]
             val d = remote[k]
             val path = l?.path ?: r?.path ?: d?.path ?: return
-            val kind = SyncPaths.kind(path, false)
+            val kind = SyncPaths.kind(path, false, includeVault = i.includeVault)
             if (!SyncPaths.synced(kind)) {
                 if (r != null) steps += Step.Forget(r.path)
                 return
             }
             if (ignore(path)) {
+                // Turning sync off must not automatically erase the only vault key copy on Drive.
+                if (kind == Kind.VAULT) return
                 if (l != null && kind == Kind.DOCUMENT) ignored += path
                 // A synced note that is ignored now leaves Drive; every device keeps its own copy. The record goes with Drive's file.
                 if (r != null) steps += if (d != null) Step.DeleteThere(path, d) else Step.Forget(r.path)
@@ -300,7 +316,7 @@ object Planner {
 
         /** Added on Drive only: fetched, or with downloads on opening, shown dimmed until it is opened. */
         private fun newThere(p: String, d: RemoteItem) {
-            if (i.fetchAll && !i.held(p)) steps += Step.Download(p, d) else cloudOnly += d
+            if ((i.fetchAll || SyncPaths.kind(p, false, includeVault = i.includeVault) in setOf(Kind.VAULT, Kind.COMMENT, Kind.ASSET)) && !i.held(p)) steps += Step.Download(p, d) else cloudOnly += d
         }
 
         /** Added on both sides: one note when the bytes agree, else a question while joining, else the local one is numbered. */
@@ -311,8 +327,9 @@ object Planner {
             }
             val md5 = md5(p) ?: return
             when {
+                md5 == d.md5 && i.requiresEncrypted(p) && !d.vaultProtected -> steps += Step.Upload(p, d)
                 md5 == d.md5 -> steps += Step.Link(p, d, l)
-                i.joining -> ask(p, Question.CONFLICT, null, d)
+                i.joining || SyncPaths.kind(p, false, includeVault = i.includeVault) in setOf(Kind.VAULT, Kind.COMMENT, Kind.ASSET) -> ask(p, Question.CONFLICT, null, d)
                 else -> {
                     val to = numbered(p)
                     steps += Step.Rename(to, p)
@@ -339,6 +356,11 @@ object Planner {
             val due = held && i.uploadDue(p)
             // An open note is never read here: a stamp that moved is taken as a change.
             val here = (if (held) moved(r, l) else localChanged(r, l)) ?: return
+            if (i.requiresEncrypted(p) && !d.vaultProtected) {
+                if (there) ask(p, Question.CONFLICT, r, d)
+                else if (!held || due) steps += Step.Upload(p, d) else waits += Wait(p, up = true)
+                return
+            }
             when {
                 !here && !there -> relink(p, r, l, d)
                 !there -> if (!held || due) steps += Step.Upload(p, d) else waits += Wait(p, up = true)
@@ -519,7 +541,7 @@ object Planner {
         private fun localChanged(r: SyncRecord, l: LocalItem): Boolean? {
             if (!moved(r, l)) return false
             val md5 = md5(l.path) ?: return null
-            if (md5 == r.md5) {
+            if (md5 == r.localMd5.ifEmpty { r.md5 }) {
                 steps += Step.Settle(l.path, r.copy(path = l.path), l.size, l.modified)
                 return false
             }

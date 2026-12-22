@@ -11,5 +11,5 @@ object ScrollbarMath {
      * ([across] counts in from that edge), and on the thumb along it, [slop] past either end.
      */
     fun onThumb(along: Float, across: Float, thumbStart: Float, thumb: Float, band: Float, slop: Float): Boolean =
-        across <= band && along >= thumbStart - slop && along <= thumbStart + thumb + slop
+        across >= 0f && across <= band && along >= thumbStart - slop && along <= thumbStart + thumb + slop
 }

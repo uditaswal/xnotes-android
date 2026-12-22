@@ -5,6 +5,8 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -108,6 +110,57 @@ class DriveApiTest {
         assertEquals("Week 1.xnote", meta?.getString("name"))
         assertEquals("parent", meta?.getJSONArray("parents")?.getString(0))
         assertEquals("image/png", meta?.getJSONObject("contentHints")?.getJSONObject("thumbnail")?.getString("mimeType"))
+    }
+
+    @Test fun cancelledEmptyUploadDoesNotSendTheFileAfterSessionCreation() {
+        val file = File.createTempFile("empty-upload", ".bin").apply { deleteOnExit() }
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val sent = java.util.concurrent.atomic.AtomicBoolean(false)
+        val api = drive { req ->
+            when (req.path) {
+                "/upload/drive/v3/files" -> {
+                    cancelled.set(true)
+                    Resp(200, headers = mapOf("Location" to "${server!!.base}/session"))
+                }
+                "/session" -> { sent.set(true); Resp(201, "{}") }
+                else -> Resp(404)
+            }
+        }
+        assertThrows(com.xnotes.core.sync.Stopped::class.java) {
+            api.upload(null, ".xnotes-folder-lock", "parent", "application/octet-stream", emptyMap(), null, file,
+                cancelled = { cancelled.get() })
+        }
+        assertFalse(sent.get())
+    }
+
+    @Test fun cancellationDuringChunkReadStopsTheUpload() {
+        val file = File.createTempFile("cancelled-chunk", ".bin").apply { writeBytes(ByteArray(1024)); deleteOnExit() }
+        val started = java.util.concurrent.atomic.AtomicBoolean(false)
+        val checks = java.util.concurrent.atomic.AtomicInteger()
+        val api = drive { req ->
+            when (req.path) {
+                "/upload/drive/v3/files" -> {
+                    started.set(true)
+                    Resp(200, headers = mapOf("Location" to "${server!!.base}/session"))
+                }
+                else -> Resp(500)
+            }
+        }
+        assertThrows(com.xnotes.core.sync.Stopped::class.java) {
+            api.upload(null, "a.xnote", "parent", "application/octet-stream", emptyMap(), null, file,
+                cancelled = { checks.incrementAndGet() >= 4 })
+        }
+        assertTrue(started.get())
+    }
+
+    @Test fun alreadyCancelledUploadDoesNotCreateASession() {
+        val file = File.createTempFile("cancelled-upload", ".bin").apply { writeText("content"); deleteOnExit() }
+        val called = java.util.concurrent.atomic.AtomicBoolean(false)
+        val api = drive { called.set(true); Resp(500) }
+        assertThrows(com.xnotes.core.sync.Stopped::class.java) {
+            api.upload(null, "a.xnote", "parent", "application/octet-stream", emptyMap(), null, file, cancelled = { true })
+        }
+        assertFalse(called.get())
     }
 
     @Test fun listingFollowsEveryPage() {

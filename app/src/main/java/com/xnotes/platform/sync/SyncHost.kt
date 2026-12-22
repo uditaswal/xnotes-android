@@ -16,6 +16,9 @@ interface SyncHost {
     /** Puts [file], a version of [name] that was not kept, in Trash as though it had been in [folder] (folder names from the top). IO. */
     fun keepInTrash(file: File, name: String, folder: List<String>): Boolean
 
+    /** Protects Markdown comments before [replace], rolling them back if replacement fails. */
+    fun replaceProtectingComments(uri: String, replace: () -> Boolean): Boolean = false
+
     /** The file at [uri] was replaced from Drive: a tab's set-aside copy and the cached tile let go of it. */
     fun replaced(uri: String)
 

@@ -24,6 +24,7 @@ import com.xnotes.core.sync.CloudException
 import com.xnotes.core.sync.Direction
 import com.xnotes.core.sync.Folder
 import com.xnotes.core.sync.Holds
+import com.xnotes.core.sync.InterruptedAttachmentMove
 import com.xnotes.core.sync.LocalItem
 import com.xnotes.core.sync.LogEntry
 import com.xnotes.core.sync.LogKind
@@ -44,6 +45,8 @@ import com.xnotes.core.sync.SyncRecord
 import com.xnotes.core.sync.SyncTotals
 import com.xnotes.core.sync.Syncer
 import com.xnotes.core.sync.UnreadableFolder
+import com.xnotes.core.sync.UnreadableIgnore
+import com.xnotes.core.sync.VaultMetadataBlocked
 import com.xnotes.core.sync.WaitReason
 import com.xnotes.core.sync.Waiting
 import com.xnotes.core.util.DocumentKind
@@ -60,6 +63,7 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Google Drive sync, for the whole process. The folder the explorer browses is mirrored under an
@@ -101,7 +105,7 @@ object SyncEngine {
     enum class Status { OFF, SIGNING_IN, IDLE, CHECKING, OFFLINE, NO_WIFI }
 
     /** What stops sync until the user acts: red on the Sync row and page. */
-    enum class Trouble { SIGNED_OUT, FULL, NOT_GRANTED, OTHER_FOLDER, NO_FOLDER, NO_CLIENT, FAILED, UNREADABLE }
+    enum class Trouble { SIGNED_OUT, FULL, NOT_GRANTED, OTHER_FOLDER, NO_FOLDER, NO_CLIENT, FAILED, UNREADABLE, UNREADABLE_IGNORE, MOVE_INTERRUPTED, VAULT_BLOCKED }
 
     /** A transfer running: [done] of [total] bytes, since [since] and last told at [at], both on the elapsed-time clock. */
     class Transfer(val path: String, val up: Boolean, val done: Long, val total: Long, val since: Long, val at: Long = since) {
@@ -111,9 +115,13 @@ object SyncEngine {
     /** What the Sync page, the sidebar and the explorer show; replaced whole on every change. */
     data class State(
         val connected: Boolean = false,
+        /** A separate per-device opt-in for protected notes and their vault metadata. */
+        val syncLockedNotes: Boolean = false,
         val email: String = "",
         val status: Status = Status.OFF,
         val trouble: Trouble? = null,
+        /** Destination folder needing review after an interrupted attachment move. */
+        val interruptedMoveFolder: String? = null,
         val lastChecked: Long = 0L,
         val questions: List<SyncRecord> = emptyList(),
         val transfers: Map<String, Transfer> = emptyMap(),
@@ -196,6 +204,8 @@ object SyncEngine {
     private val main = Handler(Looper.getMainLooper())
 
     private val jobs = AtomicInteger(0)
+    /** Cancels work planned under a previous locked-note consent setting. */
+    private val vaultConsentEpoch = AtomicLong(0)
     private val queued = AtomicBoolean(false)
     @Volatile private var periodic: ScheduledFuture<*>? = null
     @Volatile private var later: ScheduledFuture<*>? = null
@@ -301,7 +311,8 @@ object SyncEngine {
         log.restore(store.loadLog())
         val a = store.account.takeIf { DriveAvailability.enabled }
         flow.value = State(
-            connected = a != null, email = a?.email.orEmpty(), status = if (a != null) Status.IDLE else Status.OFF,
+            connected = a != null, syncLockedNotes = a != null && store.syncLockedNotes,
+            email = a?.email.orEmpty(), status = if (a != null) Status.IDLE else Status.OFF,
             lastChecked = store.lastChecked, lastPass = store.lastPass, driveUsed = store.driveUsed, driveLimit = store.driveLimit, log = log.all(),
         ).let(::withRecords)
     }
@@ -340,7 +351,7 @@ object SyncEngine {
         val root = host?.root ?: return null
         local?.takeIf { it.tree.root == root }?.let { return it }
         val tree = runCatching { LocalTree(app, root) }.getOrNull() ?: return null
-        val f = SafFolder(tree) { host }
+        val f = SafFolder(tree, { store.syncLockedNotes }) { host }
         syncer = Syncer(cloud, f, store, workDir(), deviceName(), events, HelperFiles::merge)
         local = f
         return f
@@ -374,13 +385,19 @@ object SyncEngine {
                 val refresh = tokens.refresh ?: throw IOException("no refresh token")
                 access = tokens
                 val about = runCatching { api.about() }.getOrNull()
+                // Consent belongs to one account session; a new sign-in starts with it off.
+                vaultConsentEpoch.incrementAndGet()
+                store.syncLockedNotes = false
+                // Persist withdrawal before a new account can be written, including after a crash.
+                store.save()
+                if (!store.optOutSaved()) throw IOException("could not persist locked-note opt-out")
                 store.setAccount(SyncStore.Account(refresh, about?.email.orEmpty(), about?.name.orEmpty()))
                 if (about != null) {
                     store.driveUsed = about.usage
                     store.driveLimit = about.limit
                     quotaRead = SystemClock.elapsedRealtime()
                 }
-                edit { it.copy(connected = true, email = about?.email.orEmpty(), status = Status.IDLE, trouble = null, driveUsed = store.driveUsed, driveLimit = store.driveLimit) }
+                edit { it.copy(connected = true, syncLockedNotes = false, email = about?.email.orEmpty(), status = Status.IDLE, trouble = null, driveUsed = store.driveUsed, driveLimit = store.driveLimit) }
                 schedule()
                 check(full = true)
             } catch (e: GoogleAuth.Refused) {
@@ -423,6 +440,10 @@ object SyncEngine {
     fun disconnect() {
         if (!ready) return
         pending?.cancel()
+        vaultConsentEpoch.incrementAndGet()
+        store.syncLockedNotes = false
+        store.save()
+        edit { it.copy(syncLockedNotes = false, trouble = if (store.optOutSaved()) it.trouble else Trouble.FAILED) }
         submit(demand) {
             store.account?.refresh?.let { r -> auth?.revoke(r) }
             access = null
@@ -656,15 +677,16 @@ object SyncEngine {
 
     /** One pass in [direction]; [look] reads the folder alone, for the marks and what waits, and moves nothing. */
     private fun pass(full: Boolean, direction: Direction, look: Boolean = false) {
+        val consentEpoch = vaultConsentEpoch.get()
         try {
-            passOnce(full, direction, look)
+            passOnce(full, direction, look, consentEpoch)
         } finally {
             summary = null
             schedule()
         }
     }
 
-    private fun passOnce(full: Boolean, direction: Direction, lookOnly: Boolean) {
+    private fun passOnce(full: Boolean, direction: Direction, lookOnly: Boolean, consentEpoch: Long) {
         val host = host ?: return
         if (store.account == null) return
         val root = host.root
@@ -705,7 +727,9 @@ object SyncEngine {
             }
             syncer.refresh(full)
             readQuota(full)
-            val out = syncer.pass(direction, holds(local.tree), options(), ::stopped)
+            val out = syncer.pass(direction, holds(local.tree), options()) {
+                stopped() || vaultConsentEpoch.get() != consentEpoch
+            }
             if (direction == Direction.SYNC) store.joined = true
             if (direction != Direction.FETCH && deletes.get() == deletesBefore) store.deletedHere = false
             if (out.acted) host.changed()
@@ -721,7 +745,7 @@ object SyncEngine {
             edit {
                 withRecords(
                     found(it).copy(
-                        status = Status.IDLE, trouble = null, lastChecked = store.lastChecked, lastPass = store.lastPass, syncthing = syncthing, tick = it.tick + 1,
+                        status = Status.IDLE, trouble = null, interruptedMoveFolder = null, lastChecked = store.lastChecked, lastPass = store.lastPass, syncthing = syncthing, tick = it.tick + 1,
                         ask = it.ask ?: asked,
                     ),
                 )
@@ -729,11 +753,24 @@ object SyncEngine {
         } catch (e: Stopped) {
             store.save()
             saveLog()
-            look(local, syncer, Status.NO_WIFI)
+            look(local, syncer, if (stopped()) Status.NO_WIFI else Status.IDLE)
         } catch (e: UnreadableFolder) {
             Log.w(TAG, "pass stopped: $e")
             store.save()
             edit { withRecords(it.copy(status = Status.IDLE, trouble = Trouble.UNREADABLE, tick = it.tick + 1)) }
+        } catch (e: InterruptedAttachmentMove) {
+            Log.w(TAG, "attachment move needs review", e)
+            store.save()
+            edit { withRecords(it.copy(status = Status.IDLE, trouble = Trouble.MOVE_INTERRUPTED, interruptedMoveFolder = e.folder, tick = it.tick + 1)) }
+        } catch (e: UnreadableIgnore) {
+            Log.w(TAG, "sync ignore file could not be read", e)
+            store.save()
+            edit { withRecords(it.copy(status = Status.IDLE, trouble = Trouble.UNREADABLE_IGNORE, tick = it.tick + 1)) }
+        } catch (e: VaultMetadataBlocked) {
+            Log.w(TAG, "vault metadata could not sync safely", e)
+            store.save()
+            saveLog()
+            edit { withRecords(it.copy(status = Status.IDLE, trouble = Trouble.VAULT_BLOCKED, tick = it.tick + 1)) }
         } catch (e: CloudException) {
             Log.w(TAG, "pass stopped: $e", e)
             store.save()
@@ -769,6 +806,12 @@ object SyncEngine {
             syncer.look(holds(local.tree), options())
         } catch (e: UnreadableFolder) {
             edit { withRecords(it.copy(status = Status.IDLE, trouble = Trouble.UNREADABLE, tick = it.tick + 1)) }
+            return
+        } catch (e: UnreadableIgnore) {
+            edit { withRecords(it.copy(status = Status.IDLE, trouble = Trouble.UNREADABLE_IGNORE, tick = it.tick + 1)) }
+            return
+        } catch (e: InterruptedAttachmentMove) {
+            edit { withRecords(it.copy(status = Status.IDLE, trouble = Trouble.MOVE_INTERRUPTED, interruptedMoveFolder = e.folder, tick = it.tick + 1)) }
             return
         } catch (e: Exception) {
             null
@@ -850,7 +893,7 @@ object SyncEngine {
         },
     )
 
-    private fun options() = Options(fetchAll = fetchAll, joining = !store.joined, trustEmpty = store.deletedHere)
+    private fun options() = Options(fetchAll = fetchAll, joining = !store.joined, trustEmpty = store.deletedHere, syncLockedNotes = store.syncLockedNotes)
 
     /** Whether the item at [path] may not be touched now: open, saving, exporting, or in a request of the user's. */
     private fun heldPath(tree: LocalTree, path: String): Boolean {
@@ -892,14 +935,26 @@ object SyncEngine {
 
     // --- what the user asks for ---
 
+    /** Never act on a known protected path while its opt-in is off. */
+    private fun vaultRestricted(path: String): Boolean {
+        if (store.syncLockedNotes) return false
+        if (SyncPaths.kind(path, false, includeVault = true) == SyncPaths.Kind.VAULT) return true
+        if (store[path]?.vaultProtected == true || remote?.byPath?.get(SyncPaths.key(path))?.vaultProtected == true) return true
+        return remote?.items?.any {
+            !it.folder && SyncPaths.name(it.path) == SyncPaths.VAULT_MARKER &&
+                SyncPaths.within(path, SyncPaths.parent(it.path))
+        } == true
+    }
+
     /** Downloads the cloud-only note at [path]; [done] gets its uri on the main thread, or null when it could not be fetched. */
     fun fetch(path: String, done: (String?) -> Unit) {
-        if (!connected || remote?.byPath?.get(SyncPaths.key(path)) == null) return done(null)
+        if (!connected || remote?.byPath?.get(SyncPaths.key(path)) == null || vaultRestricted(path)) return done(null)
+        val consentEpoch = vaultConsentEpoch.get()
         busyPaths += SyncPaths.key(path)
         submit(demand) {
             val uri = try {
                 val local = folder()
-                if (local == null || !online() || syncer?.fetch(path) != true) null else local.tree.uriOf(path)
+                if (local == null || vaultRestricted(path) || !online() || syncer?.fetch(path, options()) { vaultConsentEpoch.get() != consentEpoch } != true) null else local.tree.uriOf(path)
             } catch (e: Exception) {
                 Log.w(TAG, "fetch failed", e)
                 null
@@ -917,12 +972,13 @@ object SyncEngine {
 
     /** Answers the question on [path]: the answer is the go-ahead, so it acts at once, in every mode. */
     fun answer(path: String, a: Answer, done: (Boolean) -> Unit = {}) {
-        if (store[path]?.question == null) return done(false)
+        if (store[path]?.question == null || vaultRestricted(path)) return done(false)
+        val consentEpoch = vaultConsentEpoch.get()
         busyPaths += SyncPaths.key(path)
         if (state.value.ask == path) edit { it.copy(ask = null) }
         submit(demand) {
             val ok = try {
-                runner()?.answer(path, a) == true
+                !vaultRestricted(path) && folder()?.let { local -> runner()?.answer(path, a, options(), holds(local.tree)) { vaultConsentEpoch.get() != consentEpoch } } == true
             } catch (e: Exception) {
                 Log.w(TAG, "answer failed", e)
                 false
@@ -938,12 +994,14 @@ object SyncEngine {
     /** Fetches the other device's version of the note at [path] into a private file for Compare; [done] gets it, or null. */
     fun compare(path: String, done: (File?) -> Unit) {
         val r = store[path]
-        if (!connected || r == null) return done(null)
+        if (!connected || r == null || vaultRestricted(path) || SyncPaths.kind(path, false, includeVault = true) in setOf(SyncPaths.Kind.VAULT, SyncPaths.Kind.COMMENT, SyncPaths.Kind.ASSET)) return done(null)
+        val consentEpoch = vaultConsentEpoch.get()
         submit(demand) {
             val file = runCatching {
                 val dir = File(app.cacheDir, "sync-compare").apply { deleteRecursively(); mkdirs() }
                 val out = File(dir, SyncPaths.fromDevice(SyncPaths.name(path), r.theirDevice.ifEmpty { "Drive" }, emptySet()))
-                if (runner()?.theirs(path, out) == true) out else null
+                if (!vaultRestricted(path) && runner()?.theirs(path, out) { vaultConsentEpoch.get() != consentEpoch } == true && !vaultRestricted(path)) out
+                else { out.delete(); null }
             }.getOrNull()
             main.post { done(file) }
         }
@@ -951,9 +1009,10 @@ object SyncEngine {
 
     /** Deletes a cloud-only note from Drive for good, on every device, keeping a copy in this device's Trash. */
     fun deleteCloudOnly(path: String, done: (Boolean) -> Unit = {}) {
-        if (!connected || remote?.byPath?.get(SyncPaths.key(path)) == null) return done(false)
+        if (!connected || remote?.byPath?.get(SyncPaths.key(path)) == null || vaultRestricted(path) || SyncPaths.kind(path, false) == SyncPaths.Kind.ASSET) return done(false)
+        val consentEpoch = vaultConsentEpoch.get()
         submit(demand) {
-            val ok = runCatching { runner()?.deleteCloudOnly(path) == true }.getOrDefault(false)
+            val ok = runCatching { !vaultRestricted(path) && runner()?.deleteCloudOnly(path) { vaultConsentEpoch.get() != consentEpoch } == true }.getOrDefault(false)
             saveLog()
             refreshed()
             main.post { done(ok) }
@@ -974,13 +1033,37 @@ object SyncEngine {
         }
     }
 
+    /** Change this folder's separate protected-note sync opt-in. */
+    fun setSyncLockedNotes(enabled: Boolean) {
+        if (!connected || store.root == null || store.root != host?.root) return
+        if (store.syncLockedNotes == enabled) return
+        store.syncLockedNotes = enabled
+        vaultConsentEpoch.incrementAndGet()
+        edit { it.copy(syncLockedNotes = enabled) }
+        if (enabled) submit(demand) { store.save() } else {
+            store.save()
+            if (!store.optOutSaved()) {
+                edit { it.copy(trouble = Trouble.FAILED) }
+                return
+            }
+        }
+        if (foreground) check(full = true)
+    }
+
     /** Sync starts over in the folder the explorer browses now, matching what is there with Drive by content: at once, or with checks set to manual at the next Sync. */
     fun followRoot() {
         val root = host?.root ?: return
+        vaultConsentEpoch.incrementAndGet()
+        store.syncLockedNotes = false
+        store.save()
+        if (!store.optOutSaved()) {
+            edit { it.copy(trouble = Trouble.FAILED, syncLockedNotes = false) }
+            return
+        }
         store.root = root
         store.clearRecords()
-        submit(demand) { store.save() }
-        edit { it.copy(trouble = null) }
+        store.save()
+        edit { it.copy(trouble = null, syncLockedNotes = false) }
         if (interval > 0) check(full = true) else check()
     }
 

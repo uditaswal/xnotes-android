@@ -42,10 +42,14 @@ class PlannerTest {
         joining: Boolean = false,
         fetchAll: Boolean = false,
         only: Set<String>? = null,
+        includeVault: Boolean = false,
+        requiresEncrypted: (String) -> Boolean = { false },
     ): Plan = Planner.plan(
         PlanInputs(
             records, local, remote, SyncIgnore(ignore), disk::md5, { it in held }, { it in due },
             { p -> unread != null && SyncPaths.within(p, unread) }, joining, fetchAll, only,
+            includeVault = includeVault,
+            requiresEncrypted = requiresEncrypted,
         ),
     )
 
@@ -87,6 +91,19 @@ class PlannerTest {
         assertEquals(Step.Rename("Maths/a_2.xnote", "Maths/a.xnote"), p.steps[0])
         assertTrue(Step.Upload("Maths/a_2.xnote", null) in p.steps)
         assertEquals(listOf(d), p.cloudOnly)
+    }
+
+    @Test fun vaultMetadataDownloadsOnlyAfterOptInEvenWhenNotesWaitForOpening() {
+        val key = there(".xnotes-vault/keys.bin", "key")
+        assertTrue(plan(remote = listOf(key)).steps.isEmpty())
+        assertEquals(Step.Download(key.path, key), plan(remote = listOf(key), includeVault = true).only<Step.Download>())
+    }
+
+    @Test fun conflictingVaultFilesAreNotSilentlyRenamed() {
+        val path = ".xnotes-vault/keys.bin"
+        val result = plan(local = listOf(here(path)), remote = listOf(there(path, "remote")), disk = Disk(mapOf(path to "local")), includeVault = true)
+        assertEquals(Question.CONFLICT, result.only<Step.Ask>().question)
+        assertTrue(result.steps.none { it is Step.Rename || it is Step.RenameThere })
     }
 
     @Test fun deletedOnBothIsForgotten() {
@@ -145,6 +162,31 @@ class PlannerTest {
     }
 
     // --- around the table ---
+
+    @Test fun previouslyPlainAttachmentIsUploadedEncryptedWhenAnOwnerLocks() {
+        val path = "attachments/a.png"
+        val record = rec(path, "plain")
+        val remote = there(path, "plain")
+        val p = plan(records = listOf(record), local = listOf(here(path)), remote = listOf(remote),
+            requiresEncrypted = { it == path })
+        assertEquals(Step.Upload(path, remote), p.only<Step.Upload>())
+    }
+
+    @Test fun remotelyChangedPlainAttachmentIsNotSilentlyOverwrittenWhenAnOwnerLocks() {
+        val path = "attachments/a.png"
+        val record = rec(path, "old")
+        val p = plan(records = listOf(record), local = listOf(here(path)), remote = listOf(there(path, "new")),
+            requiresEncrypted = { it == path })
+        assertEquals(Question.CONFLICT, p.only<Step.Ask>().question)
+    }
+
+    @Test fun encryptedAttachmentUsesItsLocalDigestWhenOnlyItsStampChanged() {
+        val path = "attachments/a.png"
+        val r = rec(path, "encrypted").copy(localMd5 = "plaintext", vaultProtected = true)
+        val p = plan(records = listOf(r), local = listOf(here(path, modified = 200)),
+            remote = listOf(there(path, "encrypted")), disk = Disk(mapOf(path to "plaintext")))
+        assertEquals(Step.Settle(path, r, 10, 200), p.only<Step.Settle>())
+    }
 
     @Test fun aStampThatMovedAloneIsSettled() {
         val r = rec("a.xnote", "A")

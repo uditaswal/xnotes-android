@@ -31,7 +31,9 @@ class ScrollbarMathTest {
 
     @Test
     fun aTouchTooFarInFromTheEdgeMisses() {
+        assertTrue(ScrollbarMath.onThumb(450f, 0f, 400f, 100f, band, slop))
         assertTrue(ScrollbarMath.onThumb(450f, 16f, 400f, 100f, band, slop))
+        assertFalse(ScrollbarMath.onThumb(450f, -1f, 400f, 100f, band, slop))
         assertFalse(ScrollbarMath.onThumb(450f, 17f, 400f, 100f, band, slop))
     }
 }

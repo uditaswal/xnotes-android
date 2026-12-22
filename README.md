@@ -62,8 +62,8 @@ original handwriting app. The pre-suite version of this fork is preserved on the
 ### Storage and privacy
 
 - **Lock notes and folders.** Use the encrypted vault with a password, recovery phrase or device biometrics. Vault protection applies to supported notes. Use PDF password protection for PDFs, and handle standalone attachments separately.
-- **Keep your folder portable.** Work in app storage or a folder you choose. If another app mirrors that folder, xnotes detects external changes and labels conflict copies. See the [sync notes](docs/architecture.md#sync).
-- **Choose a build.** `foss` has no Internet permission. `full` uses Internet access to download its handwriting recognition model. Neither requires an xnotes account.
+- **Keep your folder portable.** Work in app storage or a folder you choose. If another app mirrors that folder, xnotes detects external changes and labels conflict copies. The `full` build also offers Google Drive sync, with a separate opt-in for locked notes. See the [sync notes](docs/architecture.md#sync).
+- **Choose a build.** `foss` has no Internet permission. `full` uses Internet access for optional Google Drive sync and handwriting recognition model downloads. Neither requires an xnotes account.
 
 See the [architecture guide](docs/architecture.md) for implementation and build details.
 

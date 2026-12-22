@@ -303,7 +303,7 @@ private fun NotConnected(s: SyncEngine.State, onConnect: () -> Unit, modifier: M
                 Text(stringResource(R.string.sync_no_client), color = palette.textDim.toComposeColor(), fontSize = 13.sp, textAlign = TextAlign.Center)
             }
             s.trouble?.takeIf { it == SyncEngine.Trouble.NOT_GRANTED || it == SyncEngine.Trouble.FAILED }?.let {
-                Text(troubleText(it), color = palette.danger.toComposeColor(), fontSize = 13.5.sp, textAlign = TextAlign.Center)
+                Text(troubleText(it, s.interruptedMoveFolder), color = palette.danger.toComposeColor(), fontSize = 13.5.sp, textAlign = TextAlign.Center)
             }
         }
     }
@@ -672,7 +672,7 @@ private fun ColumnScope.ChangesPage(
     }
     val running = s.transfers.values.sortedBy { it.path.lowercase() }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 16.dp)) {
-        s.trouble?.let { t -> item(key = "trouble") { Trouble(t, onConnect) } }
+        s.trouble?.let { t -> item(key = "trouble") { Trouble(t, onConnect, s.interruptedMoveFolder) } }
         if (s.syncthing) item(key = "syncthing") { Banner(stringResource(R.string.sync_syncthing), danger = false) }
         // Each way: what moves now, what this pass moves next, and what waits and why.
         for (up in listOf(true, false)) {
@@ -1094,23 +1094,32 @@ private fun ListRow(editor: Editor, listing: SyncList, path: String, own: Boolea
 }
 
 @Composable
-internal fun troubleText(t: SyncEngine.Trouble): String = stringResource(
-    when (t) {
-        SyncEngine.Trouble.SIGNED_OUT -> R.string.sync_trouble_signed_out
-        SyncEngine.Trouble.FULL -> R.string.sync_trouble_full
-        SyncEngine.Trouble.NOT_GRANTED -> R.string.sync_trouble_not_granted
-        SyncEngine.Trouble.OTHER_FOLDER -> R.string.sync_trouble_other_folder
-        SyncEngine.Trouble.NO_FOLDER -> R.string.sync_trouble_no_folder
-        SyncEngine.Trouble.NO_CLIENT -> R.string.sync_no_client
-        SyncEngine.Trouble.FAILED -> R.string.sync_trouble_failed
-        SyncEngine.Trouble.UNREADABLE -> R.string.sync_trouble_unreadable
-    },
-)
+internal fun troubleText(t: SyncEngine.Trouble, interruptedFolder: String? = null): String {
+    if (t == SyncEngine.Trouble.MOVE_INTERRUPTED) {
+        val folder = interruptedFolder?.takeIf { it.isNotEmpty() } ?: stringResource(R.string.the_top_folder)
+        return stringResource(R.string.sync_move_interrupted, folder)
+    }
+    return stringResource(
+        when (t) {
+            SyncEngine.Trouble.SIGNED_OUT -> R.string.sync_trouble_signed_out
+            SyncEngine.Trouble.FULL -> R.string.sync_trouble_full
+            SyncEngine.Trouble.NOT_GRANTED -> R.string.sync_trouble_not_granted
+            SyncEngine.Trouble.OTHER_FOLDER -> R.string.sync_trouble_other_folder
+            SyncEngine.Trouble.NO_FOLDER -> R.string.sync_trouble_no_folder
+            SyncEngine.Trouble.NO_CLIENT -> R.string.sync_no_client
+            SyncEngine.Trouble.FAILED -> R.string.sync_trouble_failed
+            SyncEngine.Trouble.UNREADABLE -> R.string.sync_trouble_unreadable
+            SyncEngine.Trouble.UNREADABLE_IGNORE -> R.string.sync_ignore_unreadable
+            SyncEngine.Trouble.MOVE_INTERRUPTED -> R.string.sync_move_interrupted
+            SyncEngine.Trouble.VAULT_BLOCKED -> R.string.sync_vault_blocked
+        },
+    )
+}
 
 /** A problem that stops sync, in red, with what fixes it. */
 @Composable
-private fun Trouble(t: SyncEngine.Trouble, onConnect: () -> Unit) {
-    Banner(troubleText(t), danger = t != SyncEngine.Trouble.FAILED) {
+private fun Trouble(t: SyncEngine.Trouble, onConnect: () -> Unit, interruptedFolder: String?) {
+    Banner(troubleText(t, interruptedFolder), danger = t != SyncEngine.Trouble.FAILED) {
         when (t) {
             SyncEngine.Trouble.SIGNED_OUT, SyncEngine.Trouble.NOT_GRANTED -> TextAction(stringResource(R.string.sync_sign_in_again), onClick = onConnect)
             SyncEngine.Trouble.OTHER_FOLDER -> {
@@ -1146,6 +1155,27 @@ private fun QuestionRow(editor: Editor, r: SyncRecord, table: Boolean) {
 
 @Composable
 private fun Answers(editor: Editor, r: SyncRecord) {
+    val special = SyncPaths.kind(r.path, false, includeVault = true)
+    if (special == SyncPaths.Kind.VAULT || special == SyncPaths.Kind.COMMENT || special == SyncPaths.Kind.ASSET) {
+        val message = when (special) {
+            SyncPaths.Kind.VAULT -> R.string.sync_vault_conflict
+            SyncPaths.Kind.ASSET -> attachmentQuestionMessage(r)
+            else -> commentQuestionMessage(r)
+        }
+        Text(stringResource(message), color = LocalPalette.current.textDim.toComposeColor(), fontSize = 12.sp)
+        if (special == SyncPaths.Kind.COMMENT || special == SyncPaths.Kind.ASSET) when (r.question) {
+            Question.CONFLICT -> {
+                TextAction(stringResource(R.string.sync_mine)) { answer(editor, r.path, Answer.MINE) }
+                TextAction(stringResource(R.string.sync_theirs)) { answer(editor, r.path, Answer.THEIRS) }
+            }
+            Question.DELETED_THERE, Question.EDITED_THERE -> {
+                TextAction(stringResource(R.string.sync_keep)) { answer(editor, r.path, Answer.KEEP) }
+                TextAction(stringResource(R.string.delete), danger = true) { answer(editor, r.path, Answer.DELETE) }
+            }
+            null -> Unit
+        }
+        return
+    }
     when (r.question) {
         Question.CONFLICT -> {
             TextAction(stringResource(R.string.sync_mine)) { answer(editor, r.path, Answer.MINE) }
@@ -1163,6 +1193,20 @@ private fun Answers(editor: Editor, r: SyncRecord) {
         }
         null -> Unit
     }
+}
+
+private fun attachmentQuestionMessage(r: SyncRecord): Int = when (r.question) {
+    Question.CONFLICT -> R.string.sync_attachment_conflict
+    Question.DELETED_THERE -> R.string.sync_attachment_deleted_there
+    Question.EDITED_THERE -> R.string.sync_attachment_edited_there
+    null -> R.string.sync_attachment_pending
+}
+
+private fun commentQuestionMessage(r: SyncRecord): Int = when (r.question) {
+    Question.CONFLICT -> R.string.sync_comment_conflict
+    Question.DELETED_THERE -> R.string.sync_comment_deleted_there
+    Question.EDITED_THERE -> R.string.sync_comment_edited_there
+    null -> R.string.sync_comment_pending
 }
 
 @Composable
@@ -1187,7 +1231,14 @@ internal fun SyncQuestionSheet(editor: Editor, path: String, onDismiss: () -> Un
         return
     }
     val name = shownName(r.path)
-    val text = when (r.question) {
+    val special = SyncPaths.kind(r.path, false, includeVault = true)
+    val protectedConflict = special == SyncPaths.Kind.VAULT || special == SyncPaths.Kind.COMMENT || special == SyncPaths.Kind.ASSET
+    val message = when (special) {
+        SyncPaths.Kind.VAULT -> R.string.sync_vault_conflict
+        SyncPaths.Kind.ASSET -> attachmentQuestionMessage(r)
+        else -> commentQuestionMessage(r)
+    }
+    val text = if (protectedConflict) stringResource(message) else when (r.question) {
         Question.CONFLICT -> stringResource(if (r.revision.isEmpty()) R.string.sync_q_first_body else R.string.sync_q_conflict_body, name)
         Question.DELETED_THERE -> stringResource(R.string.sync_q_deleted_there_body, name)
         Question.EDITED_THERE -> stringResource(R.string.sync_q_edited_there_body, name)
@@ -1198,7 +1249,18 @@ internal fun SyncQuestionSheet(editor: Editor, path: String, onDismiss: () -> Un
         onDismiss = onDismiss,
         text = text,
         foot = {
-            when (r.question) {
+            if (special == SyncPaths.Kind.COMMENT || special == SyncPaths.Kind.ASSET) when (r.question) {
+                Question.CONFLICT -> DialogButtons {
+                    DialogButton(stringResource(R.string.sync_mine), ButtonKind.CHOICE) { onDismiss(); answer(editor, r.path, Answer.MINE) }
+                    DialogButton(stringResource(R.string.sync_theirs), ButtonKind.CHOICE) { onDismiss(); answer(editor, r.path, Answer.THEIRS) }
+                }
+                Question.DELETED_THERE, Question.EDITED_THERE -> DialogButtons {
+                    DialogButton(stringResource(R.string.delete), ButtonKind.DISCARD) { onDismiss(); answer(editor, r.path, Answer.DELETE) }
+                    DialogButton(stringResource(R.string.sync_keep), ButtonKind.CONFIRM) { onDismiss(); answer(editor, r.path, Answer.KEEP) }
+                }
+                null -> Unit
+            }
+            if (!protectedConflict) when (r.question) {
                 Question.CONFLICT -> {
                     DialogButtons {
                         DialogButton(stringResource(R.string.sync_mine), ButtonKind.CHOICE) { onDismiss(); answer(editor, r.path, Answer.MINE) }
@@ -1222,7 +1284,7 @@ internal fun SyncQuestionSheet(editor: Editor, path: String, onDismiss: () -> Un
             SheetButton(stringResource(R.string.sync_later), Modifier.fillMaxWidth(), onClick = onDismiss)
         },
     ) {
-        if (r.question == Question.CONFLICT) {
+        if (!protectedConflict && r.question == Question.CONFLICT) {
             Text(stringResource(R.string.sync_both_hint), color = LocalPalette.current.textDim.toComposeColor(), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 10.dp))
         }
     }

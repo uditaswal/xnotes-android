@@ -126,6 +126,14 @@ internal class PrefsState(
     val open: (PrefCategory, PrefSub?) -> Unit,
 ) {
     var prefs by mutableStateOf(editor.preferences)
+    var dailyDefaultsVersion by mutableStateOf(0)
+        private set
+
+    /** Refresh daily defaults without removing date-specific schedules. */
+    fun resetDailyDefaults() {
+        DailySettings(editor.appContext).resetDefaults()
+        dailyDefaultsVersion++
+    }
 
     /** Apply [p] live, the open note refreshed with it. */
     fun update(p: Preferences) {

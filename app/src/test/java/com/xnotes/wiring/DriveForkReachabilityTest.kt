@@ -17,6 +17,27 @@ class DriveForkReachabilityTest {
         assertTrue(Reachability.mentions("ExplorerTiles.kt", "if (e.cloud) this else explorerDragSpot("))
     }
 
+    @Test fun lockedNoteSyncHasASeparateOptIn() {
+        assertTrue(Reachability.mentions("PreferencePages.kt", "R.string.sync_locked_notes"))
+        assertTrue(Reachability.mentions("PreferencePages.kt", "SyncEngine.setSyncLockedNotes(it)"))
+        assertTrue(Reachability.mentions("SyncStore.kt", "syncLockedNotes = false"))
+    }
+
+    @Test fun incomingLockedMarkdownProtectsLocalCommentsBeforeReplacement() {
+        assertTrue(Reachability.mentions("SafFolder.kt", "tree.needsCommentSealing(path, from)"))
+        assertTrue(Reachability.mentions("SafFolder.kt", "replaceProtectingComments(uri)"))
+        assertTrue(Reachability.mentions("Editor.kt", "CommentSidecarStore(appContext, markdownNotes).changeProtection"))
+        assertTrue(Reachability.mentions("LocalTree.kt", "VaultFiles.isSealed(resolver, docUri(sidecar.id))"))
+    }
+
+    @Test fun syncMovesCarryAttachmentsBehindARecoveryBarrier() {
+        assertTrue(Reachability.mentions("SafFolder.kt", "tree.stageMoveAssets(from, to, references)"))
+        assertTrue(Reachability.mentions("SafFolder.kt", "assets?.commit()"))
+        assertTrue(Reachability.mentions("SafFolder.kt", "assets?.rollback()"))
+        assertTrue(Reachability.mentions("LocalTree.kt", "interruptedMoves += path"))
+        assertTrue(Reachability.mentions("Syncer.kt", "throw InterruptedAttachmentMove(scan.interruptedMoves.first())"))
+    }
+
     @Test fun incomingDocumentsConsultVaultProtection() {
         assertTrue(Reachability.mentions("SafFolder.kt", "tree.mayWriteDocument(path, from)"))
         assertTrue(Reachability.mentions("SafFolder.kt", "tree.mayWriteDocument(path, to)"))

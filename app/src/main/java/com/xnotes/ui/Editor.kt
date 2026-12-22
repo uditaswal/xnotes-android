@@ -3480,6 +3480,27 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         saveSettingsSoon()
     }
 
+    /** Restore both themes' swatches without recolouring the current selection. */
+    fun resetToolbarColors() {
+        val defaults = Settings()
+        toolbarColors = defaults.toolbarColors(swatchesDark)
+        otherSwatches = defaults.toolbarColors(!swatchesDark)
+        toolbarColorCount = defaults.toolbarColorCount
+        activeColorIndex = activeColorIndex.coerceIn(0, toolbarColorCount - 1)
+        controller.inkColor = toolbarInk()
+        infiniteOrNull?.let { canvas ->
+            canvas.toolbarColorCount = toolbarColorCount
+            canvas.activeColorIndex = canvas.activeColorIndex.coerceIn(0, toolbarColorCount - 1)
+            canvas.adoptSwatches(toolbarColors)
+        }
+        settings = settings.copy(
+            toolbarColorsDark = defaults.toolbarColorsDark,
+            toolbarColorsLight = defaults.toolbarColorsLight,
+            toolbarColorCount = toolbarColorCount,
+        )
+        saveSettingsSoon()
+    }
+
     /** Remember the final colour after the picker closes. */
     fun finishToolbarColorPreference(index: Int) {
         rememberSwatchColor(index)
@@ -12784,6 +12805,17 @@ class Editor(context: Context, val pane: Pane = Pane.PRIMARY) : ToolPopupHost, S
         }
 
         override fun keepInTrash(file: java.io.File, name: String, folder: List<String>): Boolean = keepVersionInTrash(file, name, folder)
+
+        override fun replaceProtectingComments(uri: String, replace: () -> Boolean): Boolean {
+            val root = browseRoot ?: return false
+            if (com.xnotes.platform.VaultFiles.treeOf(android.net.Uri.parse(uri)) != root) return false
+            val vault = com.xnotes.platform.VaultSession.borrow(root) ?: return false
+            return vault.use {
+                com.xnotes.platform.CommentSidecarStore(appContext, markdownNotes).changeProtection(uri, vault, true) { protect ->
+                    protect && browseRoot == root && replace()
+                }
+            }
+        }
 
         override fun replaced(uri: String) {
             invalidateThumb(uri)

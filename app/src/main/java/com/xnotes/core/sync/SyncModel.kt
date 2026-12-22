@@ -34,6 +34,10 @@ data class SyncRecord(
     val theirDevice: String = "",
     /** A helper file's text as both sides last agreed on it, for the entry merge. */
     val base: String? = null,
+    /** A sealed note or its vault metadata; retained when this device opts out. */
+    val vaultProtected: Boolean = false,
+    /** Local bytes can differ from Drive bytes when an attachment is encrypted in transit. */
+    val localMd5: String = "",
 )
 
 /** An item as the local folder holds it now. */
@@ -51,6 +55,8 @@ data class RemoteItem(
     val created: Long = 0L,
     /** The device that last sent its content, as it names itself. */
     val device: String = "",
+    /** Whether the uploader marked these bytes as belonging to the vault. */
+    val vaultProtected: Boolean = false,
 )
 
 /** One thing a pass does to bring a path level on both sides; [path] is where it ends up. */

@@ -38,6 +38,8 @@ class Options(
     val joining: Boolean = false,
     /** The explorer itself deleted notes since the last pass, so an empty top folder is believed. */
     val trustEmpty: Boolean = false,
+    /** Protected notes and their vault files need a separate per-device opt-in. */
+    val syncLockedNotes: Boolean = false,
 )
 
 /** What a pass leaves: [status] is the plan as the pass ended, which is what still waits, with the folder and Drive as last read. */
@@ -95,13 +97,29 @@ class Syncer(
      */
     fun look(holds: Holds, options: Options): Outcome {
         val scan = scan(options)
-        val stand = synchronized(remote) { if (listed) null else store.all().filter { it.id.isNotEmpty() }.map { RemoteItem(it.id, it.path, false, it.md5, it.revision) } }
+        val stand = synchronized(remote) { if (listed) null else store.all().filter { it.id.isNotEmpty() }.map { RemoteItem(it.id, it.path, false, it.md5, it.revision, vaultProtected = it.vaultProtected) } }
         val plan = plan(scan, holds, options, null, stand ?: items())
         return Outcome(plan, scan, stand ?: items(), false)
     }
 
-    private fun scan(options: Options): Folder.Scan {
+    private fun checkInterruptedMove(): Folder.Scan {
         val scan = folder.scan()
+        if (scan.interruptedMoves.isNotEmpty()) throw InterruptedAttachmentMove(scan.interruptedMoves.first())
+        return scan
+    }
+
+    private fun scan(options: Options): Folder.Scan {
+        val scan = checkInterruptedMove()
+        val protectedKeys = scan.protectedPaths.mapTo(HashSet(), SyncPaths::key)
+        var protectedRecords = false
+        for (record in store.all()) {
+            if (!record.vaultProtected && key(record.path) in protectedKeys) {
+                store.put(record.copy(vaultProtected = true))
+                protectedRecords = true
+            }
+        }
+        // Keep the protection even if a locked note later disappears while sync is off.
+        if (protectedRecords) store.save()
         if (scan.empty && !options.trustEmpty && store.all().any { SyncPaths.kind(it.path, false) == SyncPaths.Kind.DOCUMENT }) throw UnreadableFolder()
         return scan
     }
@@ -113,10 +131,28 @@ class Syncer(
             val first = chosen(plan(scan, holds, options, setOf(key(SyncPaths.IGNORE_PATH))).steps, direction)
             if (first.isNotEmpty()) {
                 events.planned(first, scan)
-                val run = Run(holds, scan, stopped, direction.pushes)
+                val run = Run(holds, scan, stopped, direction.pushes, options)
                 run.all(first, strict = true)
                 acted = true
-                if (run.touched) scan = folder.scan()
+                if (run.touched) scan = this.scan(options)
+            }
+        }
+        if (options.syncLockedNotes && direction != Direction.FETCH) {
+            // Establish wrapped keys and folder markers before any protected note can move.
+            val metadata = buildSet {
+                addAll(scan.items.filter { !it.folder && SyncPaths.kind(it.path, false, includeVault = true) == SyncPaths.Kind.VAULT }.map { key(it.path) })
+                addAll(items().filter { !it.folder && SyncPaths.kind(it.path, false, includeVault = true) == SyncPaths.Kind.VAULT }.map { key(it.path) })
+                addAll(store.all().filter { SyncPaths.kind(it.path, false, includeVault = true) == SyncPaths.Kind.VAULT }.map { key(it.path) })
+            }
+            if (metadata.isNotEmpty()) {
+                val steps = chosen(plan(scan, holds, options, metadata).steps, direction)
+                if (steps.isNotEmpty()) {
+                    events.planned(steps, scan)
+                    val run = Run(holds, scan, stopped, direction.pushes, options)
+                    run.all(steps, strict = true, vaultPhase = true)
+                    acted = true
+                    if (run.touched) scan = this.scan(options)
+                }
             }
         }
         val plan = plan(scan, holds, options, null)
@@ -124,20 +160,113 @@ class Syncer(
         val steps = chosen(plan.steps, direction)
         if (steps.isEmpty()) return Outcome(plan, scan, items(), acted)
         events.planned(steps, scan)
-        val run = Run(holds, scan, stopped, direction.pushes)
+        val run = Run(holds, scan, stopped, direction.pushes, options)
         run.all(steps, strict = false)
-        if (run.touched) scan = folder.scan()
+        if (run.touched) scan = this.scan(options)
         return Outcome(plan(scan, holds, options, null), scan, items(), true)
     }
 
     private fun plan(scan: Folder.Scan, holds: Holds, options: Options, only: Set<String>?, remote: List<RemoteItem> = items()): Plan {
-        val text = if (only != null) "" else folder.readText(SyncPaths.IGNORE_PATH).orEmpty()
+        val currentIgnore = readIgnore(scan)
+        val text = if (only == setOf(key(SyncPaths.IGNORE_PATH))) "" else currentIgnore
+        val records = store.all()
+        val protectedPaths = buildSet {
+            addAll(scan.protectedPaths.map(SyncPaths::key))
+            addAll(records.filter { it.vaultProtected }.map { key(it.path) })
+            addAll(remote.filter { it.vaultProtected }.map { key(it.path) })
+        }
+        val protectedFolders = remote.filter {
+            !it.folder && SyncPaths.name(it.path) == SyncPaths.VAULT_MARKER
+        }.map { SyncPaths.parent(it.path) }
+        val ignore = SyncIgnore(text)
+        val vaultReady = vaultReady(scan, remote, records, ignore, options)
+        val assetCandidates = (scan.items.map { it.path } + remote.map { it.path } + records.map { it.path })
+            .any { SyncPaths.kind(it, false) == SyncPaths.Kind.ASSET }
+        val assets = if (assetCandidates) attachmentIndex(scan, remote, records, ignore, holds, options) else null
         return Planner.plan(
             PlanInputs(
-                store.all(), scan.items, remote, SyncIgnore(text), folder::md5, holds.held, holds.uploadDue,
-                { p -> scan.unread.any { SyncPaths.within(p, it) } }, options.joining, options.fetchAll, only,
+                records, scan.items, remote, SyncIgnore(text), folder::md5, holds.held, holds.uploadDue,
+                { p -> scan.unread.any { SyncPaths.within(p, it) || SyncPaths.within(it, p) } }, options.joining, options.fetchAll, only,
+                excluded = { p ->
+                    val vaultMetadata = SyncPaths.kind(p, false, includeVault = true) == SyncPaths.Kind.VAULT
+                    val protectedNote = !vaultMetadata && (key(p) in protectedPaths || protectedFolders.any { SyncPaths.within(p, it) } || assets?.requiresEncryption(p) == true)
+                    (SyncPaths.kind(p, false) == SyncPaths.Kind.ASSET && assets?.eligible(p) != true) ||
+                        !commentReady(p, scan, remote, records, ignore, holds) || (!options.syncLockedNotes && (vaultMetadata || protectedNote)) ||
+                        (options.syncLockedNotes && !vaultReady && protectedNote)
+                },
+                includeVault = options.syncLockedNotes,
+                requiresEncrypted = { p -> SyncPaths.kind(p, false) == SyncPaths.Kind.ASSET &&
+                    (assets?.requiresEncryption(p) == true || records.any { key(it.path) == key(p) && it.vaultProtected } || remote.any { key(it.path) == key(p) && it.vaultProtected }) },
             ),
         )
+    }
+
+    /** An unreadable ignore file must never be treated as permission to upload everything. */
+    private fun readIgnore(scan: Folder.Scan): String {
+        val text = folder.readText(SyncPaths.IGNORE_PATH)
+        if (text != null) return text
+        if (key(SyncPaths.IGNORE_PATH) in scan.byKey || scan.unread.any { SyncPaths.within(SyncPaths.IGNORE_PATH, it) }) throw UnreadableIgnore()
+        return ""
+    }
+
+    /** Every vault file must be level before protected notes or comments move. */
+    private fun vaultReady(scan: Folder.Scan, remote: List<RemoteItem>, records: List<SyncRecord>, ignore: SyncIgnore, options: Options): Boolean {
+        fun metadata(path: String) = SyncPaths.kind(path, false, includeVault = true) == SyncPaths.Kind.VAULT
+        val localMetadata = scan.items.filter { !it.folder && metadata(it.path) }.associateBy { key(it.path) }
+        val remoteMetadata = remote.filter { !it.folder && metadata(it.path) }.groupBy { key(it.path) }
+        val metadataRecords = records.filter { metadata(it.path) }.associateBy { key(it.path) }
+        val metadataPaths = localMetadata.keys + remoteMetadata.keys + metadataRecords.keys
+        return options.syncLockedNotes && key(SyncPaths.VAULT_KEYS) in metadataPaths && metadataPaths.all { k ->
+            val local = localMetadata[k]
+            val remoteFile = remoteMetadata[k].orEmpty().singleOrNull()
+            val record = metadataRecords[k]
+            local != null && remoteFile != null && record != null && record.question == null &&
+                record.id.isNotEmpty() && record.id == remoteFile.id && remoteFile.md5.isNotEmpty() &&
+                record.md5 == remoteFile.md5 && folder.md5(local.path) == remoteFile.md5 &&
+                !ignore.ignored(local.path, false)
+        }
+    }
+
+    /** Comments wait for their note to be closed, not ignored and identical on both sides. */
+    private fun commentReady(path: String, scan: Folder.Scan, remote: List<RemoteItem>, records: List<SyncRecord>, ignore: SyncIgnore, holds: Holds): Boolean {
+        val owner = SyncPaths.commentOwner(path) ?: return true
+        return noteReady(owner, scan, remote, records, ignore, holds)
+    }
+
+    private fun noteReady(owner: String, scan: Folder.Scan, remote: List<RemoteItem>, records: List<SyncRecord>, ignore: SyncIgnore, holds: Holds): Boolean {
+        if (ignore.ignored(owner, false) || holds.held(owner)) return false
+        val local = scan.byKey[key(owner)]?.takeIf { !it.folder } ?: return false
+        val there = remote.filter { !it.folder && key(it.path) == key(owner) }.singleOrNull() ?: return false
+        val record = records.firstOrNull { key(it.path) == key(owner) } ?: return false
+        return record.question == null && record.id == there.id && there.md5.isNotEmpty() &&
+            record.md5 == there.md5 && folder.md5(local.path) == there.md5
+    }
+
+    /** Collect only attachments referenced by readable, synchronized and unignored notes. */
+    private fun attachmentIndex(scan: Folder.Scan, remote: List<RemoteItem>, records: List<SyncRecord>, ignore: SyncIgnore, holds: Holds, options: Options): AttachmentIndex {
+        fun markdown(path: String) = com.xnotes.core.util.DocumentKind.ofName(SyncPaths.name(path)) == com.xnotes.core.util.DocumentKind.MARKDOWN &&
+            SyncPaths.kind(path, false) == SyncPaths.Kind.DOCUMENT
+        val notes = ArrayList<AttachmentNote>()
+        val localNotes = scan.items.filter { !it.folder && markdown(it.path) }
+        val localKeys = localNotes.mapTo(HashSet()) { key(it.path) }
+        val protectedKeys = scan.protectedPaths.mapTo(HashSet(), SyncPaths::key)
+        val protectedFolders = remote.filter { !it.folder && SyncPaths.name(it.path) == SyncPaths.VAULT_MARKER }.map { SyncPaths.parent(it.path) }
+        val vaultUsable = vaultReady(scan, remote, records, ignore, options)
+        for (note in localNotes) {
+            val before = folder.stamp(note.path)
+            val locked = key(note.path) in protectedKeys || remote.any { key(it.path) == key(note.path) && it.vaultProtected } || protectedFolders.any { SyncPaths.within(note.path, it) }
+            val text = if (holds.held(note.path) || locked && !vaultUsable) null else folder.readMarkdown(note.path, 8 * 1024 * 1024)
+            val refs = text?.let { runCatching { MarkdownAssets.references(note.path, it) }.getOrNull() }
+            val ready = noteReady(note.path, scan, remote, records, ignore, holds)
+            val stable = before != null && folder.stamp(note.path) == before
+            notes += AttachmentNote(note.path, if (stable) refs else null, stable && ready, locked = locked)
+        }
+        // A remote-only, unreadable, or sealed note could name any file in its attachment folder.
+        for (d in remote) if (!d.folder && markdown(d.path) && key(d.path) !in localKeys) notes += AttachmentNote(d.path, null, false)
+        for (p in scan.unread) if (markdown(p) && key(p) !in localKeys) notes += AttachmentNote(p, null, false)
+        val unreadFolders = scan.unread.filterNot(::markdown).toMutableSet()
+        if (!vaultUsable) unreadFolders += protectedFolders
+        return AttachmentIndex(notes, unreadFolders)
     }
 
     /** The steps [direction] takes; a move or fetch it leaves out keeps out what was planned on top of it. */
@@ -169,10 +298,45 @@ class Syncer(
     // --- what the user asks for ---
 
     /** Answers the question on [path]; the answer is the go-ahead, so nothing waits on the note being open. */
-    fun answer(path: String, a: Answer): Boolean {
+    fun answer(path: String, a: Answer, options: Options = Options(), holds: Holds = Holds(), stopped: () -> Boolean = { false }): Boolean {
+        checkInterruptedMove()
         val r = store[path] ?: return false
         val q = r.question ?: return false
-        val run = Run(Holds(), Folder.Scan(emptyList()), { false }, pushes = true)
+        val kind = SyncPaths.kind(path, false, includeVault = true)
+        if (kind == SyncPaths.Kind.VAULT || stopped()) return false
+        if (kind == SyncPaths.Kind.COMMENT || kind == SyncPaths.Kind.ASSET) {
+            val allowed = when (q) {
+                Question.CONFLICT -> a == Answer.MINE || a == Answer.THEIRS
+                Question.DELETED_THERE, Question.EDITED_THERE -> a == Answer.KEEP || a == Answer.DELETE
+            }
+            if (!allowed) return false
+            val scan = scan(options)
+            val remote = items()
+            val records = store.all()
+            val ignore = SyncIgnore(readIgnore(scan))
+            val owners = if (kind == SyncPaths.Kind.COMMENT) {
+                if (!commentReady(path, scan, remote, records, ignore, holds)) return false
+                setOf(SyncPaths.commentOwner(path) ?: return false)
+            } else attachmentIndex(scan, remote, records, ignore, holds, options).owners(path)
+            if (owners.isEmpty()) return false
+            for (owner in owners) {
+                if (stopped()) throw Stopped()
+                val ownerRecord = store[owner] ?: return false
+                val ownerHead = cloud.get(ownerRecord.id, owner) ?: return false
+                if (ownerHead.md5.isEmpty() || ownerHead.md5 != ownerRecord.md5) return false
+            }
+            val protectedFile = r.vaultProtected || scan.protectedPaths.any { key(it) == key(path) } ||
+                remote.any { key(it.path) == key(path) && it.vaultProtected } ||
+                remote.any { !it.folder && SyncPaths.name(it.path) == SyncPaths.VAULT_MARKER && SyncPaths.within(path, SyncPaths.parent(it.path)) } ||
+                kind == SyncPaths.Kind.ASSET && attachmentIndex(scan, remote, records, ignore, holds, options).requiresEncryption(path)
+            if (protectedFile && !vaultReady(scan, remote, records, ignore, options)) return false
+            val run = Run(holds, scan, stopped, pushes = true, options = options)
+            val ok = if (q == Question.CONFLICT) run.linkedConflict(r, a) else run.linkedDeletion(r, a)
+            if (ok) events.logged(LogKind.ANSWERED, path, a.name)
+            store.save()
+            return ok
+        }
+        val run = Run(Holds(), Folder.Scan(emptyList()), stopped, pushes = true, options = options)
         val ok = when (q) {
             Question.CONFLICT -> run.conflict(r, a)
             Question.DELETED_THERE -> when (a) {
@@ -190,6 +354,7 @@ class Syncer(
                     d == null || run.download(path, d, null)
                 }
                 Answer.DELETE -> {
+                    if (stopped()) throw Stopped()
                     cloud.delete(r.id)
                     forgetRemote(r.id)
                     store.remove(path)
@@ -204,28 +369,48 @@ class Syncer(
     }
 
     /** Downloads the note only Drive holds at [path], for opening it. */
-    fun fetch(path: String): Boolean {
-        val d = items().filter { !it.folder && key(it.path) == key(path) }.minWithOrNull(compareBy({ it.created }, { it.id })) ?: return false
-        val ok = Run(Holds(), Folder.Scan(emptyList()), { false }, pushes = false).download(path, d, null)
+    fun fetch(path: String, options: Options = Options(), stopped: () -> Boolean = { false }): Boolean {
+        checkInterruptedMove()
+        if (SyncPaths.kind(path, false) == SyncPaths.Kind.ASSET) return false
+        val allRemote = items()
+        val d = allRemote.filter { !it.folder && key(it.path) == key(path) }.minWithOrNull(compareBy({ it.created }, { it.id })) ?: return false
+        val protectedFile = d.vaultProtected || store[path]?.vaultProtected == true || allRemote.any {
+            !it.folder && SyncPaths.name(it.path) == SyncPaths.VAULT_MARKER && SyncPaths.within(path, SyncPaths.parent(it.path))
+        }
+        if (protectedFile) {
+            // A manual open must obey the same consent and metadata checks as a normal pass.
+            val allowed = plan(scan(options), Holds(), options, null, allRemote)
+            if (allowed.cloudOnly.none { it.id == d.id } && allowed.steps.none { it is Step.Download && it.remote.id == d.id }) return false
+        }
+        val ok = Run(Holds(), Folder.Scan(emptyList()), stopped, pushes = false, options = options).download(path, d, null)
         store.save()
         return ok
     }
 
     /** The other device's version of the note at [path], for Compare. */
-    fun theirs(path: String, to: File): Boolean {
+    fun theirs(path: String, to: File, stopped: () -> Boolean = { false }): Boolean {
+        if (stopped()) throw Stopped()
         val r = store[path] ?: return false
         val head = cloud.get(r.id, path) ?: return false
         FileOutputStream(to).use { cloud.download(r.id, theirsAt(r, head), it) {} }
+        if (stopped()) {
+            to.delete()
+            throw Stopped()
+        }
         return true
     }
 
     /** Deletes the note only Drive holds at [path] on every device, keeping a copy in this device's Trash, as it is nowhere else. */
-    fun deleteCloudOnly(path: String): Boolean {
+    fun deleteCloudOnly(path: String, stopped: () -> Boolean = { false }): Boolean {
+        checkInterruptedMove()
         val d = items().firstOrNull { !it.folder && key(it.path) == key(path) } ?: return false
         val temp = temp("gone")
         try {
+            if (stopped()) throw Stopped()
             FileOutputStream(temp).use { cloud.download(d.id, null, it) {} }
+            if (stopped()) throw Stopped()
             if (!folder.keepInTrash(temp, path)) return false
+            if (stopped()) throw Stopped()
             cloud.delete(d.id)
             forgetRemote(d.id)
             events.logged(LogKind.DELETED_THERE, path)
@@ -241,7 +426,7 @@ class Syncer(
      * line together, so lines for folders above it and patterns of the user's own stay as they are.
      */
     fun ignore(path: String, isFolder: Boolean, on: Boolean): Boolean {
-        val text = folder.readText(SyncPaths.IGNORE_PATH).orEmpty()
+        val text = readIgnore(checkInterruptedMove())
         val line = if (path.isEmpty()) SyncIgnore.EVERYTHING else SyncIgnore.lineFor(path, isFolder)
         val without = SyncIgnore.removing(text, line)
         val next = if (on) SyncIgnore.adding(without, line) else without
@@ -259,7 +444,7 @@ class Syncer(
 
     // --- one run of steps ---
 
-    private inner class Run(val holds: Holds, val scan: Folder.Scan, val stopped: () -> Boolean, val pushes: Boolean) {
+    private inner class Run(val holds: Holds, val scan: Folder.Scan, val stopped: () -> Boolean, val pushes: Boolean, val options: Options) {
         /** Whether a step changed the local folder, so it is read again. */
         var touched = false
 
@@ -270,7 +455,7 @@ class Syncer(
             here.remove(key(from))?.let { here[key(to)] = it.copy(path = to) }
         }
 
-        fun all(steps: List<Step>, strict: Boolean) {
+        fun all(steps: List<Step>, strict: Boolean, vaultPhase: Boolean = false) {
             val failed = HashSet<String>()
             var saved = System.nanoTime()
             try {
@@ -287,9 +472,16 @@ class Syncer(
                         if (stopped()) throw Stopped()
                         throw e
                     }
+                    if (s is Step.MoveHere || s is Step.Rename || s is Step.RenameThere && s.follow) {
+                        // A provider may leave a recovery barrier even when its move reports failure.
+                        checkInterruptedMove()
+                    }
                     if (!ok) {
                         // The ignore file must be level before any note is planned against it.
-                        if (strict) throw IOException("the ignore file did not sync")
+                        if (strict) {
+                            if (vaultPhase) throw VaultMetadataBlocked()
+                            throw IOException("the ignore file did not sync")
+                        }
                         failed += key(s.path)
                         from?.let { failed += key(it) }
                     }
@@ -303,8 +495,21 @@ class Syncer(
             }
         }
 
+        /** Recheck attachment ownership because a note may have changed since planning. */
+        private fun attachmentPolicy(path: String): AttachmentIndex? {
+            if (SyncPaths.kind(path, false) != SyncPaths.Kind.ASSET) return null
+            val current = checkInterruptedMove()
+            val ignore = SyncIgnore(readIgnore(current))
+            return attachmentIndex(current, items(), store.all(), ignore, holds, options)
+        }
+
+        private fun attachmentAllowed(path: String): Boolean =
+            if (SyncPaths.kind(path, false) != SyncPaths.Kind.ASSET) true else attachmentPolicy(path)?.eligible(path) == true
+
         /** One step; false when it did not go through and its note waits for the next pass. */
-        private fun step(s: Step): Boolean = when (s) {
+        private fun step(s: Step): Boolean {
+            if (!attachmentAllowed(s.path)) return false
+            return when (s) {
             is Step.Link -> link(s)
             is Step.Settle -> {
                 store.put((store[s.path] ?: s.record).copy(path = s.path, size = s.size, modified = s.modified))
@@ -334,6 +539,7 @@ class Syncer(
                 true
             }
             is Step.DropRevision -> dropRevisions(s.path, s.record)
+            }
         }
 
         private fun link(s: Step.Link): Boolean {
@@ -342,6 +548,8 @@ class Syncer(
                 SyncRecord(
                     s.path, s.remote.id, revision = s.remote.revision, md5 = s.remote.md5, size = s.local?.size ?: -1L, modified = s.local?.modified ?: -1L,
                     drops = old?.takeIf { it.id == s.remote.id }?.drops.orEmpty(), base = if (helper(s.path)) folder.readText(s.path) else null,
+                    vaultProtected = s.remote.vaultProtected || folder.vaultProtected(s.path) == true || old?.vaultProtected == true,
+                    localMd5 = old?.takeIf { it.id == s.remote.id && it.md5 == s.remote.md5 }?.localMd5.orEmpty(),
                 ),
             )
             return true
@@ -352,8 +560,18 @@ class Syncer(
             val temp = temp("up")
             var sent = -1L
             try {
-                val snap = folder.snapshot(path, temp) ?: return null
+                if (stopped()) throw Stopped()
+                val kind = SyncPaths.kind(path, false)
+                val isAsset = kind == SyncPaths.Kind.ASSET
+                val policySensitive = kind in setOf(SyncPaths.Kind.DOCUMENT, SyncPaths.Kind.COMMENT, SyncPaths.Kind.ASSET)
+                val protectionEpoch = folder.protectionEpoch()
+                if (!attachmentAllowed(path)) return null
                 val old = store[path]
+                // A previously encrypted Drive attachment must never be silently downgraded.
+                val retainProtection = isAsset && (old?.vaultProtected == true || over?.vaultProtected == true)
+                val encryptedAttachment = retainProtection || attachmentPolicy(path)?.requiresEncryption(path) == true
+                val snap = if (encryptedAttachment) folder.snapshotEncryptedAttachment(path, temp, stopped) else folder.snapshot(path, temp)
+                snap ?: return null
                 var before: RemoteItem? = null
                 if (over != null) {
                     before = cloud.get(over.id, path)
@@ -363,20 +581,36 @@ class Syncer(
                     }
                     putRemote(before)
                     if (check && before.revision != over.revision && before.md5 != over.md5) return null
+                    if (SyncPaths.kind(path, false, includeVault = true) == SyncPaths.Kind.VAULT) {
+                        val theirs = temp("vault-check")
+                        try {
+                            FileOutputStream(theirs).use { out -> cloud.download(before.id, null, out) {} }
+                            if (before.md5.isNotEmpty() && md5(theirs) != before.md5) return null
+                            if (!folder.vaultMetadataCompatible(path, theirs)) return null
+                        } finally {
+                            theirs.delete()
+                        }
+                    }
                     // Drive holds these bytes already: an open note's stamp moved with nothing new in it.
                     if (before.md5.isNotEmpty() && before.md5 == snap.md5) {
                         val r = SyncRecord(
                             path, before.id, revision = before.revision, md5 = before.md5, size = snap.size, modified = snap.modified,
                             drops = old?.takeIf { it.id == before.id }?.drops.orEmpty(), base = base(path, temp),
+                            vaultProtected = snap.vaultProtected, localMd5 = snap.localMd5,
                         )
                         store.put(r)
                         return r
                     }
                 }
+                if (stopped()) throw Stopped()
+                if (!attachmentAllowed(path) || (retainProtection || attachmentPolicy(path)?.requiresEncryption(path) == true) != encryptedAttachment ||
+                    policySensitive && folder.protectionEpoch() != protectionEpoch) return null
                 val total = temp.length()
                 events.progress(path, true, 0L, total)
                 val cover = runCatching { folder.cover(path, snap.modified) }.getOrNull()
-                val d = cloud.upload(path, over?.id, temp, cover, device, { events.progress(path, true, it, total) }, stopped)
+                val d = cloud.upload(path, over?.id, temp, cover, device, { events.progress(path, true, it, total) }) {
+                    stopped() || policySensitive && folder.protectionEpoch() != protectionEpoch
+                }
                 putRemote(d)
                 val drops = ArrayList(old?.takeIf { it.id == d.id }?.drops.orEmpty())
                 var question: Question? = null
@@ -398,6 +632,7 @@ class Syncer(
                 val r = SyncRecord(
                     path, d.id, revision = d.revision, md5 = d.md5.ifEmpty { snap.md5 }, size = snap.size, modified = snap.modified,
                     drops = drops, question = question, theirRevision = theirs, base = base(path, temp),
+                    vaultProtected = snap.vaultProtected, localMd5 = snap.localMd5,
                 )
                 store.put(r)
                 sent = total
@@ -419,22 +654,39 @@ class Syncer(
             try {
                 events.progress(path, false, 0L, d.size)
                 FileOutputStream(temp).use { out -> cloud.download(d.id, null, out) { events.progress(path, false, it, d.size) } }
+                if (stopped()) throw Stopped()
+                if (!attachmentAllowed(path)) return false
                 val md5 = md5(temp)
                 // Drive's file changed since it was listed: it comes down next pass.
                 if (d.md5.isNotEmpty() && md5 != d.md5) return false
-                val now = folder.stamp(path)
-                if (now != null) {
-                    if (planned == null || now.size != planned.size || now.modified != planned.modified) return false
-                    if (holds.held(path) || !folder.overwrite(path, temp)) return false
-                } else if (planned != null || !folder.create(path, temp)) {
-                    return false
+                val asset = SyncPaths.kind(path, false) == SyncPaths.Kind.ASSET
+                val sealedAsset = asset && folder.isEncryptedAttachment(temp)
+                // Drive properties can be missing or stale. Never write an encrypted blob
+                // as a normal attachment, or accept plaintext advertised as encrypted.
+                if (asset && d.vaultProtected && !sealedAsset) return false
+                if (sealedAsset && !options.syncLockedNotes) return false
+                val restored = if (sealedAsset) {
+                    val current = checkInterruptedMove()
+                    if (!vaultReady(current, items(), store.all(), SyncIgnore(readIgnore(current)), options)) return false
+                    if (holds.held(path)) return false
+                    folder.restoreEncryptedAttachment(path, temp, planned, stopped) ?: return false
+                } else {
+                    val now = folder.stamp(path)
+                    if (now != null) {
+                        if (planned == null || now.size != planned.size || now.modified != planned.modified) return false
+                        if (holds.held(path) || !folder.overwrite(path, temp)) return false
+                    } else if (planned != null || !folder.create(path, temp)) {
+                        return false
+                    }
+                    null
                 }
                 touched = true
                 val stamp = folder.stamp(path)
                 store.put(
                     SyncRecord(
                         path, d.id, revision = d.revision, md5 = d.md5.ifEmpty { md5 }, size = stamp?.size ?: -1L, modified = stamp?.modified ?: -1L,
-                        base = base(path, temp),
+                        base = base(path, temp), vaultProtected = sealedAsset || d.vaultProtected || folder.vaultProtected(path) == true,
+                        localMd5 = restored?.localMd5.orEmpty(),
                     ),
                 )
                 got = temp.length()
@@ -478,6 +730,8 @@ class Syncer(
         }
 
         private fun deleteThere(path: String, d: RemoteItem): Boolean {
+            // Never propagate deletion of wrapped keys or recovery data automatically.
+            if (path == SyncPaths.VAULT_KEYS || path == SyncPaths.VAULT_RECOVERY) return false
             cloud.delete(d.id)
             forgetRemote(d.id)
             store[path]?.takeIf { it.id == d.id || it.id.isEmpty() }?.let { store.remove(path) }
@@ -560,15 +814,20 @@ class Syncer(
         }
 
         private fun ask(s: Step.Ask): Boolean {
-            val r = s.record ?: SyncRecord(s.path, s.remote?.id.orEmpty())
-            store.put(r.copy(path = s.path, question = s.question, theirRevision = s.remote?.revision.orEmpty(), theirDevice = s.remote?.device.orEmpty()))
+            val r = s.record ?: SyncRecord(s.path, s.remote?.id.orEmpty(), vaultProtected = s.remote?.vaultProtected == true || folder.vaultProtected(s.path) == true)
+            val protectedAsset = SyncPaths.kind(s.path, false) == SyncPaths.Kind.ASSET &&
+                (s.remote?.vaultProtected == true || attachmentPolicy(s.path)?.requiresEncryption(s.path) == true)
+            store.put(r.copy(path = s.path, question = s.question, theirRevision = s.remote?.revision.orEmpty(),
+                theirDevice = s.remote?.device.orEmpty(), vaultProtected = r.vaultProtected || protectedAsset))
             events.logged(LogKind.ASKED, s.path, s.question.name, s.remote?.device.orEmpty())
             return true
         }
 
         /** Deletes the revisions [r] lists from Drive; one Drive refuses is let go, so none is tried for ever. */
         fun dropRevisions(path: String, r: SyncRecord): Boolean {
+            if (!attachmentAllowed(path)) return false
             for (rev in r.drops) {
+                if (stopped()) throw Stopped()
                 try {
                     cloud.deleteRevision(r.id, rev)
                 } catch (e: CloudException) {
@@ -579,14 +838,112 @@ class Syncer(
             return true
         }
 
+        /** Resolve a linked-file deletion without discarding the only remaining version. */
+        fun linkedDeletion(r: SyncRecord, answer: Answer): Boolean {
+            if (stopped()) throw Stopped()
+            val path = r.path
+            if (!attachmentAllowed(path)) return false
+            return when (r.question) {
+                Question.DELETED_THERE -> {
+                    if (cloud.get(r.id, path) != null || folder.stamp(path) == null) return false
+                    if (stopped()) throw Stopped()
+                    when (answer) {
+                        Answer.KEEP -> upload(path, null) != null
+                        Answer.DELETE -> folder.trash(path).also { if (it) store.remove(path) }
+                        else -> false
+                    }
+                }
+                Question.EDITED_THERE -> {
+                    if (folder.stamp(path) != null) return false
+                    val head = cloud.get(r.id, path) ?: return false
+                    if (r.theirRevision.isNotEmpty() && head.revision != r.theirRevision) return false
+                    if (answer == Answer.KEEP) return download(path, head, null)
+                    if (answer != Answer.DELETE) return false
+                    val theirs = temp("comment-deleted")
+                    try {
+                        FileOutputStream(theirs).use { cloud.download(r.id, null, it) {} }
+                        if (stopped()) throw Stopped()
+                        if (head.md5.isNotEmpty() && md5(theirs) != head.md5) return false
+                        if (!folder.linkedFileCompatible(path, theirs) || !folder.keepLinkedVersionInTrash(theirs, path, stopped)) return false
+                        if (stopped()) throw Stopped()
+                        if (!attachmentAllowed(path) || folder.stamp(path) != null || cloud.get(r.id, path)?.revision != head.revision) return false
+                        if (stopped()) throw Stopped()
+                        cloud.delete(r.id)
+                        forgetRemote(r.id)
+                        store.remove(path)
+                        events.logged(LogKind.DELETED_THERE, path)
+                        true
+                    } finally {
+                        theirs.delete()
+                    }
+                }
+                else -> false
+            }
+        }
+
+        /** Resolve a linked-file conflict after retaining the other version. */
+        fun linkedConflict(r: SyncRecord, answer: Answer): Boolean {
+            if (stopped()) throw Stopped()
+            val path = r.path
+            if (!attachmentAllowed(path)) return false
+            val head = cloud.get(r.id, path) ?: return false
+            // A later Drive change needs a fresh question, not an answer to stale bytes.
+            if (r.theirRevision.isNotEmpty() && head.revision != r.theirRevision && head.revision != r.revision) return false
+            val theirRevision = theirsAt(r, head)
+            val theirs = temp("comment-theirs")
+            val mine = temp("comment-mine")
+            try {
+                FileOutputStream(theirs).use { cloud.download(r.id, theirRevision, it) {} }
+                if (stopped()) throw Stopped()
+                val expected = if (theirRevision == null) head.md5 else cloud.revisions(r.id).firstOrNull { it.id == theirRevision }?.md5.orEmpty()
+                if (expected.isNotEmpty() && md5(theirs) != expected) return false
+                if (!folder.linkedFileCompatible(path, theirs)) return false
+                val asset = SyncPaths.kind(path, false) == SyncPaths.Kind.ASSET
+                val encrypted = asset && folder.isEncryptedAttachment(theirs)
+                if (asset && theirRevision == null && head.vaultProtected && !encrypted) return false
+                val before = folder.stamp(path) ?: return false
+                val snap = folder.snapshot(path, mine) ?: return false
+                if (folder.stamp(path) != before) return false
+                if (answer == Answer.MINE) {
+                    if (!folder.keepLinkedVersionInTrash(theirs, path, stopped)) return false
+                    if (stopped() || folder.stamp(path) != before) return false
+                    return upload(path, head) != null
+                }
+                if (answer != Answer.THEIRS || !folder.keepInTrash(mine, path)) return false
+                if (stopped() || folder.stamp(path) != before || !attachmentAllowed(path)) return false
+                val fresh = cloud.get(r.id, path) ?: return false
+                if (fresh.revision != head.revision || stopped() || !attachmentAllowed(path)) return false
+                val restored = if (encrypted) {
+                    folder.restoreEncryptedAttachment(path, theirs, before, stopped) ?: return false
+                } else {
+                    if (!folder.overwrite(path, theirs)) return false
+                    null
+                }
+                val stamp = folder.stamp(path)
+                val needsEncryptedUpload = asset && !encrypted &&
+                    (r.vaultProtected || head.vaultProtected || attachmentPolicy(path)?.requiresEncryption(path) == true)
+                if (theirRevision != null || needsEncryptedUpload) return upload(path, head) != null
+                store.put(SyncRecord(path, head.id, revision = head.revision, md5 = head.md5,
+                    size = stamp?.size ?: -1L, modified = stamp?.modified ?: -1L,
+                    vaultProtected = r.vaultProtected || head.vaultProtected || snap.vaultProtected,
+                    localMd5 = restored?.localMd5.orEmpty()))
+                return true
+            } finally {
+                theirs.delete()
+                if (SyncPaths.kind(path, false) == SyncPaths.Kind.ASSET) folder.clearTemporary(mine) else mine.delete()
+            }
+        }
+
         /** Keep mine, Keep theirs or Keep both, for a note changed on two devices (section 3.4 of the plan). */
         fun conflict(r: SyncRecord, a: Answer): Boolean {
             val path = r.path
+            if (stopped()) throw Stopped()
             val head = cloud.get(r.id, path)
             val theirRevision = head?.let { theirsAt(r, it) }
             val theirs = temp("theirs")
             try {
                 if (head != null) FileOutputStream(theirs).use { cloud.download(r.id, theirRevision, it) {} }
+                if (stopped()) throw Stopped()
                 val cleared = r.copy(question = null, theirRevision = "", theirDevice = "")
                 /** Ours stays at the path and on Drive. */
                 fun keepMine(): Boolean {
@@ -612,11 +969,11 @@ class Syncer(
                         if (!folder.create(path, theirs)) return false
                         val stamp = folder.stamp(path)
                         if (theirRevision == null) {
-                            store.put(SyncRecord(path, head.id, revision = head.revision, md5 = head.md5, size = stamp?.size ?: -1L, modified = stamp?.modified ?: -1L, base = base(path, theirs)))
+                            store.put(SyncRecord(path, head.id, revision = head.revision, md5 = head.md5, size = stamp?.size ?: -1L, modified = stamp?.modified ?: -1L, base = base(path, theirs), vaultProtected = r.vaultProtected || head.vaultProtected))
                             return true
                         }
                         // Drive's head is this device's own upload: theirs goes back up over it, and both old revisions go.
-                        store.put(SyncRecord(path, head.id, revision = head.revision, md5 = head.md5, drops = listOf(theirRevision)))
+                        store.put(SyncRecord(path, head.id, revision = head.revision, md5 = head.md5, drops = listOf(theirRevision), vaultProtected = r.vaultProtected || head.vaultProtected))
                         return upload(path, head, check = false) != null
                     }
                     Answer.BOTH -> {

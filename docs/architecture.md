@@ -6,7 +6,8 @@ where its code lives. It is meant for reviewers and for anyone extending these f
 ## Principles
 
 1. **Offline by default.** The `foss` flavour has no INTERNET permission. The `full` flavour adds
-   it (in `app/src/full/AndroidManifest.xml` only) to download a handwriting model once.
+   it (in `app/src/full/AndroidManifest.xml` only) for optional Google Drive sync and handwriting
+   model downloads.
 2. **Files stay portable.** Notes are ordinary files in the user's folder. Typed notes are plain
    `.md` that Obsidian and other editors open; images sit in `attachments/` beside them, linked by
    relative paths.
@@ -153,6 +154,9 @@ threads in a `.<name>.comments.json` sidecar anchored by quote plus context (`co
 
 ## Sync
 The app can use a separate sync app to mirror the notes folder; it notices external changes and
-recognises conflict copies. The upstream Google Drive engine is present on this integration branch,
-but sign-in is disabled in both flavours while vault metadata and linked-file handling are reviewed.
-The Foss flavour has no Internet permission.
+recognises conflict copies. The full flavour also offers Google Drive sync in Preferences > Sync.
+Locked notes and the encrypted vault files needed to open them on another device require a separate,
+default-off opt-in. Attachments referenced by locked Markdown notes are encrypted for Drive while the
+vault is unlocked; local attachments remain unencrypted. Turning the option off stops future locked
+note sync, but does not delete existing Drive copies. Older plaintext Drive revisions can remain after
+a note is locked. The Foss flavour has no Internet permission or Drive sign-in.
