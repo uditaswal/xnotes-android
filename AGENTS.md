@@ -20,8 +20,8 @@ Two or three agents work at once, so memory is the scarce resource.
 
 ## 2. Branches and worktrees
 
-- Integration branch: `feat/pro-suite`. Each task works on its own `feat/<topic>` branch in
-  its own git worktree under `../xnotes-wt/<topic>`, made from `feat/pro-suite`.
+- Integration branch: `master`. Each task works on its own `feat/<topic>` branch in
+  its own git worktree under `../xnotes-wt/<topic>`, made from `master`.
 - Branch names are `feat/<topic>` only. They never contain `codex`, `claude`, `ai` or an agent
   name.
 - Stay inside the files your task owns (see the table in section 5). If you must touch a
@@ -61,7 +61,7 @@ Two or three agents work at once, so memory is the scarce resource.
 ## 5. Ownership in the current wave (round 2)
 
 The task list, designs and acceptance checks are in `docs/fork/PLAN.md` (local, not published).
-Each branch is `feat/<topic>` in a worktree `../xnotes-wt/<topic>`, made from `feat/pro-suite`.
+Each branch is `feat/<topic>` in a worktree `../xnotes-wt/<topic>`, made from `master`.
 
 | Branch | Owner | Task |
 |---|---|---|
@@ -91,7 +91,7 @@ Rust: `cargo ndk -t arm64-v8a build --release -j 2`.
   the feature's entry composable or menu item is not called from production code; and a device UI
   test in `app/src/androidTest/` that performs the tap path (fixtures in
   `androidTest/assets/fixtures/`, opened with `TestDocs.fixture`).
-- When all coding is done every agent stops. Claude merges into `feat/pro-suite` and asks the user
+- When all coding is done every agent stops. Claude merges into `master` and asks the user
   before any build.
 
 ## 8. When you finish
