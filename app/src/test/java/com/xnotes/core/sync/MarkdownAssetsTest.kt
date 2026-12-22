@@ -14,6 +14,7 @@ class MarkdownAssetsTest {
             ---
             ![photo](attachments/a%20b.png)
             [audio][sound]
+
             [sound]: attachments/voice+memo.m4a
         """.trimIndent()
         assertEquals(
