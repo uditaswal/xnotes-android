@@ -104,13 +104,20 @@ class AttachmentIndex(notes: Collection<AttachmentNote>, private val unreadFolde
     }
 
     fun eligible(path: String): Boolean {
+        if (!restorable(path)) return false
+        return SyncPaths.key(path) !in denied && blockedFolders.none { SyncPaths.within(path, it) }
+    }
+
+    /**
+     * Whether a ready note names [path]. Enough to bring back a copy this device never had, as that
+     * sends nothing to Drive; never enough to upload, change or delete one.
+     */
+    fun restorable(path: String): Boolean {
         val parts = path.split('/')
         val index = parts.indexOfLast { it.equals("attachments", ignoreCase = true) }
         if (index < 0 || index == parts.lastIndex || parts.any { it.isEmpty() || it.startsWith(".") }) return false
         if (unreadFolders.any { SyncPaths.within(path, it) }) return false
-        val key = SyncPaths.key(path)
-        if (key !in allowed) return false
-        return key !in denied && blockedFolders.none { SyncPaths.within(path, it) }
+        return SyncPaths.key(path) in allowed
     }
 
     /** Any locked owner makes the shared attachment require encryption on Drive. */

@@ -183,6 +183,9 @@ class Syncer(
         val assetCandidates = (scan.items.map { it.path } + remote.map { it.path } + records.map { it.path })
             .any { SyncPaths.kind(it, false) == SyncPaths.Kind.ASSET }
         val assets = if (assetCandidates) attachmentIndex(scan, remote, records, ignore, holds, options) else null
+        // An attachment with no local copy and no record: a download alone, which other notes need not hold up.
+        val recorded = records.mapTo(HashSet()) { key(it.path) }
+        fun restores(p: String) = key(p) !in scan.byKey && key(p) !in recorded && assets?.restorable(p) == true
         return Planner.plan(
             PlanInputs(
                 records, scan.items, remote, SyncIgnore(text), folder::md5, holds.held, holds.uploadDue,
@@ -190,7 +193,7 @@ class Syncer(
                 excluded = { p ->
                     val vaultMetadata = SyncPaths.kind(p, false, includeVault = true) == SyncPaths.Kind.VAULT
                     val protectedNote = !vaultMetadata && (key(p) in protectedPaths || protectedFolders.any { SyncPaths.within(p, it) } || assets?.requiresEncryption(p) == true)
-                    (SyncPaths.kind(p, false) == SyncPaths.Kind.ASSET && assets?.eligible(p) != true) ||
+                    (SyncPaths.kind(p, false) == SyncPaths.Kind.ASSET && assets?.eligible(p) != true && !restores(p)) ||
                         !commentReady(p, scan, remote, records, ignore, holds) || (!options.syncLockedNotes && (vaultMetadata || protectedNote)) ||
                         (options.syncLockedNotes && !vaultReady && protectedNote)
                 },
@@ -503,12 +506,17 @@ class Syncer(
             return attachmentIndex(current, items(), store.all(), ignore, holds, options)
         }
 
-        private fun attachmentAllowed(path: String): Boolean =
-            if (SyncPaths.kind(path, false) != SyncPaths.Kind.ASSET) true else attachmentPolicy(path)?.eligible(path) == true
+        /** [restore]: the caller only downloads a file this device does not have. */
+        private fun attachmentAllowed(path: String, restore: Boolean = false): Boolean {
+            if (SyncPaths.kind(path, false) != SyncPaths.Kind.ASSET) return true
+            val index = attachmentPolicy(path) ?: return false
+            return index.eligible(path) ||
+                restore && store[path] == null && folder.stamp(path) == null && index.restorable(path)
+        }
 
         /** One step; false when it did not go through and its note waits for the next pass. */
         private fun step(s: Step): Boolean {
-            if (!attachmentAllowed(s.path)) return false
+            if (!attachmentAllowed(s.path, restore = s is Step.Download && here[key(s.path)] == null)) return false
             return when (s) {
             is Step.Link -> link(s)
             is Step.Settle -> {
@@ -655,7 +663,7 @@ class Syncer(
                 events.progress(path, false, 0L, d.size)
                 FileOutputStream(temp).use { out -> cloud.download(d.id, null, out) { events.progress(path, false, it, d.size) } }
                 if (stopped()) throw Stopped()
-                if (!attachmentAllowed(path)) return false
+                if (!attachmentAllowed(path, restore = planned == null)) return false
                 val md5 = md5(temp)
                 // Drive's file changed since it was listed: it comes down next pass.
                 if (d.md5.isNotEmpty() && md5 != d.md5) return false

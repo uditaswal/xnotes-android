@@ -160,3 +160,7 @@ default-off opt-in. Attachments referenced by locked Markdown notes are encrypte
 vault is unlocked; local attachments remain unencrypted. Turning the option off stops future locked
 note sync, but does not delete existing Drive copies. Older plaintext Drive revisions can remain after
 a note is locked. The Foss flavour has no Internet permission or Drive sign-in.
+
+An attachment is uploaded, changed or deleted only while every Markdown note beside and below its
+folder is readable and synced, since an unread note could name it and be locked. A copy this device
+never had is downloaded as soon as one synced note names it.

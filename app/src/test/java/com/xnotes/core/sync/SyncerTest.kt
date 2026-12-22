@@ -473,6 +473,25 @@ class SyncerTest {
         assertEquals(revision, cloud.at("attachments/a.png").single().head.id)
     }
 
+    @Test fun openingOneNoteRestoresItsAttachmentWhileItsNeighbourStaysOnDrive() {
+        a.write("A.md", "![photo](attachments/a.png)")
+        a.write("B.md", "text")
+        a.write("attachments/a.png", "image")
+        a.sync()
+        a.sync()
+        assertEquals(1, cloud.at("attachments/a.png").size)
+        val phone = Device("Reader", fetchAll = false)
+        phone.sync()
+        assertTrue(phone.syncer.fetch("A.md"))
+        phone.sync()
+        assertEquals("image", phone.read("attachments/a.png"))
+        assertEquals(null, phone.read("B.md"))
+        // The restored copy is left alone while B.md, unread, could still name it.
+        phone.write("attachments/a.png", "edited")
+        phone.sync()
+        assertEquals("image", cloud.at("attachments/a.png").single().head.bytes.toString(Charsets.UTF_8))
+    }
+
     @Test fun changingSyncPolicyDuringANoteUploadCancelsBeforeItLands() {
         a.write("Plan.md", "private note")
         cloud.beforeUpload = { a.folder.protectionVersion++ }

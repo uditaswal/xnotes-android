@@ -1,6 +1,8 @@
 package com.xnotes.core.sync
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownAssetsTest {
@@ -120,5 +122,17 @@ class MarkdownAssetsTest {
             AttachmentNote("Work/Sub/Other.md", setOf(path), true),
         ))
         assertEquals(false, index.eligible(path))
+    }
+
+    @Test fun anUnreadableNeighbourStopsUploadsButNotTheRestoreOfAMissingCopy() {
+        val index = AttachmentIndex(
+            listOf(
+                AttachmentNote("Notes/A.md", setOf("Notes/attachments/a.png"), eligible = true),
+                AttachmentNote("Notes/B.md", null, eligible = false),
+            ),
+        )
+        assertFalse(index.eligible("Notes/attachments/a.png"))
+        assertTrue(index.restorable("Notes/attachments/a.png"))
+        assertFalse(index.restorable("Notes/attachments/unreferenced.png"))
     }
 }

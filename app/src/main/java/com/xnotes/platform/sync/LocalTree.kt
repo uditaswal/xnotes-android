@@ -533,7 +533,8 @@ class LocalTree(context: Context, val root: String) {
                 val relative = if (origin.isEmpty()) source else source.substring(origin.length + 1)
                 val target = SyncPaths.join(destination, relative)
                 if (SyncPaths.key(source) == SyncPaths.key(target)) continue
-                val before = stamp(source) ?: return null
+                // A link to a file that is not here has nothing to carry, and must not hold the note back.
+                val before = stamp(source) ?: continue
                 val temp = temporaryFile()
                 try {
                     val snap = snapshot(source, temp) ?: return null
